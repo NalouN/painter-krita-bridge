@@ -2,31 +2,58 @@
 
     python tools/make_release.py 0.1.0          # -> dist/krita-bridge-0.1.0.zip
 
-Le zip contient uniquement ce qu'il faut à un artiste : les deux plugins, install.ps1, README, LICENSE,
-CHANGELOG et docs/. Les outils de dev, les tests et les caches Python en sont exclus.
+À la racine du zip : Install.bat, Uninstall.bat et la doc. Le reste est rangé dans files/, avec numpy (requis par
+la vue 3D) pour que l'installation marche sans connexion. Les outils de dev et les tests en sont exclus.
 """
 import argparse
+import hashlib
 import os
+import urllib.request
 import zipfile
 
 import _common as c
 
-INCLUDE = ["painter_plugin", "krita_plugin", "docs", "install.ps1", "README.md", "LICENSE", "CHANGELOG.md"]
-SKIP_DIRS = {"__pycache__"}
+ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "README.md", "README.fr.md", "LICENSE", "CHANGELOG.md", "docs"]
+FILES_ITEMS = ["install.ps1", "painter_plugin", "krita_plugin"]
+SKIP_DIRS = {"__pycache__", "_vendor"}
 SKIP_EXT = {".pyc", ".pyo"}
 
+# numpy pour le Python 3.13 de Painter 12.2. Même version que $numpyVersion dans install.ps1.
+NUMPY_WHEEL = "numpy-2.2.6-cp313-cp313-win_amd64.whl"
+NUMPY_URL = ("https://files.pythonhosted.org/packages/cb/3b/"
+             "d58c12eafcb298d4e6d0d40216866ab15f59e55d148a5658bb3132311fcf/" + NUMPY_WHEEL)
+NUMPY_SHA256 = "b0544343a702fa80c95ad5d3d608ea3599dd54d4632df855e4c8d24eb6ecfa1c"
 
-def iter_files():
-    for entry in INCLUDE:
+
+def iter_files(items):
+    for entry in items:
         path = os.path.join(c.ROOT, entry)
         if os.path.isfile(path):
             yield path
             continue
+        if not os.path.isdir(path):
+            raise SystemExit("Fichier manquant : " + entry)
         for folder, dirs, files in os.walk(path):
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
             for name in sorted(files):
                 if os.path.splitext(name)[1] not in SKIP_EXT:
                     yield os.path.join(folder, name)
+
+
+def numpy_wheel():
+    """Chemin du wheel numpy, téléchargé une fois dans vendor/ et vérifié à chaque fois."""
+    path = os.path.join(c.ROOT, "vendor", NUMPY_WHEEL)
+    if not os.path.isfile(path):
+        print("Téléchargement de", NUMPY_WHEEL)
+        with urllib.request.urlopen(NUMPY_URL, timeout=60) as response:
+            data = response.read()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+    with open(path, "rb") as f:
+        if hashlib.sha256(f.read()).hexdigest() != NUMPY_SHA256:
+            raise SystemExit("Empreinte incorrecte, supprime ce fichier : " + path)
+    return path
 
 
 def main():
@@ -39,13 +66,16 @@ def main():
     out_dir = os.path.join(c.ROOT, "dist")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
-    count = 0
+    wheel = numpy_wheel()
+    count = 1
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in iter_files():
-            rel = os.path.relpath(path, c.ROOT).replace("\\", "/")
-            z.write(path, top + "/" + rel)
-            count += 1
-    print("{} fichiers -> {} ({:.0f} Ko)".format(count, out, os.path.getsize(out) / 1024))
+        for prefix, items in (("", ROOT_ITEMS), ("files/", FILES_ITEMS)):
+            for path in iter_files(items):
+                rel = os.path.relpath(path, c.ROOT).replace("\\", "/")
+                z.write(path, "{}/{}{}".format(top, prefix, rel))
+                count += 1
+        z.write(wheel, "{}/files/vendor/{}".format(top, NUMPY_WHEEL), zipfile.ZIP_STORED)
+    print("{} fichiers -> {} ({:.1f} Mo)".format(count, out, os.path.getsize(out) / 1e6))
 
 
 if __name__ == "__main__":

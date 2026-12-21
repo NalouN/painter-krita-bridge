@@ -1,34 +1,29 @@
 # Changelog
 
-Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Non publié
+## Unreleased
 
-### Ajouté
-- Vue 3D : les modes de fusion de Krita (Color, Multiply, Overlay...) sont conservés. Chaque calque concerné devient
-  un fill layer Painter avec le mode équivalent. Les calques retirés dans Krita le sont aussi dans Painter.
-- Krita : tous les calques visibles sont envoyés, même hors du groupe `PaintOver` (seules les références sont
-  exclues). En UV, les modes de fusion (Color, Multiply...) agissent sur la Base Color ; `PaintOver` s'ouvre
-  en pass-through. Le calque vide `Paint 1` ne consomme plus de mémoire à l'ouverture.
-- Vue 3D : la peinture posée sur des parties dont les UV sortent du carré 0–1 est maintenant projetée.
-- Vue 3D : correction d'un léger décalage de la projection (recentrage inutile de l'OBJ sur la boîte de la scène).
-- Vue 3D : la caméra orthographique de Painter est prise en charge (sa hauteur est relative au rayon de la
-  scène) ; avant, le modèle sortait du cadre et rien n'était projeté.
-- UV : plus de liseré sombre autour des traits semi-transparents (couleur pleine + masque séparé).
-- Vue 3D : réglage « Texture pendant la capture » : les texture sets passent temporairement en 4K pour une
-  capture plus nette, puis reviennent à leur résolution d'origine.
-- Vue 3D : réglage « Échelle vue 3D » (1x à 4x) pour peindre sur un document Krita agrandi.
-- **UV Paint Over** : Base Color + wireframe UV ouverts dans Krita (.ora) ; retour en fill layer avec masque,
-  mis à jour à chaque envoi de la même session.
-- **3D View Paint Over** (expérimental) : capture du viewport, contrôle d'alignement, reprojection sur tous les
-  texture sets visibles (z-buffer, fondu sur les angles rasants). Nécessite numpy dans Painter.
-- Docker Krita avec envoi manuel ou automatique à l'enregistrement (Ctrl+S).
-- Protocole TCP local avec jeton par session.
-- `install.ps1` : copie les plugins (zip téléchargé) ou crée des liens (clone git, ou `-Link`).
-- Outils de dev : `bridge_doctor`, `fake_krita`, `inspect_ora`, `reproject_preview`, `make_release` ; tests des modules purs.
-- Documentation : architecture, protocole, calibration caméra, dépannage, tests.
+### Added
+- **UV Paint Over**: opens the Base Color and UV wireframe in Krita (.ora). Your paint comes back as a masked fill
+  layer, updated every time you send the same session. Krita blending modes act on the Base Color.
+- **3D View Paint Over** (experimental): viewport capture, alignment check, projection onto every visible texture set
+  (hidden areas skipped, grazing angles faded). Works with perspective and orthographic cameras.
+- 3D view: Krita blending modes (Color, Multiply, Overlay...) are kept. Each of these layers becomes a Painter fill
+  layer with the matching mode. Layers removed in Krita are removed in Painter too.
+- 3D view: temporary switch to 4K during the capture, and a 1x to 4x larger Krita document.
+- Krita: every visible layer is sent, inside or outside the `PaintOver` group. Only reference layers are excluded.
+- Krita panel with manual sending or automatic sending on save (Ctrl+S). It shows up by itself the first time a
+  Painter document is opened.
+- One-click install: `Install.bat` enables the plugin in both apps, finds Krita and adds numpy. `Uninstall.bat`
+  removes it all.
+- Local connection protected by a session token.
+- Developer tools, tests for the pure Python modules, and documentation.
 
-### Limites connues
-- Base Color uniquement, pas d'UDIM.
-- Conventions caméra de la vue 3D (ordre d'Euler, axe du FOV) à confirmer.
-- Windows uniquement pour l'instant (`install.ps1`, chemins).
+### Fixed
+- 3D view: slight projection offset, and paint missing on parts whose UVs are outside the 0-1 square.
+- UV: dark outline around semi-transparent strokes.
+
+### Known limits
+- Base Color only, no UDIM.
+- Windows only.

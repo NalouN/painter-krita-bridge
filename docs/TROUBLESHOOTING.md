@@ -15,10 +15,14 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 | Symptôme | Cause / solution |
 |---|---|
-| `krita_bridge` absent du menu *Python* de Painter | La jonction manque : relance `install.ps1`, puis *Python > Reload Plugins Folder*. |
+| `Install.bat` ne trouve pas ses fichiers | Le zip n'est pas décompressé : clic droit > *Extraire tout*, puis relance depuis le dossier extrait. |
+| Avertissement bleu de Windows | Le fichier n'est pas signé : *Informations complémentaires > Exécuter quand même*. |
+| « Ferme Substance 3D Painter et Krita » | Les réglages ne peuvent être modifiés que logiciels fermés : enregistre, ferme-les, puis continue. |
+| `krita_bridge` absent du menu *Python* de Painter | Relance `Install.bat`, puis redémarre Painter. |
+| `krita_bridge` présent mais décoché | Coche-le dans le menu *Python* : Painter s'en souviendra. |
 | Panneau invisible dans Painter | *Window > Views > Krita Bridge*. |
 | Docker absent dans Krita | *Python Plugin Manager* > cocher *Krita Bridge*, **redémarrer Krita**, puis *Settings > Dockers*. |
-| `install.ps1` : « existe déjà et n'est pas un lien » | Une ancienne copie du dossier est installée : supprime-la à la main, puis relance. |
+| « Ce dossier existe déjà et n'a pas été installé par ce programme » | Un dossier `krita_bridge` a été copié à la main : supprime-le, puis relance `Install.bat`. |
 | Code modifié sans effet | Les jonctions sont en place, mais Painter et Krita gardent le code en mémoire : redémarre-les (ou *Reload Plugins* dans Painter). |
 
 ## Côté Painter (statut du panneau)
@@ -29,7 +33,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
 | `Le texture set … n'a pas de canal Base Color` | Ajoute le canal Base Color au texture set (*Texture Set Settings*). |
 | Log : `Texture set … introuvable dans l'OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
-| `numpy n'est pas installé pour Painter` | Installe numpy dans les modules de Painter (README, section numpy). |
+| `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu utilises le zip de GitHub). |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`Candidats vue 3D`). |
 | Log : `Impossible de remettre '…' en …` | Le texture set est resté à la résolution de capture (réglage « Texture pendant la capture »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `Le viewport change encore après 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |

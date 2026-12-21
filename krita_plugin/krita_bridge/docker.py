@@ -337,10 +337,19 @@ class KritaBridgeDocker(DockWidget):
     def set_status(self, text):
         self.status.setText(text)
 
+    def _show_first_time(self):
+        """Affiche le panneau à la première session, une seule fois : s'il est fermé, il le reste."""
+        app = Krita.instance()
+        if app.readSetting(SETTINGS_GROUP, "docker_shown", "false") != "true":
+            app.writeSetting(SETTINGS_GROUP, "docker_shown", "true")
+            self.setVisible(True)
+            self.raise_()
+
     def canvasChanged(self, canvas):
         session, _ = _session_for(Krita.instance().activeDocument())
         self.send_button.setEnabled(session is not None)
         if session is not None:
+            self._show_first_time()
             if session.get("mode") == "view":
                 self.status.setText("Session Painter : vue 3D")
             else:

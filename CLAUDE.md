@@ -1,8 +1,8 @@
 # Krita Bridge (painter-krita-bridge)
 
 Paint over entre Substance 3D Painter 12.2 et Krita 5.3 : un mode UV (stable) et un mode vue 3D avec
-reprojection (expérimental). Licence MIT, projet destiné à être open source. README.md = page de présentation
-du projet ; il doit rester lisible par un artiste qui ne code pas.
+reprojection (expérimental). Licence MIT, projet destiné à être open source. README.md (anglais) et README.fr.md =
+pages de présentation, à garder synchronisées et lisibles par un artiste qui ne code pas.
 
 ## Où trouver quoi
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : rôle de chaque fichier, déroulé des deux modes, contenu des
@@ -19,6 +19,8 @@ du projet ; il doit rester lisible par un artiste qui ne code pas.
   routage), `bridge_server.py` (TCP), `uv_paintover.py` (mode UV + `apply_texture` partagé),
   `view_paintover.py` (mode vue 3D). Modules purs : `obj_uv.py`, `ora.py`, `reproject.py` (numpy).
 - `krita_plugin/krita_bridge/` : docker Krita (PyQt5, `krita`) qui renvoie le groupe `PaintOver`.
+- `Install.bat` / `Uninstall.bat` : lancent `install.ps1` (activation dans les deux logiciels, numpy dans `_vendor/`,
+  chemin de Krita). `install.ps1` reste en ASCII ; messages anglais/français via `T`.
 - `install.ps1` : en clone git (ou `-Link`), jonctions vers les dossiers de plugins, et redémarrer les logiciels
   suffit après modification ; depuis un zip (ou `-Copy`), copie avec un marqueur `.installed_by_krita_bridge`.
 - Sessions : `%TEMP%\KritaBridge\sessions\<id>\` ; logs : `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`
@@ -44,11 +46,12 @@ du projet ; il doit rester lisible par un artiste qui ne code pas.
 
 ## Règles
 - Ne pas mélanger PySide6 (Painter, enums qualifiés) et PyQt5 (Krita). Les modules purs n'importent aucun des deux.
-- Textes d'interface, logs et docs en français ; logs préfixés `[Krita Bridge]` ; erreurs prévisibles = `BridgeError`
+- GitHub principalement en anglais : README.md, CONTRIBUTING.md, CHANGELOG.md, description, releases. Textes
+  d'interface, logs et `docs/` en français ; logs préfixés `[Krita Bridge]` ; erreurs prévisibles = `BridgeError`
   avec un message compréhensible par un artiste.
 - Toute nouvelle erreur visible par l'utilisateur va dans docs/TROUBLESHOOTING.md.
 - Tout changement de protocole ou de `session.json` met à jour docs/PROTOCOL.md et docs/ARCHITECTURE.md.
-- Tout changement visible par l'utilisateur ajoute une ligne à CHANGELOG.md (section « Non publié »).
+- Tout changement visible par l'utilisateur ajoute une ligne à CHANGELOG.md (section « Unreleased »).
 - Nouvelle logique testable hors logiciel : la mettre dans un module pur et ajouter un test dans `tests/`.
 - Diffusion : dépôt GitHub public `NalouN/painter-krita-bridge` + le même zip sur Gumroad à prix libre
   (https://naloun.gumroad.com/). Auteur : Jeremy Roman (Nosense Studio), licence MIT.

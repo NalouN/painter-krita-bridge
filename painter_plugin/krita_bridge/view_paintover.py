@@ -4,6 +4,7 @@ import math
 import os
 import secrets
 import shutil
+import sys
 import time
 
 import shiboken6
@@ -53,12 +54,16 @@ def projection_scale():
 
 
 def _np():
+    """numpy de Painter s'il y en a un, sinon celui posé par l'installeur dans ``_vendor``."""
+    vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
+    if os.path.isdir(vendor) and vendor not in sys.path:
+        sys.path.append(vendor)  # à la fin : un numpy déjà installé reste prioritaire
     try:
         import numpy  # pylint: disable=import-outside-toplevel
     except ImportError as exc:
         raise BridgeError(
-            "numpy n'est pas installé pour Painter : il est nécessaire pour la projection 3D. "
-            "Voir le README (section numpy).") from exc
+            "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. "
+            "Ferme Painter et Krita, puis relance Install.bat.") from exc
     return numpy
 
 

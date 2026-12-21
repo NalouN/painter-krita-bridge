@@ -17,7 +17,7 @@ OK, WARN, BAD = "[ OK ]", "[WARN]", "[FAIL]"
 
 def _check_link(path, expected_target):
     if not os.path.exists(path):
-        return BAD, "{} absent (lance install.ps1)".format(path)
+        return BAD, "{} absent (lance Install.bat)".format(path)
     real = os.path.realpath(path)
     if os.path.normcase(real) != os.path.normcase(os.path.realpath(expected_target)):
         return WARN, "{} pointe vers {} (attendu {})".format(path, real, expected_target)
