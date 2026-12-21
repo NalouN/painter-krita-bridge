@@ -2,6 +2,8 @@
 
 **English** · [Français](README.fr.md)
 
+![Krita Bridge: your model, paint over it in Krita, get it back as a layer in Substance 3D Painter](docs/images/cover.png)
+
 **[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Install](#install) · [How to use it](#how-to-use-it) ·
 [Troubleshooting](docs/TROUBLESHOOTING.md)
 
@@ -46,6 +48,8 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 - **Uninstall:** double-click `Uninstall.bat`. Your Painter projects are not changed.
 
 ## How to use it
+
+![Three steps: send from Painter, paint in Krita, press Ctrl+S to get your paint back as a masked fill layer](docs/images/steps.png)
 
 ### UV Paint Over
 
