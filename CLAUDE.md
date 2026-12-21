@@ -46,10 +46,11 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
 
 ## Règles
 - Ne pas mélanger PySide6 (Painter, enums qualifiés) et PyQt5 (Krita). Les modules purs n'importent aucun des deux.
-- GitHub principalement en anglais : README.md, CONTRIBUTING.md, CHANGELOG.md, description, releases. Textes
-  d'interface, logs et `docs/` en français ; logs préfixés `[Krita Bridge]` ; erreurs prévisibles = `BridgeError`
+- GitHub principalement en anglais : README.md, CONTRIBUTING.md, CHANGELOG.md, description, releases. `docs/`
+  en français, sauf TROUBLESHOOTING.md (+ `.fr.md`). Interface : `tr("English")` + français dans le `texts.py` de
+  chaque plugin (Windows en français = français) ; logs en anglais, préfixés `[Krita Bridge]` ; erreurs prévisibles = `BridgeError`
   avec un message compréhensible par un artiste.
-- Toute nouvelle erreur visible par l'utilisateur va dans docs/TROUBLESHOOTING.md.
+- Toute nouvelle erreur visible par l'utilisateur va dans docs/TROUBLESHOOTING.md et TROUBLESHOOTING.fr.md.
 - Tout changement de protocole ou de `session.json` met à jour docs/PROTOCOL.md et docs/ARCHITECTURE.md.
 - Tout changement visible par l'utilisateur ajoute une ligne à CHANGELOG.md (section « Unreleased »).
 - Nouvelle logique testable hors logiciel : la mettre dans un module pur et ajouter un test dans `tests/`.

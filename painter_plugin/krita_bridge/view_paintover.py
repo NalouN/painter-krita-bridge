@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QDockWidget, QWidget
 import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora
+from .texts import tr
 from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, SESSIONS_ROOT, _empty_image,
                            _export_mesh_obj, _png_bytes, apply_texture, delete_layers, layer_exists,
                            load_session)
@@ -30,7 +31,7 @@ VIEWPORT_NAME_HINTS = ("viewport", "view3d", "3dview", "renderview", "scene")
 
 MAX_PROJECTION_SIZE = 8192
 MAX_DOCUMENT_SIZE = 8192  # plus grand côté du document Krita en vue 3D
-VIEW_SCALES = [("1x (écran)", 1), ("2x", 2), ("3x", 3), ("4x", 4)]
+VIEW_SCALES = [(tr("1x (screen)"), 1), ("2x", 2), ("3x", 3), ("4x", 4)]
 DEFAULT_VIEW_SCALE = 2
 
 _mesh_cache = {}
@@ -62,8 +63,8 @@ def _np():
         import numpy  # pylint: disable=import-outside-toplevel
     except ImportError as exc:
         raise BridgeError(
-            "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. "
-            "Ferme Painter et Krita, puis relance Install.bat.") from exc
+            tr("numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, "
+               "then run Install.bat again.")) from exc
     return numpy
 
 
@@ -102,7 +103,7 @@ def _central_children(central, depth=2):
                 if not _alive(child) or not child.isVisible():
                     continue
                 pos = child.mapTo(central, QPoint(0, 0))
-                out.append("{}[centre] {} @({},{})".format("  " * level, _describe(child), pos.x(), pos.y()))
+                out.append("{}[center] {} @({},{})".format("  " * level, _describe(child), pos.x(), pos.y()))
                 if level + 1 < depth:
                     walk(child, level + 1)
             except RuntimeError:
@@ -144,7 +145,7 @@ def find_viewport_rect():
             # Le viewport est au centre de la fenêtre, jamais dans un panneau ancré (Properties,
             # Layers, Shelf... qui sont aussi des rendus QML).
             if _in_dock(w) or (central_rect is not None and not central_rect.contains(rect.center())):
-                rejected.append("{} (panneau, ignoré)".format(_describe(w)))
+                rejected.append("{} (panel, skipped)".format(_describe(w)))
                 continue
             candidates.append((w.width() * w.height(), score, rect, _describe(w)))
         except RuntimeError:
@@ -169,7 +170,7 @@ def find_viewport_rect():
                 win.metaObject().className(), win.objectName(), win.surfaceType().name,
                 win.width(), win.height())
             if central_rect is not None and not central_rect.contains(rect.center()):
-                rejected.append(desc + " (hors zone centrale, ignoré)")
+                rejected.append(desc + " (outside the central area, skipped)")
                 continue
             score = 3 if win.surfaceType() in gpu_surfaces else 1
             candidates.append((win.width() * win.height(), score, rect, desc))
@@ -182,10 +183,10 @@ def find_viewport_rect():
     log += _central_children(central)
     if not candidates:
         if central_rect is None:
-            raise BridgeError("Vue 3D introuvable.")
+            raise BridgeError(tr("3D view not found."))
         rect, trimmed = _strip_toolbars(central, central_rect)
-        desc = "(aucun candidat, widget central utilisé, barres retirées : {}) {}".format(
-            ", ".join(trimmed) or "aucune", _describe(central))
+        desc = "(no candidate, using the central widget, bars removed: {}) {}".format(
+            ", ".join(trimmed) or "none", _describe(central))
         return rect, desc, [desc] + log
     return candidates[0][2], candidates[0][3], log
 
@@ -230,12 +231,12 @@ def capture_rect(rect):
     pixmap = screen.grabWindow(0, rect.x() - geo.x(), rect.y() - geo.y(), rect.width(), rect.height())
     image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32)
     if image.isNull() or image.width() == 0:
-        raise BridgeError("Capture de la vue 3D impossible.")
+        raise BridgeError(tr("Could not capture the 3D view."))
     expected = rect.width() / float(rect.height())
     got = image.width() / float(image.height())
     if abs(got - expected) > 0.01 * expected:
-        sp.logging.warning("[Krita Bridge] Capture tronquée ({}x{} au lieu de {}x{} logiques) : la "
-                           "vue 3D dépasse-t-elle de l'écran ?".format(
+        sp.logging.warning("[Krita Bridge] Truncated capture ({}x{} instead of {}x{} logical): does the 3D "
+                           "view extend past the screen?".format(
                                image.width(), image.height(), rect.width(), rect.height()))
     return image
 
@@ -260,7 +261,7 @@ def _raise_resolutions(size):
             try:
                 ts.set_resolution(sp.textureset.Resolution(res.width * factor, res.height * factor))
             except Exception as exc:  # pylint: disable=broad-except
-                sp.logging.warning("[Krita Bridge] '{}' reste en {} pour la capture : {}".format(
+                sp.logging.warning("[Krita Bridge] '{}' stays at {} for the capture: {}".format(
                     str(ts.name), _res_label(longest), exc))
                 continue
             changed.append((ts, res))
@@ -272,8 +273,8 @@ def _restore_resolutions(changed):
         try:
             ts.set_resolution(res)
         except Exception as exc:  # pylint: disable=broad-except
-            sp.logging.error("[Krita Bridge] Impossible de remettre '{}' en {}x{} : {}. "
-                             "Remets-le à la main (Texture Set Settings > Size).".format(
+            sp.logging.error("[Krita Bridge] Could not restore '{}' to {}x{}: {}. Set it back by hand "
+                             "(Texture Set Settings > Size).".format(
                                  str(ts.name), res.width, res.height, exc))
 
 
@@ -330,17 +331,17 @@ class _DeferredCapture:
             self.trace.append("{:.1f}s:{:.2f}".format(elapsed, _sharpness(current)))
         if not self.seen_change:
             if elapsed > self.NO_CHANGE_S:
-                sp.logging.warning("[Krita Bridge] Le viewport n'a pas changé après le passage en haute "
-                                   "résolution : capture telle quelle.")
+                sp.logging.warning("[Krita Bridge] The viewport did not change after switching to high "
+                                   "resolution: capturing as is.")
                 self._finish(current, None)
             return
         if elapsed >= self.MIN_WAIT_S and now - self.last_change >= self.STABLE_S:
-            sp.logging.info("[Krita Bridge] Viewport stable après {:.1f}s (netteté : {}).".format(
+            sp.logging.info("[Krita Bridge] Viewport stable after {:.1f}s (sharpness: {}).".format(
                 elapsed, " ".join(self.trace)))
             self._finish(current, None)
         elif elapsed > self.TIMEOUT_S:
-            sp.logging.warning("[Krita Bridge] Le viewport change encore après {:.0f}s : capture "
-                               "quand même (netteté : {}).".format(elapsed, " ".join(self.trace)))
+            sp.logging.warning("[Krita Bridge] The viewport is still changing after {:.0f}s: capturing "
+                               "anyway (sharpness: {}).".format(elapsed, " ".join(self.trace)))
             self._finish(current, None)
 
     def _finish(self, capture, error):
@@ -394,12 +395,12 @@ def load_scene_mesh(obj_path):
         return _mesh_cache[key]
     raw = obj_uv.read_mesh(obj_path)
     if not raw["tris"]:
-        raise BridgeError("Le mesh exporté ne contient aucune face.")
+        raise BridgeError(tr("The exported mesh has no faces."))
     bbox = sp.project.get_scene_bounding_box()
     scale, offset, mismatch = reproject.scene_alignment(raw["positions"], bbox.center, bbox.dimensions)
     if mismatch > 0.02:
-        sp.logging.warning("[Krita Bridge] L'OBJ exporté ne correspond pas à la boîte de la scène "
-                           "(écart {:.1%}) : la projection peut être décalée.".format(mismatch))
+        sp.logging.warning("[Krita Bridge] The exported OBJ does not match the scene bounding box (off by "
+                           "{:.1%}): the projection may be shifted.".format(mismatch))
     mesh = reproject.Mesh(raw, scale, offset)
     result = (mesh, {"scale": scale, "offset": offset, "mismatch": mismatch,
                      "radius": float(bbox.radius)})
@@ -422,10 +423,10 @@ def _texture_targets(mesh):
         if not idx and len(all_sets) == 1:
             idx = list(range(len(mesh.materials)))
         if not idx:
-            sp.logging.warning("[Krita Bridge] Texture set '{}' absent de l'OBJ, ignoré.".format(str(ts.name)))
+            sp.logging.warning("[Krita Bridge] Texture set '{}' missing from the OBJ, skipped.".format(str(ts.name)))
             continue
         if ts.has_uv_tiles():
-            sp.logging.warning("[Krita Bridge] Texture set '{}' en UDIM, ignoré.".format(str(ts.name)))
+            sp.logging.warning("[Krita Bridge] Texture set '{}' uses UDIMs, skipped.".format(str(ts.name)))
             continue
         res = ts.get_resolution()
         targets.append({"texture_set": str(ts.name), "stack": "", "materials": idx,
@@ -483,20 +484,21 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     global _pending_capture  # pylint: disable=global-statement
     _np()
     if not sp.project.is_open():
-        raise BridgeError("Aucun projet ouvert.")
+        raise BridgeError(tr("No project is open."))
     if not krita_path or not os.path.isfile(krita_path):
-        raise BridgeError("Chemin de Krita invalide : {}".format(krita_path))
+        raise BridgeError(tr("Invalid path to Krita: {}").format(krita_path))
     if _pending_capture is not None:
-        raise BridgeError("Une capture est déjà en cours.")
+        raise BridgeError(tr("A capture is already in progress."))
 
     rect, viewport_desc, candidates = find_viewport_rect()
-    sp.logging.info("[Krita Bridge] Candidats vue 3D :\n  " + "\n  ".join(candidates))
+    sp.logging.info("[Krita Bridge] 3D view candidates:\n"
+                    "  " + "\n  ".join(candidates))
     session_args = (krita_path, port, scale, rect, viewport_desc)
     if capture_size and on_done is not None:
         reference = capture_rect(rect)
         changed = _raise_resolutions(capture_size)
         if changed:
-            sp.logging.info("[Krita Bridge] Texture sets passés temporairement en {} pour la capture : {}".format(
+            sp.logging.info("[Krita Bridge] Texture sets temporarily switched to {} for the capture: {}".format(
                 _res_label(capture_size), ", ".join(str(ts.name) for ts, _ in changed)))
 
             def on_capture(capture, error):
@@ -531,7 +533,7 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     # pas besoin de plus, et le calcul reste rapide.
     cam_info["zbuffer_size"] = [capture_w, capture_h]
     cam_info["document_scale"] = scale
-    sp.logging.info("[Krita Bridge] Caméra : {}".format(json.dumps(cam_info)))
+    sp.logging.info("[Krita Bridge] Camera: {}".format(json.dumps(cam_info)))
 
     session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     session_dir = os.path.join(SESSIONS_ROOT, session_id)
@@ -543,7 +545,7 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     mesh, align = load_scene_mesh(obj_path)
     targets = _texture_targets(mesh)
     if not targets:
-        raise BridgeError("Aucun texture set compatible (sans UDIM) trouvé.")
+        raise BridgeError(tr("No compatible texture set found (UDIMs are not supported)."))
 
     # Vue orthographique : la hauteur donnée par Painter est relative au rayon de la scène.
     cam_info["orthographic_scale"] = float(align["radius"])
@@ -551,7 +553,7 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     check = _silhouette_image(mesh, cam, width, height, scale)
     t0 = time.time()
     wire = _wireframe_image(mesh, cam, cam_info, width, height, align["radius"], scale)
-    sp.logging.info("[Krita Bridge] Fil de fer calculé en {:.1f}s".format(time.time() - t0))
+    sp.logging.info("[Krita Bridge] Wireframe computed in {:.1f}s".format(time.time() - t0))
 
     capture_png = _png_bytes(capture)
     tree = [
@@ -559,9 +561,9 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
             {"type": "layer", "name": "Paint 1", "png": _png_bytes(_empty_image(1, 1)),
              "selected": True},
         ]},
-        {"type": "layer", "name": "Maillage (arêtes visibles)", "png": _png_bytes(wire), "opacity": 0.45},
-        {"type": "layer", "name": "Contrôle alignement", "png": _png_bytes(check), "opacity": 0.6},
-        {"type": "layer", "name": "Vue 3D (Painter)", "png": capture_png},
+        {"type": "layer", "name": tr("Mesh (visible edges)"), "png": _png_bytes(wire), "opacity": 0.45},
+        {"type": "layer", "name": tr("Alignment check"), "png": _png_bytes(check), "opacity": 0.6},
+        {"type": "layer", "name": tr("3D View (Painter)"), "png": capture_png},
     ]
     thumb = capture.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
                            Qt.TransformationMode.SmoothTransformation)
@@ -576,7 +578,7 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
         "port": port,
         "paint_group": PAINT_GROUP_NAME,
         # Calques de référence : tout le reste du document est envoyé à Painter.
-        "reference_layers": ["Maillage (arêtes visibles)", "Contrôle alignement", "Vue 3D (Painter)"],
+        "reference_layers": [tr("Mesh (visible edges)"), tr("Alignment check"), tr("3D View (Painter)")],
         "project_uuid": str(sp.project.get_uuid()),
         "camera": cam_info,
         "alignment": align,
@@ -587,8 +589,8 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
         json.dump(session, f, indent=2)
 
     if not QProcess.startDetached(krita_path, [ora_path]):
-        raise BridgeError("Impossible de lancer Krita : {}".format(krita_path))
-    sp.logging.info("[Krita Bridge] Session vue 3D {} ouverte dans Krita.".format(session_id))
+        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
+    sp.logging.info("[Krita Bridge] 3D view session {} opened in Krita.".format(session_id))
     return ora_path
 
 
@@ -665,7 +667,7 @@ def _apply(session, layers):
             ideals[t_index] = max(ideals.get(t_index, 0), min(
                 _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
     if not projected:
-        raise BridgeError("Le paint over ne touche aucune surface visible du mesh.")
+        raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
 
     applied = []
     for t_index, target in enumerate(session["targets"]):
@@ -687,17 +689,17 @@ def _apply(session, layers):
             label += " [{}]".format(", ".join(modes))
         proj_w, ideal = max(item[2] for item in items), ideals[t_index]
         if ideal > target["width"] and target["width"] < MAX_TEXTURE_SET_SIZE:
-            label += " (projeté en {}, passe le texture set en {} pour voir plus de détail)".format(
+            label += tr(" (projected at {}, switch the texture set to {} to see more detail)").format(
                 _res_label(proj_w), _res_label(min(ideal, MAX_TEXTURE_SET_SIZE)))
         elif ideal > target["width"]:
-            label += " (projeté en {}, exporte en {} pour garder tout le détail)".format(
+            label += tr(" (projected at {}, export at {} to keep all the detail)").format(
                 _res_label(proj_w), _res_label(ideal))
         applied.append(label)
-    sp.logging.info("[Krita Bridge] Projection en {:.1f}s sur : {}".format(
+    sp.logging.info("[Krita Bridge] Projection done in {:.1f}s on: {}".format(
         time.time() - t0, ", ".join(applied)))
-    message = "Projection appliquée sur : {}.".format(", ".join(applied))
+    message = tr("Projection applied to: {}.").format(", ".join(applied))
     if unknown:
-        warning = "Mode de fusion sans équivalent dans Painter, appliqué en Normal : {}.".format(
+        warning = tr("Blending mode with no equivalent in Painter, applied as Normal: {}.").format(
             ", ".join(sorted(unknown)))
         sp.logging.warning("[Krita Bridge] " + warning)
         message += " " + warning
@@ -708,13 +710,13 @@ def _message_layers(message, session_dir):
     """Images du message, chemins contrôlés : ``layers`` ou, à défaut, la seule ``image``."""
     raw = message.get("layers") or [{"image": message.get("image", ""), "blend": "normal"}]
     if not isinstance(raw, list) or len(raw) > MAX_LAYERS or not all(isinstance(e, dict) for e in raw):
-        raise BridgeError("Liste de calques invalide ({} calques avec mode de fusion au maximum).".format(
+        raise BridgeError(tr("Invalid layer list (at most {} layers with a blending mode).").format(
             MAX_LAYERS))
     layers = []
     for entry in raw:
         path = os.path.abspath(str(entry.get("image", "")))
         if os.path.dirname(path) != session_dir or not os.path.isfile(path):
-            raise BridgeError("Chemin d'image refusé : {}".format(path))
+            raise BridgeError(tr("Image path rejected: {}").format(path))
         layers.append((path, str(entry.get("blend", "normal"))))
     return layers
 
@@ -723,11 +725,11 @@ def handle_return(message):
     """Callback du serveur TCP pour ``action == "apply_view_paintover"``."""
     session = load_session(message.get("session_id"))
     if session.get("mode") != "view":
-        raise BridgeError("Cette session n'est pas une session vue 3D.")
+        raise BridgeError(tr("This session is not a 3D view session."))
     if message.get("token") != session.get("token"):
-        raise BridgeError("Jeton de session invalide.")
+        raise BridgeError(tr("Invalid session token."))
     if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
-        raise BridgeError("Le projet Painter de cette session n'est plus ouvert.")
+        raise BridgeError(tr("This session's Painter project is no longer open."))
 
     session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
     layers = _message_layers(message, session_dir)
@@ -737,7 +739,7 @@ def handle_return(message):
             try:
                 _apply(session, layers)
             except Exception as exc:  # pylint: disable=broad-except
-                sp.logging.error("[Krita Bridge] Échec de la projection différée : {}".format(exc))
+                sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
         sp.project.execute_when_not_busy(deferred)
-        return "Painter est occupé : la projection sera faite dès que possible."
+        return tr("Painter is busy: the projection will run as soon as possible.")
     return _apply(session, layers)

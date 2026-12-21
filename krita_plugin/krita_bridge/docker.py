@@ -9,6 +9,8 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPainter
 from PyQt5.QtWidgets import QCheckBox, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
+from .texts import tr
+
 SETTINGS_GROUP = "krita_bridge"
 TIMEOUT_S = 600  # une projection 3D par mode de fusion : quelques dizaines de secondes chacune
 
@@ -57,10 +59,10 @@ def _send_message(port, message):
                 break
             data += chunk
     if not data:
-        raise BridgeError("Painter n'a pas répondu.")
+        raise BridgeError(tr("Painter did not answer."))
     reply = json.loads(data.split(b"\n", 1)[0].decode("utf-8"))
     if not reply.get("ok"):
-        raise BridgeError(reply.get("message", "Erreur inconnue côté Painter."))
+        raise BridgeError(reply.get("message", tr("Unknown error in Painter.")))
     return reply.get("message", "OK")
 
 
@@ -81,7 +83,7 @@ def _bgra_image(raw, width, height):
     """QImage indépendante à partir des pixels BGRA 8 bits de Krita (= QImage.Format_ARGB32)."""
     data = bytes(raw)
     if len(data) != width * height * 4:
-        raise BridgeError("Données de pixels inattendues ({} octets).".format(len(data)))
+        raise BridgeError(tr("Unexpected pixel data ({} bytes).").format(len(data)))
     return QImage(data, width, height, width * 4, QImage.Format_ARGB32).copy()
 
 
@@ -106,7 +108,7 @@ def _coverage_mask(layers, width, height):
     ptr.setsize(alpha.byteCount())
     bits = bytes(ptr)
     if not any(bits):
-        raise BridgeError("Rien à envoyer : tous les calques hors références sont vides.")
+        raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
     # Seuil : alpha > 0 -> opaque. Table de couleurs = seuillage fait en C++, rapide même en 8K.
     index = QImage(bits, width, height, alpha.bytesPerLine(), QImage.Format_Indexed8)
     index.setColorTable([0xFF000000] + [0xFFFFFFFF] * 255)
@@ -158,7 +160,7 @@ def _blend_passes(units, width, height):
             image = target.convertToFormat(QImage.Format_ARGB32)
         passes.append((mode, image))
     if not passes:
-        raise BridgeError("Rien à envoyer : tous les calques hors références sont vides.")
+        raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
     return passes
 
 
@@ -185,8 +187,8 @@ def _export_images(doc, session, width, height):
     hidden = [n for n in refs if n.visible() and not _is_reference(n.name(), keep)]
     user = [n for n, vis in nodes if vis and id(n) not in ref_ids and n.type() != "grouplayer"]
     if not user:
-        raise BridgeError("Aucun calque visible à envoyer : peins sur un calque autre que les "
-                          "calques de référence ({}).".format(", ".join(references)))
+        raise BridgeError(tr("No visible layer to send: paint on a layer other than the reference "
+                             "layers ({}).").format(", ".join(references)))
     note = ""
     units = []
     if mode != "uv":
@@ -195,7 +197,7 @@ def _export_images(doc, session, width, height):
             units = []  # aucun mode particulier : l'image composée par Krita suffit
         elif any(n.type() == "filterlayer" for n, _, _ in units):
             units = [u for u in units if u[0].type() != "filterlayer"]
-            note = " Calques de filtre ignorés (incompatibles avec les modes de fusion en vue 3D)."
+            note = tr(" Filter layers were skipped (not compatible with blending modes in the 3D view).")
     was_modified = doc.modified()
     for node in hidden:
         node.setVisible(False)
@@ -218,7 +220,7 @@ def _export_images(doc, session, width, height):
         mask = _coverage_mask(user, width, height)
         return [("normal", image.convertToFormat(QImage.Format_RGB32))], mask, note
     if _is_empty(image):
-        raise BridgeError("Rien à envoyer : tous les calques hors références sont vides.")
+        raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
     return [("normal", image)], None, note
 
 
@@ -227,10 +229,10 @@ def send_to_painter(doc):
     Renvoie le message de Painter."""
     session, session_dir = _session_for(doc)
     if session is None:
-        raise BridgeError("Ce document n'a pas été ouvert depuis Substance Painter (session.json introuvable).")
+        raise BridgeError(tr("This document was not opened from Substance Painter (session.json not found)."))
 
     if doc.colorModel() != "RGBA" or doc.colorDepth() != "U8":
-        raise BridgeError("Le document doit rester en RGBA 8 bits (actuel : {} {}).".format(
+        raise BridgeError(tr("The document must stay in 8-bit RGBA (currently: {} {}).").format(
             doc.colorModel(), doc.colorDepth()))
 
     width, height = doc.width(), doc.height()
@@ -244,7 +246,7 @@ def send_to_painter(doc):
         saved = image.save(out_path, "PNG")
         del image
         if not saved:
-            raise BridgeError("Impossible d'écrire {}".format(out_path))
+            raise BridgeError(tr("Could not write {}").format(out_path))
         layers.append({"image": out_path, "blend": blend})
     message = {
         "action": "apply_uv_paintover" if session.get("mode") == "uv" else "apply_view_paintover",
@@ -257,14 +259,14 @@ def send_to_painter(doc):
     if mask is not None:
         mask_path = os.path.join(session_dir, "krita_return_{}_mask.png".format(stamp))
         if not mask.save(mask_path, "PNG"):
-            raise BridgeError("Impossible d'écrire {}".format(mask_path))
+            raise BridgeError(tr("Could not write {}").format(mask_path))
         message["mask"] = mask_path
 
     try:
         return _send_message(session["port"], message) + note
     except OSError as exc:
-        raise BridgeError("Impossible de joindre Painter sur le port {} ({}). "
-                          "Painter est-il ouvert avec le plugin ?".format(session["port"], exc))
+        raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
+                             "enabled?").format(session["port"], exc))
 
 
 def _report(text, error=False):
@@ -279,7 +281,7 @@ def _report(text, error=False):
 
 def _send_active_document():
     doc = Krita.instance().activeDocument()
-    _report("Envoi vers Painter...")
+    _report(tr("Sending to Painter..."))
     try:
         _report(send_to_painter(doc))
     except Exception as exc:  # pylint: disable=broad-except
@@ -293,7 +295,7 @@ class KritaBridgeExtension(Extension):
         notifier.imageSaved.connect(self._on_image_saved)
 
     def createActions(self, window):
-        action = window.createAction("krita_bridge_send", "Envoyer vers Substance Painter", "tools/scripts")
+        action = window.createAction("krita_bridge_send", tr("Send to Substance Painter"), "tools/scripts")
         action.triggered.connect(_send_active_document)
 
     def _on_image_saved(self, filename):
@@ -304,7 +306,7 @@ class KritaBridgeExtension(Extension):
             if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
                 if _session_for(doc)[0] is None:
                     return
-                _report("Sauvegarde détectée, envoi vers Painter...")
+                _report(tr("Save detected, sending to Painter..."))
                 try:
                     _report(send_to_painter(doc))
                 except Exception as exc:  # pylint: disable=broad-except
@@ -319,12 +321,12 @@ class KritaBridgeDocker(DockWidget):
         widget = QWidget(self)
         layout = QVBoxLayout(widget)
 
-        self.send_button = QPushButton("Envoyer vers Painter")
+        self.send_button = QPushButton(tr("Send to Painter"))
         self.send_button.clicked.connect(_send_active_document)
-        self.auto_check = QCheckBox("Envoi auto à chaque sauvegarde (Ctrl+S)")
+        self.auto_check = QCheckBox(tr("Send automatically on every save (Ctrl+S)"))
         self.auto_check.setChecked(_auto_send_enabled())
         self.auto_check.toggled.connect(_set_auto_send)
-        self.status = QLabel("Peins sur n'importe quel calque : tout est envoyé sauf les calques de référence.")
+        self.status = QLabel(tr("Paint on any layer: everything is sent except the reference layers."))
         self.status.setWordWrap(True)
 
         layout.addWidget(self.send_button)
@@ -351,6 +353,6 @@ class KritaBridgeDocker(DockWidget):
         if session is not None:
             self._show_first_time()
             if session.get("mode") == "view":
-                self.status.setText("Session Painter : vue 3D")
+                self.status.setText(tr("Painter session: 3D view"))
             else:
-                self.status.setText("Session Painter : UV de '{}'".format(session.get("texture_set", "?")))
+                self.status.setText(tr("Painter session: UVs of '{}'").format(session.get("texture_set", "?")))

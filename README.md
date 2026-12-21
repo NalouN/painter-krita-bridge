@@ -27,6 +27,8 @@ You need Windows 10/11, Substance 3D Painter **12.2** and Krita **5.3**. Other v
 That's it. Open a project in Painter and the *Krita Bridge* panel is there. If it is hidden, use
 *Window > Views > Krita Bridge*.
 
+The interface is in English, or in French if Windows is in French.
+
 The installer enables the plugin in both apps, finds Krita and adds numpy, which the 3D view needs (it may download
 about 13 MB). You can delete the extracted folder afterwards.
 
@@ -37,14 +39,12 @@ about 13 MB). You can delete the extracted folder afterwards.
 
 ## How to use it
 
-> The plugin's interface is in French for now. The labels you need are translated below.
-
 ### UV Paint Over
 
 1. In Painter, select the texture set and click **UV Paint Over → Krita**.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)`).
-3. Press **Ctrl+S**, or click **Envoyer vers Painter** ("Send to Painter") in the Krita panel.
+3. Press **Ctrl+S**, or click **Send to Painter** in the Krita panel.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new save updates it.
 
 ### 3D View Paint Over
@@ -52,7 +52,7 @@ about 13 MB). You can delete the extracted folder afterwards.
 1. In Painter, switch to the **3D view only** (no 2D/3D split), frame your model and click
    **3D View Paint Over → Krita**. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
    go back to their original resolution.
-2. In Krita, check that the pink outline in the `Contrôle alignement` ("Alignment check") layer matches your model.
+2. In Krita, check that the pink outline in the `Alignment check` layer matches your model.
    If it doesn't, see [camera calibration](docs/CAMERA_CALIBRATION.md) (in French).
 3. Paint, then press **Ctrl+S**. Painter creates a **Krita View Paint Over** layer on each texture set you painted.
    Hidden and back-facing areas receive nothing, and grazing angles fade out.
@@ -73,7 +73,7 @@ You can move the Painter camera after the capture: the original camera is saved 
 - Windows only.
 - Sessions are stored in `%TEMP%\KritaBridge`: copy the `.ora` file elsewhere if you want to keep it.
 
-Ideas for later: other channels (roughness, normal...), UDIM, an English interface, macOS and Linux.
+Ideas for later: other channels (roughness, normal...), UDIM, macOS and Linux.
 
 ## How it works
 
@@ -86,10 +86,9 @@ Your images stay on your computer: no online service is involved.
 Something not working? Start with [Troubleshooting](docs/TROUBLESHOOTING.md), or open an
 [issue](https://github.com/NalouN/painter-krita-bridge/issues) in English or French.
 
-The detailed docs are in French for now: [troubleshooting](docs/TROUBLESHOOTING.md),
-[camera calibration](docs/CAMERA_CALIBRATION.md), [architecture](docs/ARCHITECTURE.md),
+The technical docs are in French for now: [camera calibration](docs/CAMERA_CALIBRATION.md), [architecture](docs/ARCHITECTURE.md),
 [protocol](docs/PROTOCOL.md), [testing](docs/TESTING.md).
-In English: [contributing and dev tools](CONTRIBUTING.md), [changelog](CHANGELOG.md).
+In English: [troubleshooting](docs/TROUBLESHOOTING.md), [contributing and dev tools](CONTRIBUTING.md), [changelog](CHANGELOG.md).
 
 ## Related projects
 

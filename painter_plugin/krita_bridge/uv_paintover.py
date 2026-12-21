@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 import substance_painter as sp
 
 from . import obj_uv, ora
+from .texts import tr
 
 SESSIONS_ROOT = os.path.join(tempfile.gettempdir(), "KritaBridge", "sessions")
 METADATA_CONTEXT = "krita_bridge"
@@ -88,11 +89,11 @@ def _export_basecolor(root_path, out_dir, size=None):
     }
     result = sp.export.export_project_textures(config)
     if result.status != sp.export.ExportStatus.Success:
-        raise BridgeError("Export de la Base Color échoué : {}".format(result.message))
+        raise BridgeError(tr("Base Color export failed: {}").format(result.message))
     for files in result.textures.values():
         for path in files:
             return path
-    raise BridgeError("L'export de la Base Color n'a produit aucun fichier.")
+    raise BridgeError(tr("The Base Color export produced no file."))
 
 
 def _export_mesh_obj():
@@ -108,7 +109,7 @@ def _export_mesh_obj():
     obj_path = os.path.join(out_dir, "{}.obj".format(key[0]))
     result = sp.export.export_mesh(obj_path, sp.export.MeshExportOption.BaseMesh)
     if result.status != sp.export.ExportStatus.Success or not os.path.exists(obj_path):
-        raise BridgeError("Export du mesh échoué : {}".format(result.message))
+        raise BridgeError(tr("Mesh export failed: {}").format(result.message))
     _mesh_cache.clear()
     _mesh_cache[key] = obj_path
     return obj_path
@@ -123,8 +124,8 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
     uvs, edges, found = obj_uv.read_uv_edges(obj_path, names)
     if found and not names & found:
         sp.logging.warning(
-            "[Krita Bridge] Texture set '{}' introuvable dans l'OBJ (matériaux : {}). "
-            "Toutes les UV sont dessinées.".format(str(texture_set.name), ", ".join(sorted(found))))
+            "[Krita Bridge] Texture set '{}' not found in the OBJ (materials: {}). Drawing all UVs.".format(
+                str(texture_set.name), ", ".join(sorted(found))))
 
     img = _empty_image(width, height)
     painter = QPainter(img)
@@ -157,16 +158,16 @@ def start_uv_paintover(krita_path, port, size=None):
     ``size`` : plus grand côté du document Krita (2048, 4096, 8192...) ou None pour garder la
     résolution du texture set. Painter réduit ensuite le calque à la résolution du texture set."""
     if not sp.project.is_open():
-        raise BridgeError("Aucun projet ouvert.")
+        raise BridgeError(tr("No project is open."))
     if not krita_path or not os.path.isfile(krita_path):
-        raise BridgeError("Chemin de Krita invalide : {}".format(krita_path))
+        raise BridgeError(tr("Invalid path to Krita: {}").format(krita_path))
 
     stack = sp.textureset.get_active_stack()
     texture_set, root_path = _stack_root_path(stack)
     if texture_set.has_uv_tiles():
-        raise BridgeError("Les UDIM ne sont pas encore gérés par le paint over UV.")
+        raise BridgeError(tr("UDIMs are not supported by the UV paint-over yet."))
     if not stack.has_channel(sp.textureset.ChannelType.BaseColor):
-        raise BridgeError("Le texture set '{}' n'a pas de canal Base Color.".format(root_path))
+        raise BridgeError(tr("Texture set '{}' has no Base Color channel.").format(root_path))
 
     res = texture_set.get_resolution()
     width, height = res.width, res.height
@@ -175,20 +176,20 @@ def start_uv_paintover(krita_path, port, size=None):
     session_dir = os.path.join(SESSIONS_ROOT, session_id)
     os.makedirs(session_dir, exist_ok=True)
 
-    sp.logging.info("[Krita Bridge] Export de la Base Color ({})...".format(root_path))
+    sp.logging.info("[Krita Bridge] Exporting the Base Color ({})...".format(root_path))
     base_path = _export_basecolor(root_path, session_dir, size)
     base_img = QImage(base_path)
     if base_img.isNull():
-        raise BridgeError("Impossible de relire {}".format(base_path))
+        raise BridgeError(tr("Could not read back {}").format(base_path))
     if base_img.width() != width or base_img.height() != height:
         width, height = base_img.width(), base_img.height()
     base_img = base_img.convertToFormat(QImage.Format.Format_ARGB32)
 
-    sp.logging.info("[Krita Bridge] Export du mesh et tracé des UV...")
+    sp.logging.info("[Krita Bridge] Exporting the mesh and drawing the UVs...")
     try:
         uv_img = _draw_uv_guide(_export_mesh_obj(), texture_set, width, height)
     except Exception as exc:  # pylint: disable=broad-except
-        sp.logging.warning("[Krita Bridge] Guide UV indisponible : {}".format(exc))
+        sp.logging.warning("[Krita Bridge] UV guide unavailable: {}".format(exc))
         uv_img = _empty_image(width, height)
 
     # Calque vide en 1x1 : Krita le crée vide (presque aucune mémoire) au lieu de stocker 8K
@@ -225,8 +226,8 @@ def start_uv_paintover(krita_path, port, size=None):
         json.dump(session, f, indent=2)
 
     if not QProcess.startDetached(krita_path, [ora_path]):
-        raise BridgeError("Impossible de lancer Krita : {}".format(krita_path))
-    sp.logging.info("[Krita Bridge] Session {} ouverte dans Krita.".format(session_id))
+        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
+    sp.logging.info("[Krita Bridge] Session {} opened in Krita.".format(session_id))
     return ora_path
 
 
@@ -234,10 +235,10 @@ def start_uv_paintover(krita_path, port, size=None):
 
 def load_session(session_id):
     if not session_id or any(c in session_id for c in "/\\.:"):
-        raise BridgeError("Identifiant de session invalide.")
+        raise BridgeError(tr("Invalid session ID."))
     path = os.path.join(SESSIONS_ROOT, session_id, "session.json")
     if not os.path.exists(path):
-        raise BridgeError("Session inconnue : {}".format(session_id))
+        raise BridgeError(tr("Unknown session: {}").format(session_id))
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -245,7 +246,7 @@ def load_session(session_id):
 def _load_scaled(path, width, height):
     img = QImage(path)
     if img.isNull():
-        raise BridgeError("Image illisible : {}".format(path))
+        raise BridgeError(tr("Unreadable image: {}").format(path))
     if img.width() != width or img.height() != height:
         img = img.scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
                          Qt.TransformationMode.SmoothTransformation)
@@ -271,7 +272,7 @@ def _split_color_and_mask(image_path, width, height, mask_path=None):
         mask = QImage(alpha_bytes, width, height, probe.bytesPerLine(),
                       QImage.Format.Format_Grayscale8).copy()
     if not any(alpha_bytes):
-        raise BridgeError("Rien à envoyer : tous les calques hors références sont vides.")
+        raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
 
     color = img.convertToFormat(QImage.Format.Format_RGB888)
     return color, mask
@@ -376,30 +377,30 @@ def handle_return(message):
     """Callback du serveur TCP pour ``action == "apply_uv_paintover"``."""
     session = load_session(message.get("session_id"))
     if message.get("token") != session.get("token"):
-        raise BridgeError("Jeton de session invalide.")
+        raise BridgeError(tr("Invalid session token."))
     if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
-        raise BridgeError("Le projet Painter de cette session n'est plus ouvert.")
+        raise BridgeError(tr("This session's Painter project is no longer open."))
 
     image_path = os.path.abspath(message.get("image", ""))
     session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
     if os.path.dirname(image_path) != session_dir or not os.path.isfile(image_path):
-        raise BridgeError("Chemin d'image refusé : {}".format(image_path))
+        raise BridgeError(tr("Image path rejected: {}").format(image_path))
     mask_path = None
     if message.get("mask"):
         mask_path = os.path.abspath(message["mask"])
         if os.path.dirname(mask_path) != session_dir or not os.path.isfile(mask_path):
-            raise BridgeError("Chemin d'image refusé : {}".format(mask_path))
+            raise BridgeError(tr("Image path rejected: {}").format(mask_path))
 
     if sp.project.is_busy():
         sp.project.execute_when_not_busy(lambda: _apply_logged(session, image_path, mask_path))
-        return "Painter est occupé : le paint over sera appliqué dès que possible."
+        return tr("Painter is busy: the paint-over will be applied as soon as possible.")
     _apply(session, image_path, mask_path)
-    return "Paint over appliqué sur '{}'.".format(session["texture_set"])
+    return tr("Paint-over applied to '{}'.").format(session["texture_set"])
 
 
 def _apply_logged(session, image_path, mask_path=None):
     try:
         _apply(session, image_path, mask_path)
-        sp.logging.info("[Krita Bridge] Paint over appliqué (différé).")
+        sp.logging.info("[Krita Bridge] Paint-over applied (deferred).")
     except Exception as exc:  # pylint: disable=broad-except
-        sp.logging.error("[Krita Bridge] Échec de l'application différée : {}".format(exc))
+        sp.logging.error("[Krita Bridge] Deferred paint-over failed: {}".format(exc))

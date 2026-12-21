@@ -8,7 +8,7 @@ welcome, in English or French.
 If you can, include:
 - your Painter, Krita and Windows versions;
 - the output of `python tools/bridge_doctor.py --logs 40` (check it for private file paths first);
-- for the 3D view: a screenshot of Krita with the `Contrôle alignement` layer visible.
+- for the 3D view: a screenshot of Krita with the `Alignment check` layer visible.
 
 ## Setting up
 
@@ -46,7 +46,8 @@ python tools/make_release.py 0.1.0        # builds the zip to distribute (dist/)
   (`QImage.Format.Format_ARGB32`).
 - `obj_uv.py`, `ora.py`, `reproject.py` and `blend_modes.py` stay pure (no Qt, no app API) and are tested in `tests/`.
 - Call the Painter API from the main thread. If the project is busy, use `sp.project.execute_when_not_busy`.
-- UI and log messages are in French for now, with the `[Krita Bridge]` prefix in logs.
+- UI text: write `tr("English text")` and add the French version to `FRENCH` in that plugin's `texts.py` (a test checks
+  this). `KRITA_BRIDGE_LANG=en` or `fr` forces a language. Logs are in English, with the `[Krita Bridge]` prefix.
 - Expected errors raise `BridgeError` with a message an artist can understand.
 - A change to the protocol or to `session.json` also updates [docs/PROTOCOL.md](docs/PROTOCOL.md) and
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

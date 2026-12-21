@@ -17,6 +17,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Painter document is opened.
 - One-click install: `Install.bat` enables the plugin in both apps, finds Krita and adds numpy. `Uninstall.bat`
   removes it all.
+- Interface in English, or in French if Windows is in French.
 - Local connection protected by a session token.
 - Developer tools, tests for the pure Python modules, and documentation.
 

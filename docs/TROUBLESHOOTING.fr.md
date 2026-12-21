@@ -1,0 +1,79 @@
+# Dépannage
+
+[English](TROUBLESHOOTING.md) · **Français**
+
+*Les messages s'affichent en français si Windows est en français, sinon en anglais. Les logs sont en anglais.*
+
+Commence toujours par :
+
+```powershell
+python tools/bridge_doctor.py
+```
+
+Il vérifie l'installation, teste si Painter répond, affiche les dernières lignes `[Krita Bridge]` des logs et
+résume la dernière session.
+
+Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita `%LOCALAPPDATA%\krita.log`.
+
+## Installation
+
+| Symptôme | Cause / solution |
+|---|---|
+| `Install.bat` ne trouve pas ses fichiers | Le zip n'est pas décompressé : clic droit > *Extraire tout*, puis relance depuis le dossier extrait. |
+| Avertissement bleu de Windows | Le fichier n'est pas signé : *Informations complémentaires > Exécuter quand même*. |
+| « Ferme Substance 3D Painter et Krita » | Les réglages ne peuvent être modifiés que logiciels fermés : enregistre, ferme-les, puis continue. |
+| `krita_bridge` absent du menu *Python* de Painter | Relance `Install.bat`, puis redémarre Painter. |
+| `krita_bridge` présent mais décoché | Coche-le dans le menu *Python* : Painter s'en souviendra. |
+| Panneau invisible dans Painter | *Window > Views > Krita Bridge*. |
+| Docker absent dans Krita | *Python Plugin Manager* > cocher *Krita Bridge*, **redémarrer Krita**, puis *Settings > Dockers*. |
+| « Ce dossier existe déjà et n'a pas été installé par ce programme » | Un dossier `krita_bridge` a été copié à la main : supprime-le, puis relance `Install.bat`. |
+| Code modifié sans effet | Les jonctions sont en place, mais Painter et Krita gardent le code en mémoire : redémarre-les (ou *Reload Plugins* dans Painter). |
+
+## Côté Painter (statut du panneau)
+
+| Message | Cause / solution |
+|---|---|
+| `Chemin de Krita invalide` | Indique `krita.exe` dans le panneau (bouton `...`). |
+| `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
+| `Le texture set … n'a pas de canal Base Color` | Ajoute le canal Base Color au texture set (*Texture Set Settings*). |
+| Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
+| `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu utilises le zip de GitHub). |
+| `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
+| Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture pendant la capture »). Remets sa taille dans *Texture Set Settings > Size*. |
+| Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |
+| Log : `'…' stays at … for the capture` | Painter a refusé d'agrandir ce texture set (4K maximum) : la capture est faite à sa résolution actuelle. |
+| Log : `The viewport did not change after switching to high resolution` | Rien n'a bougé en 12 s : la capture est prise telle quelle (texture déjà nette, ou viewport masqué). |
+| `Mode de fusion sans équivalent dans Painter, appliqué en Normal` | Painter n'a pas ce mode (ex. *Erase*, *Dissolve*). Choisis un mode courant : Color, Multiply, Screen, Overlay... |
+| `Liste de calques invalide` | Plus de 64 calques avec mode de fusion : fusionnes-en dans Krita. |
+| `Une capture est déjà en cours.` | Attends la fin de la capture précédente (statut « Texture en haute résolution… »). |
+| Log : `The exported OBJ does not match the scene bounding box` | Les axes de l'OBJ et de la scène diffèrent : la projection risque d'être décalée. Signale-le avec le log. |
+
+## Côté Krita (statut du docker)
+
+| Message | Cause / solution |
+|---|---|
+| `Ce document n'a pas été ouvert depuis Substance Painter` | Le document n'est pas à côté de son `session.json`. N'utilise pas « Enregistrer sous » ailleurs. |
+| `Le document doit rester en RGBA 8 bits` | *Image > Convert Image Color Space* > RGB/Alpha, 8 bits entiers. |
+| `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |
+| `Impossible de joindre Painter sur le port …` | Painter est fermé, ou le plugin a été rechargé sur un autre port. Relance une session depuis Painter. |
+| `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |
+| `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |
+| `Rien à envoyer : tous les calques hors références sont vides` | Rien n'a été peint sur un calque **visible** autre que les références. |
+| `Le paint over ne touche aucune surface visible du mesh` | Vue 3D : la peinture est hors du modèle, ou la caméra est mal calibrée (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)). |
+| `Calques de filtre ignorés` | En vue 3D, un calque de filtre ne peut pas être combiné avec des modes de fusion : fusionne-le avec le calque du dessous. |
+
+## Isoler le problème
+
+- **Painter seul** : `python tools/fake_krita.py send` envoie une mire de test sur la dernière session. Si le
+  fill layer apparaît, le problème vient du côté Krita.
+- **Fichier ouvert dans Krita** : `python tools/inspect_ora.py` vérifie la structure du `.ora`.
+- **Projection** : `python tools/reproject_preview.py --session <id> --out test.png` rejoue la reprojection
+  hors de Painter.
+
+## Nettoyer
+
+Chaque session pèse plusieurs Mo (textures en pleine résolution). Pour supprimer les sessions de plus de 7 jours :
+
+```powershell
+python tools/bridge_doctor.py --clean-older 7
+```

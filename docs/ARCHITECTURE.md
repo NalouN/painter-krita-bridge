@@ -23,6 +23,7 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/bridge_server.py` | Serveur TCP local, une ligne JSON par connexion | PySide6 |
 | `painter_plugin/krita_bridge/uv_paintover.py` | Mode UV + `apply_texture()` (fill layer + masque), partagé avec la vue 3D | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/view_paintover.py` | Mode vue 3D : capture, caméra, alignement du mesh, reprojection | PySide6, `substance_painter`, numpy |
+| `*/krita_bridge/texts.py` (un par plugin) | Traductions de l'interface (`tr`) | aucune |
 | `painter_plugin/krita_bridge/blend_modes.py` | Modes de fusion Krita → Painter, ordre des calques d'une session | aucune |
 | `painter_plugin/krita_bridge/obj_uv.py` | Lecture d'OBJ (arêtes UV, mesh triangulé) | aucune |
 | `painter_plugin/krita_bridge/ora.py` | Écriture d'OpenRaster multi-calques | aucune |

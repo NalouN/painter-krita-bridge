@@ -2,14 +2,19 @@
 
     python -m unittest discover -s tests -v
 """
+import ast
+import glob
+import importlib.util
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
 import zipfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 import _common  # noqa: E402
 
 _common.use_pure_modules()
@@ -94,6 +99,34 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.layers_to_delete([0], [0, 1]), set())        # ajout en haut
         self.assertEqual(blend_modes.layers_to_delete([0, 1, 2], [0]), {1, 2})    # calques retirés
         self.assertEqual(blend_modes.layers_to_delete([0, 2], [0, 1, 2]), {2})    # inséré au milieu
+
+
+class TextsTests(unittest.TestCase):
+    """Chaque tr("...") a une traduction française avec les mêmes champs, et aucune n'est orpheline."""
+
+    def _check(self, folder):
+        used = set()
+        for path in glob.glob(os.path.join(ROOT, folder, "krita_bridge", "*.py")):
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
+                    self.assertIsInstance(node.args[0], ast.Constant, "tr() attend un texte fixe : " + path)
+                    used.add(node.args[0].value)
+        spec = importlib.util.spec_from_file_location(
+            "texts_" + folder, os.path.join(ROOT, folder, "krita_bridge", "texts.py"))
+        texts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(texts)
+        self.assertEqual(used, set(texts.FRENCH))
+        for english, french in texts.FRENCH.items():
+            self.assertTrue(english.isascii(), english)
+            self.assertEqual(re.findall(r"{[^}]*}", english), re.findall(r"{[^}]*}", french), english)
+
+    def test_painter(self):
+        self._check("painter_plugin")
+
+    def test_krita(self):
+        self._check("krita_plugin")
 
 
 class OraTests(unittest.TestCase):

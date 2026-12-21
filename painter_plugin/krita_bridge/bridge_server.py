@@ -10,6 +10,8 @@ import json
 from PySide6.QtCore import QObject
 from PySide6.QtNetwork import QHostAddress, QTcpServer
 
+from .texts import tr
+
 DEFAULT_PORT = 52817
 PORT_RANGE = 20
 MAX_MESSAGE = 64 * 1024
@@ -32,7 +34,7 @@ class BridgeServer(QObject):
         for port in range(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE):
             if self._server.listen(QHostAddress(QHostAddress.SpecialAddress.LocalHost), port):
                 return port
-        raise RuntimeError("Aucun port libre entre {} et {}".format(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE - 1))
+        raise RuntimeError(tr("No free port between {} and {}").format(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE - 1))
 
     def stop(self):
         self._server.close()
@@ -57,7 +59,7 @@ class BridgeServer(QObject):
         self._buffers[sock] = self._buffers.get(sock, b"") + bytes(sock.readAll().data())
         data = self._buffers[sock]
         if len(data) > MAX_MESSAGE:
-            self._reply(sock, False, "Message trop long")
+            self._reply(sock, False, tr("Message too long"))
             return
         if b"\n" not in data:
             return
@@ -65,12 +67,12 @@ class BridgeServer(QObject):
         try:
             message = json.loads(line.decode("utf-8"))
             if not isinstance(message, dict):
-                raise ValueError("objet JSON attendu")
+                raise ValueError(tr("JSON object expected"))
         except Exception as exc:  # pylint: disable=broad-except
-            self._reply(sock, False, "Message invalide : {}".format(exc))
+            self._reply(sock, False, tr("Invalid message: {}").format(exc))
             return
         try:
             ok, text = self._handler(message)
         except Exception as exc:  # pylint: disable=broad-except
-            ok, text = False, "Erreur Painter : {}".format(exc)
+            ok, text = False, tr("Painter error: {}").format(exc)
         self._reply(sock, ok, text)

@@ -1,0 +1,167 @@
+"""Textes de l'interface : anglais par défaut, français si Windows est en français (module pur).
+
+Le code écrit ``tr("English text")`` ; la traduction française se trouve dans ``FRENCH``. Un texte absent
+s'affiche en anglais. ``KRITA_BRIDGE_LANG=en`` ou ``fr`` force la langue. Les logs restent en anglais.
+"""
+import ctypes
+import os
+
+LANG_FRENCH = 0x0C  # identifiant de langue principal de Windows
+
+
+def _is_french():
+    forced = os.environ.get("KRITA_BRIDGE_LANG", "").lower()
+    if forced:
+        return forced.startswith("fr")
+    try:
+        return ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == LANG_FRENCH
+    except (AttributeError, OSError):
+        return False
+
+
+FRENCH = {
+    "Painter is connected.":
+        "Painter est connecté.",
+    "Opens the active texture set's Base Color and UVs in Krita.\n"
+    "Paint on any layer in Krita, then press Ctrl+S or click 'Send to Painter'.":
+        "Ouvre la Base Color du texture set actif et ses UV dans Krita.\n"
+        "Peins sur n'importe quel calque dans Krita, puis fais Ctrl+S ou clique sur 'Envoyer vers Painter'.",
+    "Captures the 3D view as displayed and opens it in Krita.\n"
+    "Switch to the 3D view only (no 2D/3D split) before clicking.\n"
+    "The paint-over is projected onto every visible texture set.":
+        "Capture la vue 3D telle qu'elle est affichée et l'ouvre dans Krita.\n"
+        "Passe en vue 3D seule (pas de split 2D/3D) avant de cliquer.\n"
+        "Le paint over est reprojeté sur tous les texture sets visibles.",
+    "Path to krita.exe":
+        "Chemin vers krita.exe",
+    "Size of the Krita document for UV paint-overs.\n"
+    "Painter then scales the layer down to the texture set resolution.":
+        "Taille du document Krita pour le paint over UV.\n"
+        "Painter réduit ensuite le calque à la résolution du texture set.",
+    "Size of the Krita document compared to the viewport.\n"
+    "2x or more: you can paint finer than the screen (8K at most).":
+        "Agrandissement du document Krita par rapport au viewport.\n"
+        "2x ou plus : tu peins plus fin que l'écran (limité à 8K).",
+    "Switches smaller texture sets to this resolution during the capture,\n"
+    "then restores their original resolution. You will see the viewport\n"
+    "update for a few seconds.":
+        "Passe les texture sets plus petits à cette résolution le temps de la capture,\n"
+        "puis remet leur résolution d'origine. Le viewport se recalcule sous tes yeux\n"
+        "pendant quelques secondes.",
+    "Choose krita.exe":
+        "Choisir krita.exe",
+    "Krita (krita.exe);;Executables (*.exe)":
+        "Krita (krita.exe);;Exécutables (*.exe)",
+    "Preparing the session...":
+        "Préparation de la session...",
+    "Unknown action: {}":
+        "Action inconnue : {}",
+    "UV resolution:":
+        "Résolution UV :",
+    "3D view scale:":
+        "Échelle vue 3D :",
+    "Current":
+        "Actuelle",
+    "Texture during capture:":
+        "Texture pendant la capture :",
+    "Krita:":
+        "Krita :",
+    "Switching textures to high resolution for the capture...":
+        "Texture en haute résolution le temps de la capture...",
+    "Painter error: {}":
+        "Erreur Painter : {}",
+    "Opened in Krita:\n"
+    "{}":
+        "Ouvert dans Krita :\n"
+        "{}",
+    "Error: {}":
+        "Erreur : {}",
+    "Message too long":
+        "Message trop long",
+    "No free port between {} and {}":
+        "Aucun port libre entre {} et {}",
+    "JSON object expected":
+        "objet JSON attendu",
+    "Invalid message: {}":
+        "Message invalide : {}",
+    "The Base Color export produced no file.":
+        "L'export de la Base Color n'a produit aucun fichier.",
+    "Painter is busy: the paint-over will be applied as soon as possible.":
+        "Painter est occupé : le paint over sera appliqué dès que possible.",
+    "No project is open.":
+        "Aucun projet ouvert.",
+    "UDIMs are not supported by the UV paint-over yet.":
+        "Les UDIM ne sont pas encore gérés par le paint over UV.",
+    "Invalid session ID.":
+        "Identifiant de session invalide.",
+    "Nothing to send: every layer except the reference layers is empty.":
+        "Rien à envoyer : tous les calques hors références sont vides.",
+    "Invalid session token.":
+        "Jeton de session invalide.",
+    "This session's Painter project is no longer open.":
+        "Le projet Painter de cette session n'est plus ouvert.",
+    "Paint-over applied to '{}'.":
+        "Paint over appliqué sur '{}'.",
+    "Base Color export failed: {}":
+        "Export de la Base Color échoué : {}",
+    "Mesh export failed: {}":
+        "Export du mesh échoué : {}",
+    "Invalid path to Krita: {}":
+        "Chemin de Krita invalide : {}",
+    "Texture set '{}' has no Base Color channel.":
+        "Le texture set '{}' n'a pas de canal Base Color.",
+    "Could not read back {}":
+        "Impossible de relire {}",
+    "Could not start Krita: {}":
+        "Impossible de lancer Krita : {}",
+    "Unknown session: {}":
+        "Session inconnue : {}",
+    "Unreadable image: {}":
+        "Image illisible : {}",
+    "Image path rejected: {}":
+        "Chemin d'image refusé : {}",
+    "1x (screen)":
+        "1x (écran)",
+    "Painter is busy: the projection will run as soon as possible.":
+        "Painter est occupé : la projection sera faite dès que possible.",
+    "Could not capture the 3D view.":
+        "Capture de la vue 3D impossible.",
+    "The exported mesh has no faces.":
+        "Le mesh exporté ne contient aucune face.",
+    "A capture is already in progress.":
+        "Une capture est déjà en cours.",
+    "No compatible texture set found (UDIMs are not supported).":
+        "Aucun texture set compatible (sans UDIM) trouvé.",
+    "Mesh (visible edges)":
+        "Maillage (arêtes visibles)",
+    "Alignment check":
+        "Contrôle alignement",
+    "3D View (Painter)":
+        "Vue 3D (Painter)",
+    "The paint-over does not touch any visible surface of the mesh.":
+        "Le paint over ne touche aucune surface visible du mesh.",
+    "Projection applied to: {}.":
+        "Projection appliquée sur : {}.",
+    "This session is not a 3D view session.":
+        "Cette session n'est pas une session vue 3D.",
+    "numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, then run "
+    "Install.bat again.":
+        "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. Ferme Painter et Krita, "
+        "puis relance Install.bat.",
+    "3D view not found.":
+        "Vue 3D introuvable.",
+    "Blending mode with no equivalent in Painter, applied as Normal: {}.":
+        "Mode de fusion sans équivalent dans Painter, appliqué en Normal : {}.",
+    " (projected at {}, switch the texture set to {} to see more detail)":
+        " (projeté en {}, passe le texture set en {} pour voir plus de détail)",
+    "Invalid layer list (at most {} layers with a blending mode).":
+        "Liste de calques invalide ({} calques avec mode de fusion au maximum).",
+    " (projected at {}, export at {} to keep all the detail)":
+        " (projeté en {}, exporte en {} pour garder tout le détail)",
+}
+
+_FRENCH_UI = _is_french()
+
+
+def tr(text):
+    return FRENCH.get(text, text) if _FRENCH_UI else text

@@ -4,4 +4,5 @@ ServiceTypes=Krita/PythonPlugin
 X-KDE-Library=krita_bridge
 X-Python-2-Compatible=false
 Name=Krita Bridge (Substance Painter)
-Comment=Renvoie le paint over vers Substance 3D Painter.
+Comment=Sends your paint-over back to Substance 3D Painter.
+Comment[fr]=Renvoie le paint over vers Substance 3D Painter.

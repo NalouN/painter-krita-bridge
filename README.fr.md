@@ -25,6 +25,8 @@ Il faut Windows 10/11, Substance 3D Painter **12.2** et Krita **5.3**. Les autre
 C'est tout. Ouvre un projet dans Painter : le panneau *Krita Bridge* est là. S'il est caché, passe par
 *Window > Views > Krita Bridge*.
 
+L'interface est en français si Windows est en français, sinon en anglais.
+
 L'installeur active le plugin dans les deux logiciels, trouve Krita et ajoute numpy, nécessaire à la vue 3D (il peut
 télécharger environ 13 Mo). Tu peux ensuite supprimer le dossier décompressé.
 
@@ -69,7 +71,7 @@ Tu peux bouger la caméra de Painter après la capture : la caméra d'origine es
 - Windows uniquement.
 - Les sessions sont dans `%TEMP%\KritaBridge` : copie le fichier `.ora` ailleurs si tu veux le conserver.
 
-Pistes pour la suite : autres canaux (roughness, normal...), UDIM, interface en anglais, macOS et Linux.
+Pistes pour la suite : autres canaux (roughness, normal...), UDIM, macOS et Linux.
 
 ## Comment ça marche
 
@@ -79,7 +81,7 @@ jeton de session). Tes images restent sur ton ordinateur : aucun service en lign
 
 ## Aide et documentation
 
-Un problème ? Commence par le [dépannage](docs/TROUBLESHOOTING.md), ou ouvre une
+Un problème ? Commence par le [dépannage](docs/TROUBLESHOOTING.fr.md), ou ouvre une
 [issue](https://github.com/NalouN/painter-krita-bridge/issues) en français ou en anglais.
 
 Aussi : [calibration caméra](docs/CAMERA_CALIBRATION.md), [architecture](docs/ARCHITECTURE.md),
