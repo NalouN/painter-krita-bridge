@@ -131,13 +131,3 @@ def read_mesh(obj_path):
         "tri_edges": tri_edges,
         "materials": materials,
     }
-
-
-def uv_tiles_used(uvs, edges):
-    """Renvoie l'ensemble des tuiles UDIM (u_tile, v_tile) touchées par les arêtes."""
-    tiles = set()
-    for a, b in edges:
-        for i in (a, b):
-            u, v = uvs[i]
-            tiles.add((int(u // 1), int(v // 1)))
-    return tiles

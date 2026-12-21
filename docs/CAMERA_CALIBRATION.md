@@ -1,12 +1,12 @@
 # Calibrer la caméra (vue 3D)
 
-La reprojection doit reconstruire exactement la caméra de Painter. Deux conventions ne sont pas documentées par
-l'API et ont des valeurs par défaut **à confirmer** :
+La reprojection doit reconstruire exactement la caméra de Painter. L'API ne documente pas deux conventions. L'ordre
+d'Euler a été vérifié avec Painter 12.2 ; l'axe du FOV (vue en perspective) reste à confirmer.
 
 | Réglage | Défaut | Autres valeurs | Effet si faux |
 |---|---|---|---|
-| `euler_order` | `XYZ` (X appliqué en premier : `R = Rz·Ry·Rx`) | `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | silhouette tournée, surtout quand la caméra est inclinée |
-| `fov_axis` | `vertical` | `horizontal` | silhouette trop grande ou trop petite, l'écart variant avec le ratio de la vue |
+| `euler_order` | `ZYX` (Z appliqué en premier : `R = Rx·Ry·Rz`) | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY` | silhouette tournée, surtout quand la caméra est inclinée |
+| `fov_axis` | `vertical` | `horizontal` | silhouette trop grande ou trop petite, l'écart variant avec le ratio de la vue (perspective seulement) |
 
 Conventions de `reproject.CameraModel` : la caméra regarde vers −Z, Y vers le haut, X vers la droite (repère
 main droite). L'origine écran est en haut à gauche.
@@ -24,10 +24,12 @@ Chaque session de vue 3D contient tout le nécessaire : `mesh.obj`, la caméra e
 `session.json`, et la capture dans le `.ora`. On peut donc rejouer la projection avec d'autres conventions
 sans relancer Painter :
 
+*(Avec Painter en anglais, le fichier extrait s'appelle `3D View _Painter_.png`.)*
+
 ```powershell
 $S = "$env:TEMP\KritaBridge\sessions\<id>"
 python tools/inspect_ora.py "$S\view_paintover.ora" --extract "$S\layers"
-python tools/reproject_preview.py --session "$S" --paint "$S\layers\Vue 3D _Painter_.png" --out "$S\test.png" --euler-order ZYX
+python tools/reproject_preview.py --session "$S" --paint "$S\layers\Vue 3D _Painter_.png" --out "$S\test.png" --euler-order XYZ
 ```
 
 Ouvre `test_silhouette.png` : les silhouettes (cyan) sont tracées sur la capture. Change `--euler-order` et
@@ -39,15 +41,16 @@ Ouvre `test_silhouette.png` : les silhouettes (cyan) sont tracées sur la captur
 Les valeurs sont lues dans QSettings à chaque capture. Pour les changer sans toucher au code, avec Painter fermé :
 
 ```powershell
-New-Item -Force "HKCU:\Software\KritaBridge\SubstancePainter" | Out-Null
-Set-ItemProperty "HKCU:\Software\KritaBridge\SubstancePainter" euler_order "ZYX"
-Set-ItemProperty "HKCU:\Software\KritaBridge\SubstancePainter" fov_axis "vertical"
+$K = "HKCU:\Software\KritaBridge\SubstancePainter"
+if (-not (Test-Path $K)) { New-Item -Force $K | Out-Null }
+Set-ItemProperty $K euler_order "XYZ"
+Set-ItemProperty $K fov_axis "horizontal"
 ```
 
-Une fois la bonne convention confirmée, change les valeurs par défaut dans `reproject.py`
-(`DEFAULT_EULER_ORDER`, `DEFAULT_FOV_AXIS`) et dans `view_paintover.camera_dict()`, puis note-la dans
-le CHANGELOG.
+Pour revenir aux valeurs par défaut : `Remove-ItemProperty $K euler_order, fov_axis`.
 
+Si une nouvelle version de Painter impose d'autres valeurs, change-les dans `reproject.py` (`DEFAULT_EULER_ORDER`,
+`DEFAULT_FOV_AXIS`) et dans `view_paintover.camera_dict()`, puis note-le dans le CHANGELOG.
 
 ## Caméra orthographique (confirmé le 2026-12-21)
 

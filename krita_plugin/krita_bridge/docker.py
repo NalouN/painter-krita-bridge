@@ -21,9 +21,7 @@ DEFAULT_REFERENCES = {
     "uv": ("UV Guide", "Base Color (Painter)"),
     "view": ("Maillage (arêtes visibles)", "Contrôle alignement", "Vue 3D (Painter)"),
 }
-
-
-UV_BASE_LAYER = "Base Color (Painter)"
+UV_BASE_LAYER = "Base Color (Painter)"  # référence gardée visible à l'envoi en mode UV
 
 
 class BridgeError(Exception):
@@ -180,7 +178,7 @@ def _export_images(doc, session, width, height):
     """
     mode = session.get("mode")
     references = tuple(session.get("reference_layers") or DEFAULT_REFERENCES.get(mode, ()))
-    keep = (session.get("base_layer", UV_BASE_LAYER),) if mode == "uv" else ()
+    keep = (UV_BASE_LAYER,) if mode == "uv" else ()
     nodes = list(_walk(doc.topLevelNodes()))
     refs = [n for n, _ in nodes if _is_reference(n.name(), references)]
     ref_ids = {id(n) for n in refs}
@@ -338,6 +336,7 @@ class KritaBridgeDocker(DockWidget):
 
     def set_status(self, text):
         self.status.setText(text)
+        self.status.repaint()  # l'envoi bloque Krita : afficher le statut tout de suite
 
     def _show_first_time(self):
         """Affiche le panneau à la première session, une seule fois : s'il est fermé, il le reste."""

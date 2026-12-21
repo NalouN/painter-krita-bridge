@@ -4,7 +4,7 @@
 
 *Les messages s'affichent en français si Windows est en français, sinon en anglais. Les logs sont en anglais.*
 
-Commence toujours par :
+Si tu as Python et le code source, commence par :
 
 ```powershell
 python tools/bridge_doctor.py
@@ -27,7 +27,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Panneau invisible dans Painter | *Window > Views > Krita Bridge*. |
 | Docker absent dans Krita | *Python Plugin Manager* > cocher *Krita Bridge*, **redémarrer Krita**, puis *Settings > Dockers*. |
 | « Ce dossier existe déjà et n'a pas été installé par ce programme » | Un dossier `krita_bridge` a été copié à la main : supprime-le, puis relance `Install.bat`. |
-| Code modifié sans effet | Les jonctions sont en place, mais Painter et Krita gardent le code en mémoire : redémarre-les (ou *Reload Plugins* dans Painter). |
+| Code modifié sans effet | Painter et Krita gardent le code en mémoire : redémarre-les. |
 
 ## Côté Painter (statut du panneau)
 
@@ -37,7 +37,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
 | `Le texture set … n'a pas de canal Base Color` | Ajoute le canal Base Color au texture set (*Texture Set Settings*). |
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
-| `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu utilises le zip de GitHub). |
+| `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
 | Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture pendant la capture »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |
@@ -56,6 +56,8 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Le document doit rester en RGBA 8 bits` | *Image > Convert Image Color Space* > RGB/Alpha, 8 bits entiers. |
 | `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |
 | `Impossible de joindre Painter sur le port …` | Painter est fermé, ou le plugin a été rechargé sur un autre port. Relance une session depuis Painter. |
+| `Ce message ne correspond pas au mode de la session` | `session.json` a été modifié ou copié d'une autre session. Relance une session. |
+| `Impossible d'écrire …` | Disque plein, ou `%TEMP%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
 | `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |
 | `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |
 | `Rien à envoyer : tous les calques hors références sont vides` | Rien n'a été peint sur un calque **visible** autre que les références. |
@@ -72,7 +74,8 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 ## Nettoyer
 
-Chaque session pèse plusieurs Mo (textures en pleine résolution). Pour supprimer les sessions de plus de 7 jours :
+Chaque session pèse plusieurs Mo (textures en pleine résolution). Supprime celles dont tu n'as plus
+besoin dans `%TEMP%\KritaBridge`, ou, avec Python et le code source, toutes celles de plus de 7 jours :
 
 ```powershell
 python tools/bridge_doctor.py --clean-older 7

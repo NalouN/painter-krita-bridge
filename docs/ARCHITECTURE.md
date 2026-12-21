@@ -9,9 +9,9 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 │ __init__.py  panneau, routage│ ──────────────────────► │ docker.py                  │
 │ uv_paintover.py   mode UV    │   (QProcess lance       │  - docker "Krita Bridge"   │
 │ view_paintover.py mode vue 3D│    krita.exe <ora>)     │  - envoi auto sur Ctrl+S   │
-│ bridge_server.py  QTcpServer │ ◄────────────────────── │  - export du groupe        │
-│ obj_uv / ora / reproject     │  JSON 127.0.0.1:52817   │    PaintOver en PNG        │
-│   (Python pur, testables)    │  + krita_return_*.png   │                            │
+│ bridge_server.py  QTcpServer │ ◄────────────────────── │  - export en PNG de tous   │
+│ obj_uv / ora / reproject /   │  JSON 127.0.0.1:52817   │    les calques visibles,   │
+│ blend_modes (Python pur)     │  + krita_return_*.png   │    sauf les références     │
 └──────────────────────────────┘                         └───────────────────────────┘
 ```
 
@@ -21,7 +21,7 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 |---|---|---|
 | `painter_plugin/krita_bridge/__init__.py` | Panneau Painter, chemin de Krita, routage des actions TCP | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/bridge_server.py` | Serveur TCP local, une ligne JSON par connexion | PySide6 |
-| `painter_plugin/krita_bridge/uv_paintover.py` | Mode UV + `apply_texture()` (fill layer + masque), partagé avec la vue 3D | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/uv_paintover.py` | Mode UV, et code partagé avec la vue 3D : sessions, contrôles des messages, `apply_texture()` (fill layer + masque) | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/view_paintover.py` | Mode vue 3D : capture, caméra, alignement du mesh, reprojection | PySide6, `substance_painter`, numpy |
 | `*/krita_bridge/texts.py` (un par plugin) | Traductions de l'interface (`tr`) | aucune |
 | `painter_plugin/krita_bridge/blend_modes.py` | Modes de fusion Krita → Painter, ordre des calques d'une session | aucune |
@@ -30,34 +30,45 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/reproject.py` | Caméra, rastérisation, z-buffer, projection écran → UV | numpy |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
-Règle : les trois modules purs n'importent ni Qt ni l'API d'un logiciel, pour rester testables
+Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
 (`tests/`, `tools/`).
 
 ## Mode UV
 
 1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans Base Color).
-2. Export de la Base Color avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
+2. Export de la Base Color, à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
    OBJ (`export_mesh`, mis en cache par projet dans `%TEMP%\KritaBridge\mesh\`).
 3. Tracé du wireframe UV (`obj_uv.read_uv_edges`) filtré sur le matériau du texture set ; si le nom n'existe pas
    dans l'OBJ, toutes les UV sont tracées (avertissement dans le log).
 4. Écriture de `uv_paintover_<texture set>.ora` : groupe `PaintOver` › `Paint 1`, `UV Guide`, `Base Color (Painter)`.
 5. `session.json` est écrit, puis Krita est lancé sur le `.ora`.
-6. Retour : `handle_return()` → `apply_texture()` sépare la couleur et l'alpha, importe les deux PNG comme
-   ressources du projet, puis crée ou met à jour le fill layer **Krita Paint Over** et son masque.
+6. Dans Krita, `_export_images()` masque le guide UV et exporte l'image vue à l'écran (Base Color comprise, donc avec
+   les modes de fusion), plus un masque blanc là où un calque de l'utilisateur est peint.
+7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
+   crée ou met à jour le fill layer **Krita Paint Over**.
 
 ## Mode vue 3D
 
-1. `find_viewport_widget()` cherche le widget du rendu 3D (classes Qt + indices de nom), `capture_widget()`
-   capture la zone à l'écran (ça marche aussi avec Vulkan ou OpenGL).
-2. `camera_dict()` lit `sp.display.Camera.get_default_camera()`. L'ordre d'Euler et l'axe du FOV viennent de
-   QSettings (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)).
-3. Le mesh exporté est recalé sur la boîte englobante de la scène (`reproject.scene_alignment`).
-   Si l'écart de proportions dépasse 2 %, un avertissement est écrit dans le log.
-4. Chaque texture set (sans UDIM) est associé à ses matériaux OBJ (`_texture_targets`).
-5. Le `.ora` contient `PaintOver` › `Paint 1`, `Contrôle alignement` (silhouettes calculées) et `Vue 3D (Painter)`.
-6. Retour : z-buffer écran, puis rastérisation de chaque texture set en espace UV. Chaque texel visible prend la
-   couleur du paint over, avec un fondu sur les angles rasants (75° → 85°) et une dilatation de 2 texels. Le
-   résultat passe par `apply_texture()` → un fill layer **Krita View Paint Over** par texture set.
+1. `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
+   par type de rendu puis par taille. À défaut, la zone centrale sans ses barres d'outils. Les candidats sont dans le log.
+2. Les texture sets de moins de 4K passent en 4K (`_raise_resolutions`). Painter ne signale pas la fin du recalcul :
+   `_DeferredCapture` compare des captures successives et garde l'image quand le viewport est stable. Les résolutions
+   d'origine sont remises dans tous les cas (erreur, arrêt du plugin).
+3. `capture_rect()` capture l'écran (ça marche aussi avec Vulkan ou OpenGL). L'image est agrandie selon le réglage
+   « Échelle vue 3D » (8K au plus), pour peindre plus finement que l'écran.
+4. `camera_dict()` lit `sp.display.Camera.get_default_camera()` (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)).
+5. Le mesh exporté est aligné sur la scène (`reproject.scene_alignment`) : gardé tel quel si l'échelle est la même,
+   sinon mis à l'échelle et recentré. Au-delà de 2 % d'écart de proportions, un avertissement va dans le log.
+6. Chaque texture set (sans UDIM) est associé à ses matériaux OBJ (`_texture_targets`).
+7. Le `.ora` contient `PaintOver` › `Paint 1`, puis les références : maillage visible, contrôle d'alignement, capture.
+8. Dans Krita, les calques de l'utilisateur partent seuls, sur fond transparent. Si l'un d'eux a un mode de fusion,
+   `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis).
+9. Retour (`_apply`) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
+   résolution (8K au plus). Chaque texel visible prend la couleur du paint over (mipmaps contre le crénelage), avec un
+   fondu sur les angles rasants (75° → 85°). Le résultat est étendu de 2 texels, puis de 8 texels de couleur sans
+   alpha : sans eux, les bords s'assombrissent quand Painter redimensionne la texture.
+10. `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
+    mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
 
 ## Session
 
@@ -76,21 +87,23 @@ Dossier : `%TEMP%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
 
 `session.json` commun : `version` (1), `mode` (`"uv"` \| `"view"`), `session_id`, `token` (32 hex), `port`,
-`paint_group` (`"PaintOver"`), `project_uuid`.
+`paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer).
 
-- UV : `texture_set`, `stack`, `width`, `height`.
-- Vue 3D : `camera` (position, rotation, field_of_view, focal_length, orthographic_height, perspective, width,
-  height, euler_order, fov_axis, zbuffer_size, document_scale, orthographic_scale), `alignment` (scale, offset, mismatch, radius), `targets`
-  (`[{texture_set, stack, materials, width, height}]`), `viewport_widget`.
+- UV : `texture_set`, `stack`, `width`, `height` (taille du document Krita).
+- Vue 3D : `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
+  width, height, euler_order, fov_axis, zbuffer_size, document_scale, orthographic_scale), `alignment` (scale, offset,
+  mismatch, radius ; réutilisé au retour), `targets` (`[{texture_set, stack, materials, width, height}]`),
+  `viewport_widget`.
 
 Krita retrouve la session grâce au `session.json` placé à côté du document ouvert. Il faut donc enregistrer
 dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
 
 ## Persistance côté Painter
 
-- Métadonnées du projet, contexte `krita_bridge`, clé `layers` : `{layer_key: {layer: uid, mask_fill: uid}}`.
-  `layer_key` vaut `session_id` en mode UV et `session_id/texture_set` en vue 3D. Un nouvel envoi de la même
-  session met donc à jour le même calque. Si le calque a été supprimé, il est recréé.
+- Métadonnées du projet, contexte `krita_bridge`, clé `layers` : `{clé: {layer: uid, mask_fill: uid, blend: mode}}`.
+  La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
+  Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
-  `krita_path`, `euler_order`, `fov_axis`.
-- Côté Krita : réglage `krita_bridge/auto_send` (kritarc).
+  - réglages du panneau : `krita_path`, `uv_resolution`, `view_scale`, `capture_resolution` ;
+  - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.
+- Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`.

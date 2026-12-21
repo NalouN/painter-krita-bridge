@@ -56,13 +56,17 @@ class BridgeServer(QObject):
         sock.disconnectFromHost()
 
     def _on_ready_read(self, sock):
-        self._buffers[sock] = self._buffers.get(sock, b"") + bytes(sock.readAll().data())
+        if sock not in self._buffers:
+            return  # une connexion = une requête : la suite est ignorée
+        self._buffers[sock] += bytes(sock.readAll().data())
         data = self._buffers[sock]
         if len(data) > MAX_MESSAGE:
+            del self._buffers[sock]
             self._reply(sock, False, tr("Message too long"))
             return
         if b"\n" not in data:
             return
+        del self._buffers[sock]
         line = data.split(b"\n", 1)[0]
         try:
             message = json.loads(line.decode("utf-8"))

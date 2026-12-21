@@ -82,14 +82,14 @@ def check_sessions(clean_days):
     print("   {} session(s), {:.1f} Mo".format(len(sessions), total / 1e6))
     if sessions:
         session, folder = c.load_session(sessions[-1])
-        returns = [f for f in os.listdir(folder) if f.startswith("krita_return_")]
+        returns = [f for f in os.listdir(folder) if re.fullmatch(r"krita_return_\d+\.png", f)]  # un par envoi
         if session.get("mode") == "view":
             what = "vue 3D {}x{} -> {}".format(session["camera"]["width"], session["camera"]["height"],
                                               ", ".join(t["texture_set"] for t in session.get("targets", [])))
         else:
             what = "UV {} {}x{}".format(session.get("texture_set"), session.get("width"), session.get("height"))
         print("   Dernière : {} | {} | port {} | {} retour(s) Krita".format(
-            sid_short(session), what, session.get("port"), len(returns)))
+            session.get("session_id", "?"), what, session.get("port"), len(returns)))
     if clean_days is not None:
         limit = time.time() - clean_days * 86400
         removed = 0
@@ -99,10 +99,6 @@ def check_sessions(clean_days):
                 shutil.rmtree(folder)
                 removed += 1
         print("   {} session(s) de plus de {} jour(s) supprimée(s)".format(removed, clean_days))
-
-
-def sid_short(session):
-    return session.get("session_id", "?")
 
 
 def main():

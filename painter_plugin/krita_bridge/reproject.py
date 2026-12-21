@@ -14,13 +14,14 @@ import math
 
 import numpy as np
 
-# Valeurs par défaut des conventions de la caméra Painter (à confirmer par le calque de contrôle).
+# Conventions de la caméra Painter.
 DEFAULT_EULER_ORDER = "ZYX"      # Z appliquée en premier : R = Rx @ Ry @ Rz (vérifié sur Painter 12.2)
-DEFAULT_FOV_AXIS = "vertical"
+DEFAULT_FOV_AXIS = "vertical"    # à confirmer avec le calque de contrôle (perspective)
 
 FADE_COS_START = 0.08   # ~85° : en dessous, rien n'est projeté
 FADE_COS_FULL = 0.26    # ~75° : au-dessus, projection pleine
 MAX_CANDIDATES = 1 << 22
+COLOR_BLEED = 8         # texels de couleur sans alpha autour du paint over
 
 
 # --------------------------------------------------------------------------- caméra
@@ -189,19 +190,20 @@ def rasterize(xs, ys, width, height):
     if idx.size == 0:
         return
     i0, i1, j0, j1 = (a[idx].astype(np.int64) for a in (i0, i1, j0, j1))
-    extent = np.maximum(i1 - i0, j1 - j0) + 1
-    bucket = np.ceil(np.log2(np.maximum(extent, 1))).astype(np.int64)
+    bw, bh = i1 - i0 + 1, j1 - j0 + 1
+    # Largeur et hauteur séparées : un triangle long et fin ne coûte pas un grand carré de pixels.
+    bucket = np.ceil(np.log2(bw)).astype(np.int64) * 64 + np.ceil(np.log2(bh)).astype(np.int64)
 
     for b in np.unique(bucket):
         sel = np.nonzero(bucket == b)[0]
-        size = 1 << int(b)
-        per = max(1, MAX_CANDIDATES // (size * size))
-        offs = np.arange(size)
+        size_x, size_y = int(bw[sel].max()), int(bh[sel].max())
+        per = max(1, MAX_CANDIDATES // (size_x * size_y))
+        offs_x, offs_y = np.arange(size_x), np.arange(size_y)
         for start in range(0, sel.size, per):
             s = sel[start:start + per]
             t = idx[s]
-            px = i0[s][:, None, None] + offs[None, None, :]
-            py = j0[s][:, None, None] + offs[None, :, None]
+            px = i0[s][:, None, None] + offs_x[None, None, :]
+            py = j0[s][:, None, None] + offs_y[None, :, None]
             valid = (px <= i1[s][:, None, None]) & (py <= j1[s][:, None, None])
             cx, cy = px + 0.5, py + 0.5
             ax0, ax1, ax2 = x0[t][:, None, None], x1[t][:, None, None], x2[t][:, None, None]
@@ -254,21 +256,29 @@ def _bilinear(image, x, y):
     return top * (1 - ay) + bottom * ay
 
 
-def _dilate(rgba, covered, iterations):
-    """Étend les couleurs dans les texels non couverts voisins (padding des îlots)."""
-    filled = covered.copy()
+def _spread(rgba, filled, iterations, channels):
+    """Étend sur place les ``channels`` premiers canaux aux texels vides voisins (4-connexité), une
+    couronne par itération. Ne travaille que sur la frontière et ne traverse pas les bords."""
+    h, w = filled.shape
     for _ in range(iterations):
-        acc = np.zeros_like(rgba)
-        cnt = np.zeros(filled.shape, dtype=np.float64)
+        near = np.zeros_like(filled)
+        near[1:] |= filled[:-1]
+        near[:-1] |= filled[1:]
+        near[:, 1:] |= filled[:, :-1]
+        near[:, :-1] |= filled[:, 1:]
+        ys, xs = np.nonzero(near & ~filled)
+        if ys.size == 0:
+            return
+        acc = np.zeros((ys.size, channels), dtype=np.float64)
+        count = np.zeros(ys.size, dtype=np.float64)
         for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            src = np.roll(np.roll(filled, dy, axis=0), dx, axis=1)
-            col = np.roll(np.roll(rgba, dy, axis=0), dx, axis=1)
-            acc += col * src[..., None]
-            cnt += src
-        grow = (~filled) & (cnt > 0)
-        rgba[grow] = acc[grow] / cnt[grow][:, None]
-        filled |= grow
-    return rgba
+            ny, nx = ys + dy, xs + dx
+            ok = (ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)
+            ok[ok] = filled[ny[ok], nx[ok]]
+            acc[ok] += rgba[ny[ok], nx[ok], :channels]
+            count[ok] += 1
+        rgba[ys, xs, :channels] = acc / count[:, None]
+        filled[ys, xs] = True
 
 
 def _mip_pyramid(image):
@@ -363,15 +373,15 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
     """
     result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
-    paint = np.asarray(paint_rgba, dtype=np.float32)
-    if paint.max() > 1.0:
-        paint = paint / 255.0
+    paint_rgba = np.asarray(paint_rgba)
+    paint = paint_rgba.astype(np.float32)
+    if np.issubdtype(paint_rgba.dtype, np.integer):
+        paint /= 255.0
     alpha = paint[..., 3] > 0
     if not alpha.any():
         return result
-    premul = paint.copy()
-    premul[..., :3] *= premul[..., 3:4]
-    levels = _mip_pyramid(premul.astype(np.float64))
+    paint[..., :3] *= paint[..., 3:4]  # prémultiplié
+    levels = _mip_pyramid(paint)
 
     # Triangles du texture set, avec UV, devant la caméra et sous la zone peinte.
     sel = np.nonzero(np.isin(mesh.tri_material, list(material_indices)))[0]
@@ -398,7 +408,7 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     tri_lod = _footprint_lod(us, vs, tsx, tsy)
 
     # Fenêtre UV couvrant ces triangles (+ marge de padding) : on ne travaille que là.
-    pad = padding + 1
+    pad = padding + COLOR_BLEED + 1
     x0 = int(max(np.floor(us.min()) - pad, 0))
     y0 = int(max(np.floor(vs.min()) - pad, 0))
     x1 = int(min(np.ceil(us.max()) + pad, tex_width))
@@ -466,15 +476,18 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     visible = depth <= visible_depth + bias
 
     keep = in_frame & visible & (weight > 0)
-    out = np.zeros((wh, ww, 4), dtype=np.float64)
+    out = np.zeros((wh, ww, 4), dtype=np.float32)
     if keep.any():
         col = _sample_trilinear(levels, sx[keep], sy[keep], tri_lod[local[keep]])
         a = col[:, 3] * weight[keep]
         rgb = col[:, :3] / np.maximum(col[:, 3:4], 1e-8)
         out[ty[keep], tx[keep], :3] = rgb
         out[ty[keep], tx[keep], 3] = a
-    has_color = out[..., 3] > 0
-    out = _dilate(out, has_color, padding)
+    filled = out[..., 3] > 0
+    _spread(out, filled, padding, 4)  # padding des îlots
+    # Couleur seule, alpha nul : sans elle, le noir voisin assombrit les bords quand Painter
+    # redimensionne la texture.
+    _spread(out, filled, COLOR_BLEED, 3)
     result[y0:y1, x0:x1] = np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
     return result
 

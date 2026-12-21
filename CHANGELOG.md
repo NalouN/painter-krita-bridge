@@ -4,6 +4,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-21
+
+First release.
+
 ### Added
 - **UV Paint Over**: opens the Base Color and UV wireframe in Krita (.ora). Your paint comes back as a masked fill
   layer, updated every time you send the same session. Krita blending modes act on the Base Color.
@@ -23,7 +27,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - 3D view: slight projection offset, and paint missing on parts whose UVs are outside the 0-1 square.
-- UV: dark outline around semi-transparent strokes.
+- UV: dark outline around semi-transparent strokes. 3D view: same fix for the edges of the paint.
+- 3D view: faster projection, and paint at a texture border no longer spills onto the opposite border.
+- 3D view: the mesh position saved with the capture is reused, even if the project's mesh changed since.
+- 3D view: original texture set resolutions are always restored if the capture fails.
+- UV: texture set names with characters Windows does not allow in file names (`:`, `/`...).
+- A full disk now gives a clear error message.
 
 ### Known limits
 - Base Color only, no UDIM.

@@ -29,7 +29,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Invalid path to Krita` | Choose `krita.exe` in the panel (`...` button). |
 | `UDIMs are not supported by the UV paint-over yet` | Known limit. |
 | `Texture set … has no Base Color channel` | Add the Base Color channel (*Texture Set Settings*). |
-| `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you use the GitHub zip). |
+| `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
@@ -50,6 +50,8 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `No visible layer to send` | Only the reference layers are visible: paint on another layer. |
 | `Nothing to send` | Nothing is painted on a **visible** layer other than the reference layers. |
 | `Could not reach Painter on port …` | Painter is closed, or the plugin restarted on another port. Start a new session from Painter. |
+| `This message does not match the session mode` | `session.json` was changed or copied from another session. Start a new session. |
+| `Could not write …` | The disk is full, or `%TEMP%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |
 | `This session's Painter project is no longer open` | Open the same project in Painter, then send again. |
 | `The paint-over does not touch any visible surface of the mesh` | 3D view: the paint is outside the model, or the camera is off (see [camera calibration](CAMERA_CALIBRATION.md), in French). |

@@ -5,7 +5,6 @@
 import ast
 import glob
 import importlib.util
-import io
 import os
 import re
 import sys
@@ -82,9 +81,6 @@ class ObjUvTests(unittest.TestCase):
         self.assertEqual(mesh["materials"], ["", "MatA", "MatB"])
         self.assertEqual(mesh["tri_material"], [1, 1, 2])
         self.assertEqual(mesh["tris"][2][6:9], (-1, -1, -1))  # pas de normales sur MatB
-
-    def test_uv_tiles(self):
-        self.assertEqual(obj_uv.uv_tiles_used([(0.5, 0.5), (1.5, 0.2)], {(0, 1)}), {(0, 0), (1, 0)})
 
 
 class BlendModesTests(unittest.TestCase):
@@ -204,6 +200,26 @@ class ReprojectTests(unittest.TestCase):
         self.assertGreater(front.mean(), 0.9)
         self.assertEqual(back.sum(), 0)
         self.assertLess(alpha.mean(), 0.25)
+
+    def test_spread_stays_inside_the_image(self):
+        rgba = np.zeros((5, 6, 4), dtype=np.float32)
+        rgba[2, 0] = (1, 0.5, 0, 1)
+        filled = rgba[..., 3] > 0
+        reproject._spread(rgba, filled, 1, 4)
+        self.assertEqual(sorted(zip(*(a.tolist() for a in np.nonzero(filled)))), [(1, 0), (2, 0), (2, 1), (3, 0)])
+        self.assertTrue(np.allclose(rgba[2, 1], (1, 0.5, 0, 1)))
+
+    def test_color_bleeds_without_alpha(self):
+        mesh = reproject.Mesh(_cube_mesh())
+        cam = reproject.CameraModel((0, 0, 6), (0, 0, 0), 40, 2, True, 128, 128)
+        zbuf, pc = reproject.build_zbuffer(mesh, cam)
+        paint = np.zeros((128, 128, 4), dtype=np.uint8)
+        paint[54:74, 54:74] = (255, 0, 0, 255)
+        tex = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, {1}, 192, 128, scene_radius=1.7)
+        painted = tex[..., 3] > 0
+        bleed = ~painted & (tex[..., 0] > 0)
+        self.assertTrue(painted.any() and bleed.any())
+        self.assertTrue((tex[painted | bleed][:, 0] >= 254).all())
 
     def test_uv_outside_unit_tile_wraps(self):
         shifted = _cube_mesh()

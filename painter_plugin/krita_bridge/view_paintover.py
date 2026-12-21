@@ -2,7 +2,6 @@
 import json
 import math
 import os
-import secrets
 import shutil
 import sys
 import time
@@ -16,9 +15,9 @@ import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora
 from .texts import tr
-from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, SESSIONS_ROOT, _empty_image,
-                           _export_mesh_obj, _png_bytes, apply_texture, delete_layers, layer_exists,
-                           load_session)
+from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, SESSIONS_ROOT, _empty_image, _export_mesh_obj,
+                           _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
+                           new_session, open_in_krita, safe_name, save_png, session_for_message)
 
 LAYER_NAME = "Krita View Paint Over"
 CHECK_COLOR = QColor(255, 60, 200)
@@ -169,7 +168,7 @@ def find_viewport_rect():
             desc = "QWindow {} '{}' surface={} {}x{}".format(
                 win.metaObject().className(), win.objectName(), win.surfaceType().name,
                 win.width(), win.height())
-            if central_rect is not None and not central_rect.contains(rect.center()):
+            if not central_rect.contains(rect.center()):
                 rejected.append(desc + " (outside the central area, skipped)")
                 continue
             score = 3 if win.surfaceType() in gpu_surfaces else 1
@@ -318,10 +317,16 @@ class _DeferredCapture:
 
     def _tick(self):
         try:
-            current = capture_rect(self.rect)
+            capture = self._poll()
         except Exception as exc:  # pylint: disable=broad-except
-            self._finish(None, exc)
+            self._finish(None, exc)  # remet aussi les résolutions d'origine
             return
+        if capture is not None:
+            self._finish(capture, None)
+
+    def _poll(self):
+        """Une capture de plus. La renvoie si c'est la bonne, sinon None."""
+        current = capture_rect(self.rect)
         now = time.time()
         elapsed = now - self.start
         if current != self.previous:
@@ -333,16 +338,17 @@ class _DeferredCapture:
             if elapsed > self.NO_CHANGE_S:
                 sp.logging.warning("[Krita Bridge] The viewport did not change after switching to high "
                                    "resolution: capturing as is.")
-                self._finish(current, None)
-            return
+                return current
+            return None
         if elapsed >= self.MIN_WAIT_S and now - self.last_change >= self.STABLE_S:
             sp.logging.info("[Krita Bridge] Viewport stable after {:.1f}s (sharpness: {}).".format(
                 elapsed, " ".join(self.trace)))
-            self._finish(current, None)
-        elif elapsed > self.TIMEOUT_S:
+            return current
+        if elapsed > self.TIMEOUT_S:
             sp.logging.warning("[Krita Bridge] The viewport is still changing after {:.0f}s: capturing "
                                "anyway (sharpness: {}).".format(elapsed, " ".join(self.trace)))
-            self._finish(current, None)
+            return current
+        return None
 
     def _finish(self, capture, error):
         global _pending_capture  # pylint: disable=global-statement
@@ -387,8 +393,10 @@ def camera_dict(width, height):
 
 # --------------------------------------------------------------------------- mesh
 
-def load_scene_mesh(obj_path):
-    """Charge l'OBJ exporté et l'aligne sur l'espace scène de Painter. Résultat mis en cache."""
+def load_scene_mesh(obj_path, align=None):
+    """Charge l'OBJ exporté et l'aligne sur l'espace scène de Painter. Résultat mis en cache.
+
+    ``align`` : alignement enregistré à la capture ; None le calcule avec la scène actuelle."""
     from . import reproject  # pylint: disable=import-outside-toplevel
     key = (obj_path, os.path.getmtime(obj_path))
     if key in _mesh_cache:
@@ -396,14 +404,14 @@ def load_scene_mesh(obj_path):
     raw = obj_uv.read_mesh(obj_path)
     if not raw["tris"]:
         raise BridgeError(tr("The exported mesh has no faces."))
-    bbox = sp.project.get_scene_bounding_box()
-    scale, offset, mismatch = reproject.scene_alignment(raw["positions"], bbox.center, bbox.dimensions)
-    if mismatch > 0.02:
-        sp.logging.warning("[Krita Bridge] The exported OBJ does not match the scene bounding box (off by "
-                           "{:.1%}): the projection may be shifted.".format(mismatch))
-    mesh = reproject.Mesh(raw, scale, offset)
-    result = (mesh, {"scale": scale, "offset": offset, "mismatch": mismatch,
-                     "radius": float(bbox.radius)})
+    if align is None:
+        bbox = sp.project.get_scene_bounding_box()
+        scale, offset, mismatch = reproject.scene_alignment(raw["positions"], bbox.center, bbox.dimensions)
+        if mismatch > 0.02:
+            sp.logging.warning("[Krita Bridge] The exported OBJ does not match the scene bounding box (off by "
+                               "{:.1%}): the projection may be shifted.".format(mismatch))
+        align = {"scale": scale, "offset": offset, "mismatch": mismatch, "radius": float(bbox.radius)}
+    result = (reproject.Mesh(raw, align["scale"], align["offset"]), align)
     _mesh_cache.clear()
     _mesh_cache[key] = result
     return result
@@ -483,10 +491,7 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     plus tard."""
     global _pending_capture  # pylint: disable=global-statement
     _np()
-    if not sp.project.is_open():
-        raise BridgeError(tr("No project is open."))
-    if not krita_path or not os.path.isfile(krita_path):
-        raise BridgeError(tr("Invalid path to Krita: {}").format(krita_path))
+    check_ready(krita_path)
     if _pending_capture is not None:
         raise BridgeError(tr("A capture is already in progress."))
 
@@ -522,6 +527,7 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
 def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     """Suite de ``start_view_paintover`` une fois la capture faite."""
     from . import reproject  # pylint: disable=import-outside-toplevel
+    check_ready(krita_path)  # le projet a pu être fermé pendant l'attente
     capture_w, capture_h = capture.width(), capture.height()
     scale = max(1.0, min(float(scale), MAX_DOCUMENT_SIZE / float(max(capture_w, capture_h))))
     width, height = int(round(capture_w * scale)), int(round(capture_h * scale))
@@ -535,13 +541,9 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     cam_info["document_scale"] = scale
     sp.logging.info("[Krita Bridge] Camera: {}".format(json.dumps(cam_info)))
 
-    session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    session_dir = os.path.join(SESSIONS_ROOT, session_id)
-    os.makedirs(session_dir, exist_ok=True)
-
-    obj_src = _export_mesh_obj()
+    session, session_dir = new_session("view", port)
     obj_path = os.path.join(session_dir, "mesh.obj")
-    shutil.copyfile(obj_src, obj_path)
+    shutil.copyfile(_export_mesh_obj(), obj_path)
     mesh, align = load_scene_mesh(obj_path)
     targets = _texture_targets(mesh)
     if not targets:
@@ -570,27 +572,15 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     ora_path = os.path.join(session_dir, "view_paintover.ora")
     ora.write_ora(ora_path, width, height, tree, capture_png, _png_bytes(thumb))
 
-    session = {
-        "version": 1,
-        "mode": "view",
-        "session_id": session_id,
-        "token": secrets.token_hex(16),
-        "port": port,
-        "paint_group": PAINT_GROUP_NAME,
+    session.update({
         # Calques de référence : tout le reste du document est envoyé à Painter.
         "reference_layers": [tr("Mesh (visible edges)"), tr("Alignment check"), tr("3D View (Painter)")],
-        "project_uuid": str(sp.project.get_uuid()),
         "camera": cam_info,
         "alignment": align,
         "targets": targets,
         "viewport_widget": viewport_desc,
-    }
-    with open(os.path.join(session_dir, "session.json"), "w", encoding="utf-8") as f:
-        json.dump(session, f, indent=2)
-
-    if not QProcess.startDetached(krita_path, [ora_path]):
-        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
-    sp.logging.info("[Krita Bridge] 3D view session {} opened in Krita.".format(session_id))
+    })
+    open_in_krita(session, ora_path, krita_path)
     return ora_path
 
 
@@ -627,7 +617,7 @@ def _apply(session, layers):
     t0 = time.time()
     cam_info = session["camera"]
     session_dir = os.path.join(SESSIONS_ROOT, session["session_id"])
-    mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"))
+    mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"), session.get("alignment"))
     if "orthographic_scale" not in cam_info:  # sessions créées avant ce champ
         cam_info = dict(cam_info, orthographic_scale=float(align["radius"]))
     cam = reproject.CameraModel.from_dict(cam_info)
@@ -660,9 +650,9 @@ def _apply(session, layers):
                                             proj_w, proj_h, align["radius"], zbuf_cam=zcam)
             if not out[..., 3].any():
                 continue
-            safe = "".join(c if c.isalnum() else "_" for c in target["texture_set"])
-            uv_path = os.path.join(session_dir, "projected_{}_{}.png".format(safe, index))
-            _rgba_to_qimage(out).save(uv_path, "PNG")
+            uv_path = os.path.join(session_dir, "projected_{}_{}.png".format(
+                safe_name(target["texture_set"]), index))
+            save_png(_rgba_to_qimage(out), uv_path)
             projected.setdefault(t_index, []).append((index, uv_path, proj_w, proj_h, mode))
             ideals[t_index] = max(ideals.get(t_index, 0), min(
                 _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
@@ -706,33 +696,19 @@ def _apply(session, layers):
     return message
 
 
-def _message_layers(message, session_dir):
+def _message_layers(message, session):
     """Images du message, chemins contrôlés : ``layers`` ou, à défaut, la seule ``image``."""
     raw = message.get("layers") or [{"image": message.get("image", ""), "blend": "normal"}]
     if not isinstance(raw, list) or len(raw) > MAX_LAYERS or not all(isinstance(e, dict) for e in raw):
         raise BridgeError(tr("Invalid layer list (at most {} layers with a blending mode).").format(
             MAX_LAYERS))
-    layers = []
-    for entry in raw:
-        path = os.path.abspath(str(entry.get("image", "")))
-        if os.path.dirname(path) != session_dir or not os.path.isfile(path):
-            raise BridgeError(tr("Image path rejected: {}").format(path))
-        layers.append((path, str(entry.get("blend", "normal"))))
-    return layers
+    return [(checked_image(entry.get("image"), session), str(entry.get("blend", "normal"))) for entry in raw]
 
 
 def handle_return(message):
     """Callback du serveur TCP pour ``action == "apply_view_paintover"``."""
-    session = load_session(message.get("session_id"))
-    if session.get("mode") != "view":
-        raise BridgeError(tr("This session is not a 3D view session."))
-    if message.get("token") != session.get("token"):
-        raise BridgeError(tr("Invalid session token."))
-    if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
-        raise BridgeError(tr("This session's Painter project is no longer open."))
-
-    session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
-    layers = _message_layers(message, session_dir)
+    session = session_for_message(message, "view")
+    layers = _message_layers(message, session)
 
     if sp.project.is_busy():
         def deferred():

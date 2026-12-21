@@ -99,61 +99,46 @@ class BridgeWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.uv_button)
         layout.addWidget(self.view_button)
-        self.uv_res = QComboBox()
-        for label, value in UV_RESOLUTIONS:
-            self.uv_res.addItem(label, value)
-        saved = int(_settings().value("uv_resolution", DEFAULT_UV_RESOLUTION))
-        index = self.uv_res.findData(saved)
-        self.uv_res.setCurrentIndex(index if index >= 0 else self.uv_res.findData(DEFAULT_UV_RESOLUTION))
-        self.uv_res.setToolTip(tr("Size of the Krita document for UV paint-overs.\n"
-                                  "Painter then scales the layer down to the texture set resolution."))
-        self.uv_res.currentIndexChanged.connect(
-            lambda _: _settings().setValue("uv_resolution", self.uv_res.currentData()))
-        res_row = QHBoxLayout()
-        res_row.addWidget(QLabel(tr("UV resolution:")))
-        res_row.addWidget(self.uv_res, 1)
-        layout.addLayout(res_row)
-
-        self.view_scale = QComboBox()
-        for label, value in view_paintover.VIEW_SCALES:
-            self.view_scale.addItem(label, value)
-        saved = int(_settings().value("view_scale", view_paintover.DEFAULT_VIEW_SCALE))
-        index = self.view_scale.findData(saved)
-        self.view_scale.setCurrentIndex(
-            index if index >= 0 else self.view_scale.findData(view_paintover.DEFAULT_VIEW_SCALE))
-        self.view_scale.setToolTip(tr("Size of the Krita document compared to the viewport.\n"
-                                      "2x or more: you can paint finer than the screen (8K at most)."))
-        self.view_scale.currentIndexChanged.connect(
-            lambda _: _settings().setValue("view_scale", self.view_scale.currentData()))
-        scale_row = QHBoxLayout()
-        scale_row.addWidget(QLabel(tr("3D view scale:")))
-        scale_row.addWidget(self.view_scale, 1)
-        layout.addLayout(scale_row)
-
+        self.uv_res = self._add_choice(
+            layout, tr("UV resolution:"), "uv_resolution", UV_RESOLUTIONS, DEFAULT_UV_RESOLUTION,
+            tr("Size of the Krita document for UV paint-overs.\n"
+               "Painter then scales the layer down to the texture set resolution."))
+        self.view_scale = self._add_choice(
+            layout, tr("3D view scale:"), "view_scale", view_paintover.VIEW_SCALES,
+            view_paintover.DEFAULT_VIEW_SCALE,
+            tr("Size of the Krita document compared to the viewport.\n"
+               "2x or more: you can paint finer than the screen (8K at most)."))
         # Résolution des texture sets pendant la capture (remise comme avant ensuite) : 0 = actuelle.
-        # 4K est le maximum de Painter pour un texture set.
-        self.capture_res = QComboBox()
-        for label, value in [(tr("Current"), 0), ("4K", 4096)]:
-            self.capture_res.addItem(label, value)
-        saved = int(_settings().value("capture_resolution", 4096))
-        index = self.capture_res.findData(saved)
-        self.capture_res.setCurrentIndex(index if index >= 0 else 1)
-        self.capture_res.setToolTip(tr("Switches smaller texture sets to this resolution during the "
-                                       "capture,\n"
-                                       "then restores their original resolution. You will see the "
-                                       "viewport\n"
-                                       "update for a few seconds."))
-        self.capture_res.currentIndexChanged.connect(
-            lambda _: _settings().setValue("capture_resolution", self.capture_res.currentData()))
-        cap_row = QHBoxLayout()
-        cap_row.addWidget(QLabel(tr("Texture during capture:")))
-        cap_row.addWidget(self.capture_res, 1)
-        layout.addLayout(cap_row)
+        size = view_paintover.MAX_TEXTURE_SET_SIZE
+        self.capture_res = self._add_choice(
+            layout, tr("Texture during capture:"), "capture_resolution", [(tr("Current"), 0), ("4K", size)], size,
+            tr("Switches smaller texture sets to this resolution during the capture,\n"
+               "then restores their original resolution. You will see the viewport\n"
+               "update for a few seconds."))
 
         layout.addWidget(QLabel(tr("Krita:")))
         layout.addLayout(path_row)
         layout.addWidget(self.status)
         layout.addStretch(1)
+
+    @staticmethod
+    def _add_choice(layout, label, key, choices, default, tooltip):
+        """Ligne « libellé + liste » dont la valeur est mémorisée dans QSettings sous ``key``."""
+        combo = QComboBox()
+        for text, value in choices:
+            combo.addItem(text, value)
+        try:
+            index = combo.findData(int(_settings().value(key, default)))
+        except (TypeError, ValueError):
+            index = -1
+        combo.setCurrentIndex(index if index >= 0 else combo.findData(default))
+        combo.setToolTip(tooltip)
+        combo.currentIndexChanged.connect(lambda _: _settings().setValue(key, combo.currentData()))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(label))
+        row.addWidget(combo, 1)
+        layout.addLayout(row)
+        return combo
 
     def _save_path(self):
         _settings().setValue("krita_path", self.krita_edit.text().strip())

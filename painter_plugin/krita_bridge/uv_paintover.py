@@ -47,6 +47,82 @@ def _empty_image(width, height):
     return img
 
 
+# --------------------------------------------------------------------------- sessions (communes aux deux modes)
+
+def safe_name(name):
+    """Nom utilisable dans un nom de fichier."""
+    return "".join(c if c.isalnum() else "_" for c in name)
+
+
+def check_ready(krita_path):
+    if not sp.project.is_open():
+        raise BridgeError(tr("No project is open."))
+    if not krita_path or not os.path.isfile(krita_path):
+        raise BridgeError(tr("Invalid path to Krita: {}").format(krita_path))
+
+
+def new_session(mode, port):
+    """Crée le dossier d'une session. Renvoie (champs communs de session.json, dossier)."""
+    session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    session_dir = os.path.join(SESSIONS_ROOT, session_id)
+    os.makedirs(session_dir, exist_ok=True)
+    return {
+        "version": 1,
+        "mode": mode,
+        "session_id": session_id,
+        "token": secrets.token_hex(16),
+        "port": port,
+        "paint_group": PAINT_GROUP_NAME,
+        "project_uuid": str(sp.project.get_uuid()),
+    }, session_dir
+
+
+def open_in_krita(session, ora_path, krita_path):
+    """Écrit session.json à côté du .ora, puis ouvre celui-ci dans Krita."""
+    with open(os.path.join(os.path.dirname(ora_path), "session.json"), "w", encoding="utf-8") as f:
+        json.dump(session, f, indent=2)
+    if not QProcess.startDetached(krita_path, [ora_path]):
+        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
+    sp.logging.info("[Krita Bridge] Session {} ({}) opened in Krita.".format(
+        session["session_id"], session["mode"]))
+
+
+def _load_session(session_id):
+    if not isinstance(session_id, str) or not session_id or any(c in session_id for c in "/\\.:"):
+        raise BridgeError(tr("Invalid session ID."))
+    path = os.path.join(SESSIONS_ROOT, session_id, "session.json")
+    if not os.path.exists(path):
+        raise BridgeError(tr("Unknown session: {}").format(session_id))
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def session_for_message(message, mode):
+    """Session visée par un message de Krita, une fois le jeton, le mode et le projet vérifiés."""
+    session = _load_session(message.get("session_id"))
+    if message.get("token") != session.get("token"):
+        raise BridgeError(tr("Invalid session token."))
+    if session.get("mode") != mode:
+        raise BridgeError(tr("This message does not match the session mode."))
+    if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
+        raise BridgeError(tr("This session's Painter project is no longer open."))
+    return session
+
+
+def checked_image(path, session):
+    """Chemin absolu d'une image envoyée par Krita ; refuse tout ce qui est hors du dossier de session."""
+    path = os.path.abspath(str(path or ""))
+    session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
+    if os.path.dirname(path) != session_dir or not os.path.isfile(path):
+        raise BridgeError(tr("Image path rejected: {}").format(path))
+    return path
+
+
+def save_png(image, path):
+    if not image.save(path, "PNG"):
+        raise BridgeError(tr("Could not write {}").format(path))
+
+
 # --------------------------------------------------------------------------- export depuis Painter
 
 def _stack_root_path(stack):
@@ -157,10 +233,7 @@ def start_uv_paintover(krita_path, port, size=None):
 
     ``size`` : plus grand côté du document Krita (2048, 4096, 8192...) ou None pour garder la
     résolution du texture set. Painter réduit ensuite le calque à la résolution du texture set."""
-    if not sp.project.is_open():
-        raise BridgeError(tr("No project is open."))
-    if not krita_path or not os.path.isfile(krita_path):
-        raise BridgeError(tr("Invalid path to Krita: {}").format(krita_path))
+    check_ready(krita_path)
 
     stack = sp.textureset.get_active_stack()
     texture_set, root_path = _stack_root_path(stack)
@@ -169,20 +242,13 @@ def start_uv_paintover(krita_path, port, size=None):
     if not stack.has_channel(sp.textureset.ChannelType.BaseColor):
         raise BridgeError(tr("Texture set '{}' has no Base Color channel.").format(root_path))
 
-    res = texture_set.get_resolution()
-    width, height = res.width, res.height
-
-    session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    session_dir = os.path.join(SESSIONS_ROOT, session_id)
-    os.makedirs(session_dir, exist_ok=True)
-
+    session, session_dir = new_session("uv", port)
     sp.logging.info("[Krita Bridge] Exporting the Base Color ({})...".format(root_path))
     base_path = _export_basecolor(root_path, session_dir, size)
     base_img = QImage(base_path)
     if base_img.isNull():
         raise BridgeError(tr("Could not read back {}").format(base_path))
-    if base_img.width() != width or base_img.height() != height:
-        width, height = base_img.width(), base_img.height()
+    width, height = base_img.width(), base_img.height()
     base_img = base_img.convertToFormat(QImage.Format.Format_ARGB32)
 
     sp.logging.info("[Krita Bridge] Exporting the mesh and drawing the UVs...")
@@ -204,44 +270,22 @@ def start_uv_paintover(krita_path, port, size=None):
     ]
     thumb = base_img.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.SmoothTransformation)
-    ora_path = os.path.join(session_dir, "uv_paintover_{}.ora".format(str(texture_set.name)))
+    ora_path = os.path.join(session_dir, "uv_paintover_{}.ora".format(safe_name(str(texture_set.name))))
     ora.write_ora(ora_path, width, height, tree, _png_bytes(base_img), _png_bytes(thumb))
 
-    session = {
-        "version": 1,
-        "mode": "uv",
-        "session_id": session_id,
-        "token": secrets.token_hex(16),
-        "port": port,
+    session.update({
         "texture_set": str(texture_set.name),
         "stack": stack.name(),
         "width": width,
         "height": height,
-        "paint_group": PAINT_GROUP_NAME,
         # Calques de référence : tout le reste du document est envoyé à Painter.
         "reference_layers": ["UV Guide", "Base Color (Painter)"],
-        "project_uuid": str(sp.project.get_uuid()),
-    }
-    with open(os.path.join(session_dir, "session.json"), "w", encoding="utf-8") as f:
-        json.dump(session, f, indent=2)
-
-    if not QProcess.startDetached(krita_path, [ora_path]):
-        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
-    sp.logging.info("[Krita Bridge] Session {} opened in Krita.".format(session_id))
+    })
+    open_in_krita(session, ora_path, krita_path)
     return ora_path
 
 
 # --------------------------------------------------------------------------- retour depuis Krita
-
-def load_session(session_id):
-    if not session_id or any(c in session_id for c in "/\\.:"):
-        raise BridgeError(tr("Invalid session ID."))
-    path = os.path.join(SESSIONS_ROOT, session_id, "session.json")
-    if not os.path.exists(path):
-        raise BridgeError(tr("Unknown session: {}").format(session_id))
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
 
 def _load_scaled(path, width, height):
     img = QImage(path)
@@ -330,11 +374,11 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
     session_dir = os.path.join(SESSIONS_ROOT, session_id)
     stamp = time.strftime("%H%M%S") + file_suffix
     color, mask = _split_color_and_mask(image_path, width, height, mask_path)
-    safe_ts = "".join(c if c.isalnum() else "_" for c in texture_set_name)
+    safe_ts = safe_name(texture_set_name)
     color_path = os.path.join(session_dir, "return_color_{}_{}.png".format(safe_ts, stamp))
     mask_path = os.path.join(session_dir, "return_mask_{}_{}.png".format(safe_ts, stamp))
-    color.save(color_path, "PNG")
-    mask.save(mask_path, "PNG")
+    save_png(color, color_path)
+    save_png(mask, mask_path)
 
     base_name = "KritaPaintOver_{}_{}".format(safe_ts, session_id)
     color_res = sp.resource.import_project_resource(
@@ -375,21 +419,9 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
 
 def handle_return(message):
     """Callback du serveur TCP pour ``action == "apply_uv_paintover"``."""
-    session = load_session(message.get("session_id"))
-    if message.get("token") != session.get("token"):
-        raise BridgeError(tr("Invalid session token."))
-    if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
-        raise BridgeError(tr("This session's Painter project is no longer open."))
-
-    image_path = os.path.abspath(message.get("image", ""))
-    session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
-    if os.path.dirname(image_path) != session_dir or not os.path.isfile(image_path):
-        raise BridgeError(tr("Image path rejected: {}").format(image_path))
-    mask_path = None
-    if message.get("mask"):
-        mask_path = os.path.abspath(message["mask"])
-        if os.path.dirname(mask_path) != session_dir or not os.path.isfile(mask_path):
-            raise BridgeError(tr("Image path rejected: {}").format(mask_path))
+    session = session_for_message(message, "uv")
+    image_path = checked_image(message.get("image"), session)
+    mask_path = checked_image(message["mask"], session) if message.get("mask") else None
 
     if sp.project.is_busy():
         sp.project.execute_when_not_busy(lambda: _apply_logged(session, image_path, mask_path))

@@ -142,8 +142,10 @@ FRENCH = {
         "Le paint over ne touche aucune surface visible du mesh.",
     "Projection applied to: {}.":
         "Projection appliquée sur : {}.",
-    "This session is not a 3D view session.":
-        "Cette session n'est pas une session vue 3D.",
+    "This message does not match the session mode.":
+        "Ce message ne correspond pas au mode de la session.",
+    "Could not write {}":
+        "Impossible d'écrire {}",
     "numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, then run "
     "Install.bat again.":
         "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. Ferme Painter et Krita, "

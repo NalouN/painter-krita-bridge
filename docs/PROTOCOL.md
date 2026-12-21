@@ -4,7 +4,8 @@ Transport : TCP sur `127.0.0.1`. Painter écoute sur le premier port libre entre
 dans `session.json` (`port`).
 
 Une connexion = **une requête**. Le client envoie un objet JSON en UTF-8, sur une seule ligne terminée par `\n`.
-Painter répond par une ligne `{"ok": bool, "message": str}\n`, puis ferme la connexion.
+Painter répond par une ligne `{"ok": bool, "message": str}\n`, puis ferme la connexion. Tout ce qui suit la première
+ligne est ignoré.
 
 Taille maximale d'une requête : 64 Kio. Les images ne transitent jamais par le socket : on n'envoie que leur chemin.
 
@@ -14,7 +15,7 @@ Taille maximale d'une requête : 64 Kio. Les images ne transitent jamais par le 
 ```json
 {"action": "ping"}
 ```
-→ `{"ok": true, "message": "Painter est connecté."}`. Aucun jeton requis.
+→ `{"ok": true, "message": "Painter est connecté."}` (dans la langue de l'interface). Aucun jeton requis.
 
 ### `apply_uv_paintover` / `apply_view_paintover`
 ```json
@@ -51,8 +52,8 @@ l'application est différée (le résultat est alors écrit dans le log Painter)
 | Le projet ouvert est celui de la session (`project_uuid`) | `Le projet Painter de cette session n'est plus ouvert.` |
 | `image` est un fichier situé **directement** dans le dossier de session | `Chemin d'image refusé : …` |
 | `layers` : liste d'objets, 64 au maximum | `Liste de calques invalide …` |
-| Mode de session cohérent (vue 3D) | `Cette session n'est pas une session vue 3D.` |
-| JSON valide et objet | `Message invalide : …` |
+| `action` correspond au `mode` de la session | `Ce message ne correspond pas au mode de la session.` |
+| JSON valide et objet, 64 Kio au maximum | `Message invalide : …` / `Message trop long` |
 
 Le jeton empêche un autre programme local d'appliquer une image sans connaître la session. La restriction de
 chemin empêche d'importer un fichier arbitraire dans le projet.

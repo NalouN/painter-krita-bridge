@@ -2,11 +2,19 @@
 
 **English** · [Français](README.fr.md)
 
+**[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Install](#install) · [How to use it](#how-to-use-it) ·
+[Troubleshooting](docs/TROUBLESHOOTING.md)
+
 **Paint in Krita, get your paint-over back in Substance 3D Painter with Ctrl+S.**
 
 Krita Bridge is a free, open-source plugin that connects Substance 3D Painter and Krita for paint-overs. Send your
 texture (or your 3D view) to Krita, paint with your usual brushes, and Painter picks up the result as an editable
 layer. No more exporting, reimporting and realigning textures by hand.
+
+- **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
+- **Non-destructive.** Your paint arrives as its own fill layer with a mask, and each save updates it.
+- **Paint on the texture or on the model.** Blending modes such as Color and Multiply are supported.
+- **One-click install, no account, nothing online.** Free, including for commercial work.
 
 <!-- Add a screenshot or GIF here: Painter on the left, Krita on the right, then the layer showing up. -->
 
@@ -19,8 +27,8 @@ layer. No more exporting, reimporting and realigning textures by hand.
 
 You need Windows 10/11, Substance 3D Painter **12.2** and Krita **5.3**. Other versions are untested.
 
-1. **[Download the zip](https://github.com/NalouN/painter-krita-bridge/archive/refs/heads/main.zip)** and extract it
-   (right-click > *Extract All*).
+1. **[Download krita-bridge.zip](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** (about 13 MB)
+   and extract it (right-click > *Extract All*).
 2. Close Painter and Krita.
 3. Double-click **`Install.bat`**.
 
@@ -29,12 +37,12 @@ That's it. Open a project in Painter and the *Krita Bridge* panel is there. If i
 
 The interface is in English, or in French if Windows is in French.
 
-The installer enables the plugin in both apps, finds Krita and adds numpy, which the 3D view needs (it may download
-about 13 MB). You can delete the extracted folder afterwards.
+The installer enables the plugin in both apps, finds Krita and adds numpy, which the 3D view needs. Everything is in the
+zip, so it works offline. You can delete the extracted folder afterwards.
 
 - **Windows shows a blue warning?** The file is not signed. Click *More info > Run anyway*. The script is readable:
-  [install.ps1](install.ps1).
-- **Update:** download the new version and run `Install.bat` again.
+  [install.ps1](https://github.com/NalouN/painter-krita-bridge/blob/main/install.ps1).
+- **Update:** download the [latest version](https://github.com/NalouN/painter-krita-bridge/releases/latest) and run `Install.bat` again.
 - **Uninstall:** double-click `Uninstall.bat`. Your Painter projects are not changed.
 
 ## How to use it

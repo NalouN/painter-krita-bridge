@@ -13,7 +13,7 @@ import zipfile
 
 import _common as c
 
-ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "README.md", "README.fr.md", "LICENSE", "CHANGELOG.md", "docs"]
+ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "README.md", "README.fr.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "docs"]
 FILES_ITEMS = ["install.ps1", "painter_plugin", "krita_plugin"]
 SKIP_DIRS = {"__pycache__", "_vendor"}
 SKIP_EXT = {".pyc", ".pyo"}

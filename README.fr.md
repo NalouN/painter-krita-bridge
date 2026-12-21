@@ -2,11 +2,19 @@
 
 [English](README.md) · **Français**
 
+**[⬇ Télécharger pour Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Installation](#installation) ·
+[Utilisation](#utilisation) · [Dépannage](docs/TROUBLESHOOTING.fr.md)
+
 **Peins dans Krita, retrouve ton paint over dans Substance 3D Painter avec Ctrl+S.**
 
 Krita Bridge est un plugin gratuit et open source qui relie Substance 3D Painter et Krita pour le *paint over*.
 Tu envoies ta texture (ou ta vue 3D) dans Krita, tu peins avec tes brosses habituelles, et Painter récupère le
 résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter et de recaler les textures à la main.
+
+- **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
+- **Non destructif.** Ta peinture arrive dans son propre fill layer avec un masque, mis à jour à chaque sauvegarde.
+- **Peins sur la texture ou sur le modèle.** Les modes de fusion comme Color ou Multiply sont pris en charge.
+- **Installation en un clic, sans compte ni service en ligne.** Gratuit, y compris pour un usage commercial.
 
 | Mode | Ce que ça fait | État |
 |---|---|---|
@@ -17,8 +25,8 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 
 Il faut Windows 10/11, Substance 3D Painter **12.2** et Krita **5.3**. Les autres versions n'ont pas été testées.
 
-1. **[Télécharge le zip](https://github.com/NalouN/painter-krita-bridge/archive/refs/heads/main.zip)** et
-   décompresse-le (clic droit > *Extraire tout*).
+1. **[Télécharge krita-bridge.zip](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** (environ 13 Mo)
+   et décompresse-le (clic droit > *Extraire tout*).
 2. Ferme Painter et Krita.
 3. Double-clique sur **`Install.bat`**.
 
@@ -27,12 +35,12 @@ C'est tout. Ouvre un projet dans Painter : le panneau *Krita Bridge* est là. S'
 
 L'interface est en français si Windows est en français, sinon en anglais.
 
-L'installeur active le plugin dans les deux logiciels, trouve Krita et ajoute numpy, nécessaire à la vue 3D (il peut
-télécharger environ 13 Mo). Tu peux ensuite supprimer le dossier décompressé.
+L'installeur active le plugin dans les deux logiciels, trouve Krita et ajoute numpy, nécessaire à la vue 3D. Tout est
+dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier décompressé.
 
 - **Windows affiche un avertissement bleu ?** Le fichier n'est pas signé. Clique sur *Informations complémentaires >
-  Exécuter quand même*. Le script est lisible : [install.ps1](install.ps1).
-- **Mettre à jour :** télécharge la nouvelle version et relance `Install.bat`.
+  Exécuter quand même*. Le script est lisible : [install.ps1](https://github.com/NalouN/painter-krita-bridge/blob/main/install.ps1).
+- **Mettre à jour :** télécharge la [dernière version](https://github.com/NalouN/painter-krita-bridge/releases/latest) et relance `Install.bat`.
 - **Désinstaller :** double-clique sur `Uninstall.bat`. Tes projets Painter ne sont pas modifiés.
 
 ## Utilisation
@@ -88,10 +96,19 @@ Aussi : [calibration caméra](docs/CAMERA_CALIBRATION.md), [architecture](docs/A
 [protocole](docs/PROTOCOL.md), [tests](docs/TESTING.md), et en anglais [contribuer](CONTRIBUTING.md) et
 [changelog](CHANGELOG.md).
 
+## Projets proches
+
+- [painter-plugin-KRITA-tools](https://github.com/Happyrobot33/painter-plugin-KRITA-tools) : export de Painter vers
+  Krita (un .kra par canal), sans retour.
+- [Blender Layer](https://github.com/Yuntokon/BlenderLayer) : la vue 3D de Blender dans Krita, avec reprojection.
+
 ## Auteur et licence
 
 Créé par **Jeremy Roman**, artiste 3D chez **Nosense Studio** : [naloun.com](https://www.naloun.com/) ·
 [Gumroad](https://naloun.gumroad.com/)
+
+Le plugin t'est utile ? Une étoile sur GitHub, un don sur Gumroad ou un retour (bug, idée, test sur une autre version)
+aident beaucoup.
 
 [MIT](LICENSE) © Jeremy Roman. Gratuit, y compris pour un usage commercial.
 

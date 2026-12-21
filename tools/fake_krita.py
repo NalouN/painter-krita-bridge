@@ -53,7 +53,8 @@ def main():
     if args.image:
         shutil.copyfile(args.image, out)
     else:
-        make_test_pattern(out, int(session["width"]), int(session["height"]))
+        size = session["camera"] if session.get("mode") == "view" else session
+        make_test_pattern(out, int(size["width"]), int(size["height"]))
     message = {
         "action": "apply_uv_paintover" if session.get("mode") == "uv" else "apply_view_paintover",
         "session_id": session["session_id"],
@@ -63,7 +64,7 @@ def main():
     port = args.port or session["port"]
     print("Session {} -> port {} ({})".format(session["session_id"], port, message["action"]))
     t0 = time.time()
-    reply = c.send_message(port, message, timeout=120)
+    reply = c.send_message(port, message, timeout=600)
     print("Réponse en {:.1f} s : {}".format(time.time() - t0, reply))
 
 
