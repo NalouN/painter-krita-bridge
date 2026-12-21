@@ -1,0 +1,561 @@
+"""Reprojection d'un paint over fait sur une capture de la vue 3D vers l'espace UV.
+
+numpy uniquement (aucune dépendance Qt / Painter) pour être testable hors de Painter.
+
+Principe :
+  1. Les sommets du mesh sont passés dans l'espace caméra puis projetés à l'écran.
+  2. Un z-buffer écran est construit (rastérisation de tous les triangles).
+  3. Chaque triangle est rastérisé dans l'espace UV de son texture set ; pour chaque texel
+     on retrouve sa position 3D, sa position écran et sa profondeur.
+  4. Le texel prend la couleur du paint over s'il est visible (z-buffer), face à la caméra
+     (fondu sur les angles rasants) et dans le cadre.
+"""
+import math
+
+import numpy as np
+
+# Valeurs par défaut des conventions de la caméra Painter (à confirmer par le calque de contrôle).
+DEFAULT_EULER_ORDER = "ZYX"      # Z appliquée en premier : R = Rx @ Ry @ Rz (vérifié sur Painter 12.2)
+DEFAULT_FOV_AXIS = "vertical"
+
+FADE_COS_START = 0.08   # ~85° : en dessous, rien n'est projeté
+FADE_COS_FULL = 0.26    # ~75° : au-dessus, projection pleine
+MAX_CANDIDATES = 1 << 22
+
+
+# --------------------------------------------------------------------------- caméra
+
+def _axis_matrix(axis, degrees):
+    a = math.radians(degrees)
+    c, s = math.cos(a), math.sin(a)
+    if axis == "X":
+        return np.array([[1, 0, 0], [0, c, -s], [0, s, c]], dtype=np.float64)
+    if axis == "Y":
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]], dtype=np.float64)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], dtype=np.float64)
+
+
+def euler_matrix(rotation, order=DEFAULT_EULER_ORDER):
+    """Rotation caméra -> monde. ``order`` = ordre d'application des axes (``"XYZ"`` : X d'abord)."""
+    angles = dict(zip("XYZ", rotation))
+    r = np.eye(3)
+    for axis in order:
+        r = _axis_matrix(axis, angles[axis]) @ r
+    return r
+
+
+class CameraModel:
+    """Caméra Painter : regarde vers -Z, Y en haut, X à droite (repère main droite)."""
+
+    def __init__(self, position, rotation, field_of_view, orthographic_height, perspective,
+                 width, height, euler_order=DEFAULT_EULER_ORDER, fov_axis=DEFAULT_FOV_AXIS,
+                 orthographic_scale=1.0):
+        """``orthographic_scale`` : Painter donne la hauteur orthographique en multiples du rayon de
+        la sphère englobante de la scène (vérifié sur une capture : 0,786 x rayon 66,2 = 52 unités
+        visibles). Passer ce rayon pour obtenir des unités de la scène."""
+        self.position = np.asarray(position, dtype=np.float64)
+        self.rotation = euler_matrix(rotation, euler_order)
+        self.perspective = bool(perspective)
+        self.width, self.height = int(width), int(height)
+        aspect = self.width / float(self.height)
+        if self.perspective:
+            t = math.tan(math.radians(field_of_view) * 0.5)
+            if fov_axis == "horizontal":
+                self.tan_x, self.tan_y = t, t / aspect
+            else:
+                self.tan_x, self.tan_y = t * aspect, t
+        else:
+            half = orthographic_height * orthographic_scale * 0.5
+            self.half_x, self.half_y = half * aspect, half
+
+    @classmethod
+    def from_dict(cls, d, **overrides):
+        args = dict(d)
+        args.update(overrides)
+        return cls(args["position"], args["rotation"], args["field_of_view"],
+                   args["orthographic_height"], args["perspective"], args["width"], args["height"],
+                   args.get("euler_order", DEFAULT_EULER_ORDER), args.get("fov_axis", DEFAULT_FOV_AXIS),
+                   args.get("orthographic_scale", 1.0))
+
+    def to_camera(self, points):
+        """Monde (N, 3) -> caméra (N, 3)."""
+        return (points - self.position) @ self.rotation
+
+    def project_camera(self, pc):
+        """Caméra (N, 3) -> (sx, sy, depth) en pixels écran (origine en haut à gauche)."""
+        depth = -pc[:, 2]
+        if self.perspective:
+            safe = np.where(np.abs(depth) < 1e-12, 1e-12, depth)
+            x_ndc = pc[:, 0] / (safe * self.tan_x)
+            y_ndc = pc[:, 1] / (safe * self.tan_y)
+        else:
+            x_ndc = pc[:, 0] / self.half_x
+            y_ndc = pc[:, 1] / self.half_y
+        sx = (x_ndc + 1.0) * 0.5 * self.width
+        sy = (1.0 - y_ndc) * 0.5 * self.height
+        return sx, sy, depth
+
+    def closeness(self, depth):
+        """Valeur interpolable linéairement à l'écran, plus grande = plus proche."""
+        if self.perspective:
+            return 1.0 / np.maximum(depth, 1e-12)
+        return -depth
+
+    def depth_from_closeness(self, c):
+        if self.perspective:
+            return 1.0 / np.maximum(c, 1e-12)
+        return -c
+
+    def pixel_size(self, depth):
+        """Taille d'un pixel écran dans le monde à la profondeur donnée."""
+        if self.perspective:
+            return depth * 2.0 * self.tan_y / self.height
+        return np.full_like(depth, 2.0 * self.half_y / self.height)
+
+
+# --------------------------------------------------------------------------- mesh
+
+class Mesh:
+    def __init__(self, mesh_dict, scale=1.0, offset=(0.0, 0.0, 0.0)):
+        self.positions = np.asarray(mesh_dict["positions"], dtype=np.float64).reshape(-1, 3)
+        self.positions = self.positions * scale + np.asarray(offset, dtype=np.float64)
+        self.uvs = np.asarray(mesh_dict["uvs"], dtype=np.float64).reshape(-1, 2)
+        self.normals = np.asarray(mesh_dict["normals"], dtype=np.float64).reshape(-1, 3)
+        tris = np.asarray(mesh_dict["tris"], dtype=np.int64).reshape(-1, 9)
+        self.tri_pos = tris[:, 0:3]
+        self.tri_uv = tris[:, 3:6]
+        self.tri_nrm = tris[:, 6:9]
+        self.tri_material = np.asarray(mesh_dict["tri_material"], dtype=np.int64)
+        edges = mesh_dict.get("tri_edges")
+        if edges is not None and len(edges) == len(tris):
+            self.tri_edges = np.asarray(edges, dtype=bool).reshape(-1, 3)
+        else:
+            self.tri_edges = np.ones((len(tris), 3), dtype=bool)
+        self.materials = list(mesh_dict["materials"])
+
+    @staticmethod
+    def bbox(points):
+        lo, hi = points.min(axis=0), points.max(axis=0)
+        return (lo + hi) * 0.5, hi - lo
+
+
+def wrapped_tri_uvs(mesh, tri_uv_idx):
+    """UV (n, 3, 2) de triangles ramenées dans la tuile [0, 1] : la texture d'un texture set sans
+    UDIM se répète, on décale chaque triangle de la partie entière de son centre (et non pixel
+    par pixel, pour ne pas couper un îlot posé pile sur un bord)."""
+    uv = mesh.uvs[tri_uv_idx]
+    return uv - np.floor(uv.mean(axis=1, keepdims=True))
+
+
+def scene_alignment(obj_positions, scene_center, scene_dimensions):
+    """Échelle uniforme + décalage pour amener l'OBJ exporté dans l'espace scène de Painter."""
+    pts = np.asarray(obj_positions, dtype=np.float64).reshape(-1, 3)
+    center, dims = Mesh.bbox(pts)
+    scene_dims = np.asarray(scene_dimensions, dtype=np.float64)
+    big = float(dims.max())
+    scale = float(scene_dims.max()) / big if big > 0 else 1.0
+    if abs(scale - 1.0) < 0.01:
+        # Même échelle : l'OBJ de Painter est déjà dans l'espace de la scène. La boîte de la scène
+        # peut différer légèrement de celle de l'OBJ (écart mesuré : 0,33 unité en Z sur un rayon
+        # de 66) ; recentrer décalait la projection de 5 à 13 px en vue orthographique.
+        scale = 1.0
+        offset = np.zeros(3)
+    else:
+        offset = np.asarray(scene_center, dtype=np.float64) - center * scale
+    # Contrôle : les proportions doivent correspondre, sinon les axes ne sont pas les mêmes.
+    mismatch = float(np.abs(dims * scale - scene_dims).max() / max(float(scene_dims.max()), 1e-12))
+    return scale, offset.tolist(), mismatch
+
+
+# --------------------------------------------------------------------------- rastérisation
+
+def rasterize(xs, ys, width, height):
+    """Rastérise des triangles 2D (pixels dont le centre est à l'intérieur).
+
+    ``xs``, ``ys`` : (T, 3). Génère des tuples ``(tri, px, py, w0, w1, w2)`` (tableaux 1D).
+    Les triangles sont groupés par taille de boîte englobante pour vectoriser le calcul.
+    """
+    x0, x1, x2 = xs[:, 0], xs[:, 1], xs[:, 2]
+    y0, y1, y2 = ys[:, 0], ys[:, 1], ys[:, 2]
+    area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+    with np.errstate(invalid="ignore"):
+        i0 = np.maximum(np.ceil(xs.min(axis=1) - 0.5), 0)
+        i1 = np.minimum(np.floor(xs.max(axis=1) - 0.5), width - 1)
+        j0 = np.maximum(np.ceil(ys.min(axis=1) - 0.5), 0)
+        j1 = np.minimum(np.floor(ys.max(axis=1) - 0.5), height - 1)
+    ok = np.isfinite(area) & (np.abs(area) > 1e-12) & (i1 >= i0) & (j1 >= j0)
+    ok &= np.isfinite(i0) & np.isfinite(i1) & np.isfinite(j0) & np.isfinite(j1)
+    idx = np.nonzero(ok)[0]
+    if idx.size == 0:
+        return
+    i0, i1, j0, j1 = (a[idx].astype(np.int64) for a in (i0, i1, j0, j1))
+    extent = np.maximum(i1 - i0, j1 - j0) + 1
+    bucket = np.ceil(np.log2(np.maximum(extent, 1))).astype(np.int64)
+
+    for b in np.unique(bucket):
+        sel = np.nonzero(bucket == b)[0]
+        size = 1 << int(b)
+        per = max(1, MAX_CANDIDATES // (size * size))
+        offs = np.arange(size)
+        for start in range(0, sel.size, per):
+            s = sel[start:start + per]
+            t = idx[s]
+            px = i0[s][:, None, None] + offs[None, None, :]
+            py = j0[s][:, None, None] + offs[None, :, None]
+            valid = (px <= i1[s][:, None, None]) & (py <= j1[s][:, None, None])
+            cx, cy = px + 0.5, py + 0.5
+            ax0, ax1, ax2 = x0[t][:, None, None], x1[t][:, None, None], x2[t][:, None, None]
+            ay0, ay1, ay2 = y0[t][:, None, None], y1[t][:, None, None], y2[t][:, None, None]
+            ar = area[t][:, None, None]
+            w0 = ((ax1 - cx) * (ay2 - cy) - (ax2 - cx) * (ay1 - cy)) / ar
+            w1 = ((ax2 - cx) * (ay0 - cy) - (ax0 - cx) * (ay2 - cy)) / ar
+            w2 = 1.0 - w0 - w1
+            eps = -1e-7
+            inside = valid & (w0 >= eps) & (w1 >= eps) & (w2 >= eps)
+            k, r, c = np.nonzero(inside)
+            if k.size == 0:
+                continue
+            yield (t[k], np.broadcast_to(px, inside.shape)[k, r, c],
+                   np.broadcast_to(py, inside.shape)[k, r, c],
+                   w0[k, r, c], w1[k, r, c], w2[k, r, c])
+
+
+# --------------------------------------------------------------------------- étapes
+
+def build_zbuffer(mesh, cam):
+    """Z-buffer écran (closeness max). Renvoie aussi les données projetées des sommets."""
+    pc = cam.to_camera(mesh.positions)
+    sx, sy, depth = cam.project_camera(pc)
+    zbuf = np.full((cam.height, cam.width), -np.inf, dtype=np.float64)
+
+    tp = mesh.tri_pos
+    tri_depth = depth[tp]
+    near = 1e-6 * max(float(np.abs(mesh.positions).max()), 1.0)
+    front = tri_depth.min(axis=1) > near if cam.perspective else np.ones(len(tp), dtype=bool)
+    tris = np.nonzero(front)[0]
+    close = cam.closeness(depth)
+    for t, px, py, w0, w1, w2 in rasterize(sx[tp[tris]], sy[tp[tris]], cam.width, cam.height):
+        tri = tp[tris[t]]
+        val = w0 * close[tri[:, 0]] + w1 * close[tri[:, 1]] + w2 * close[tri[:, 2]]
+        np.maximum.at(zbuf, (py, px), val)
+    return zbuf, pc
+
+
+def _bilinear(image, x, y):
+    """Échantillonne ``image`` (H, W, C) en coordonnées pixel continues (centre = i + 0.5)."""
+    h, w = image.shape[:2]
+    fx, fy = x - 0.5, y - 0.5
+    ix, iy = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    ax, ay = (fx - ix)[:, None], (fy - iy)[:, None]
+    ix0, ix1 = np.clip(ix, 0, w - 1), np.clip(ix + 1, 0, w - 1)
+    iy0, iy1 = np.clip(iy, 0, h - 1), np.clip(iy + 1, 0, h - 1)
+    top = image[iy0, ix0] * (1 - ax) + image[iy0, ix1] * ax
+    bottom = image[iy1, ix0] * (1 - ax) + image[iy1, ix1] * ax
+    return top * (1 - ay) + bottom * ay
+
+
+def _dilate(rgba, covered, iterations):
+    """Étend les couleurs dans les texels non couverts voisins (padding des îlots)."""
+    filled = covered.copy()
+    for _ in range(iterations):
+        acc = np.zeros_like(rgba)
+        cnt = np.zeros(filled.shape, dtype=np.float64)
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            src = np.roll(np.roll(filled, dy, axis=0), dx, axis=1)
+            col = np.roll(np.roll(rgba, dy, axis=0), dx, axis=1)
+            acc += col * src[..., None]
+            cnt += src
+        grow = (~filled) & (cnt > 0)
+        rgba[grow] = acc[grow] / cnt[grow][:, None]
+        filled |= grow
+    return rgba
+
+
+def _mip_pyramid(image):
+    """Pyramide de réductions 2x2 (moyenne) : le niveau L couvre des blocs de 2^L pixels."""
+    levels = [image]
+    while min(levels[-1].shape[:2]) > 1:
+        a = levels[-1]
+        if a.shape[0] % 2:
+            a = np.concatenate([a, a[-1:]], axis=0)
+        if a.shape[1] % 2:
+            a = np.concatenate([a, a[:, -1:]], axis=1)
+        levels.append((a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) * 0.25)
+    return levels
+
+
+def _sample_trilinear(levels, x, y, lod):
+    """Échantillonne la pyramide au niveau de détail ``lod`` (interpolé entre deux niveaux)."""
+    lod = np.clip(lod, 0.0, len(levels) - 1.0)
+    l0 = np.floor(lod).astype(np.int64)
+    frac = (lod - l0)[:, None]
+    out = np.zeros((len(x), levels[0].shape[2]), dtype=np.float64)
+    for level in np.unique(l0):
+        m = l0 == level
+        s = float(2 ** int(level))
+        c0 = _bilinear(levels[level], x[m] / s, y[m] / s)
+        if level + 1 < len(levels):
+            c1 = _bilinear(levels[level + 1], x[m] / (2 * s), y[m] / (2 * s))
+        else:
+            c1 = c0
+        out[m] = c0 * (1.0 - frac[m]) + c1 * frac[m]
+    return out
+
+
+def _footprint_lod(us, vs, sx, sy):
+    """Niveau de mipmap par triangle : nombre de pixels écran couverts par un texel (log2)."""
+    tu1, tu2 = us[:, 1] - us[:, 0], us[:, 2] - us[:, 0]
+    tv1, tv2 = vs[:, 1] - vs[:, 0], vs[:, 2] - vs[:, 0]
+    su1, su2 = sx[:, 1] - sx[:, 0], sx[:, 2] - sx[:, 0]
+    sv1, sv2 = sy[:, 1] - sy[:, 0], sy[:, 2] - sy[:, 0]
+    det = tu1 * tv2 - tu2 * tv1
+    det = np.where(np.abs(det) < 1e-12, 1e-12, det)
+    # Jacobien (écran / texel) = E_screen @ inverse(E_texel)
+    i00, i01, i10, i11 = tv2 / det, -tu2 / det, -tv1 / det, tu1 / det
+    j00 = su1 * i00 + su2 * i10
+    j01 = su1 * i01 + su2 * i11
+    j10 = sv1 * i00 + sv2 * i10
+    j11 = sv1 * i01 + sv2 * i11
+    fro = j00 ** 2 + j01 ** 2 + j10 ** 2 + j11 ** 2
+    jdet2 = (j00 * j11 - j01 * j10) ** 2
+    disc = np.sqrt(np.maximum(fro * fro - 4.0 * jdet2, 0.0))
+    smax = np.sqrt(np.maximum((fro + disc) * 0.5, 1e-12))
+    smin = np.sqrt(np.maximum((fro - disc) * 0.5, 1e-12))
+    # Axe principal pour éviter l'aliasing, limité pour ne pas trop flouter les zones rasantes.
+    lod = np.minimum(np.log2(smax), np.log2(smin) + 1.5)
+    return np.where(np.isfinite(lod), np.maximum(lod, 0.0), 0.0)
+
+
+def required_scale(mesh, cam, pc, paint_rgba, material_indices, tex_width, tex_height):
+    """Facteur de résolution (par rapport à ``tex_width``) pour qu'un texel ne couvre pas plus
+    d'un pixel écran sous la zone peinte. Renvoie 1.0 si rien n'est concerné."""
+    alpha = np.asarray(paint_rgba)[..., 3] > 0
+    if not alpha.any():
+        return 1.0
+    sel = np.nonzero(np.isin(mesh.tri_material, list(material_indices)))[0]
+    tuv = mesh.tri_uv[sel]
+    ok = (tuv >= 0).all(axis=1)
+    sel, tuv = sel[ok], tuv[ok]
+    vsx, vsy, vdepth = cam.project_camera(pc)
+    tp = mesh.tri_pos[sel]
+    tsx, tsy = vsx[tp], vsy[tp]
+    rows, cols = np.nonzero(alpha)
+    ok = ((tsx.max(axis=1) >= cols.min()) & (tsx.min(axis=1) <= cols.max() + 1)
+          & (tsy.max(axis=1) >= rows.min()) & (tsy.min(axis=1) <= rows.max() + 1)
+          & np.isfinite(tsx).all(axis=1) & np.isfinite(tsy).all(axis=1))
+    if cam.perspective:
+        ok &= (vdepth[tp] > 0).all(axis=1)
+    if not ok.any():
+        return 1.0
+    us = mesh.uvs[tuv[ok], 0] * tex_width
+    vs = (1.0 - mesh.uvs[tuv[ok], 1]) * tex_height
+    lod = _footprint_lod(us, vs, tsx[ok], tsy[ok])
+    # 90e centile : ignore les quelques triangles rasants ou dégénérés.
+    return float(2.0 ** np.percentile(lod, 90))
+
+
+def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width, tex_height,
+                    scene_radius, padding=2, zbuf_cam=None):
+    """Projette ``paint_rgba`` (H, W, 4) uint8 ou float [0..1] sur les UV des matériaux donnés.
+
+    Seuls les triangles situés sous la zone peinte sont traités. Chaque texel moyenne les pixels
+    écran qu'il couvre (mipmaps), ce qui évite le crénelage quand un texel couvre plusieurs pixels.
+    Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
+    """
+    result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
+    paint = np.asarray(paint_rgba, dtype=np.float32)
+    if paint.max() > 1.0:
+        paint = paint / 255.0
+    alpha = paint[..., 3] > 0
+    if not alpha.any():
+        return result
+    premul = paint.copy()
+    premul[..., :3] *= premul[..., 3:4]
+    levels = _mip_pyramid(premul.astype(np.float64))
+
+    # Triangles du texture set, avec UV, devant la caméra et sous la zone peinte.
+    sel = np.nonzero(np.isin(mesh.tri_material, list(material_indices)))[0]
+    tuv = mesh.tri_uv[sel]
+    ok = (tuv >= 0).all(axis=1)
+    sel, tuv = sel[ok], tuv[ok]
+    vsx, vsy, vdepth = cam.project_camera(pc)
+    tp = mesh.tri_pos[sel]
+    tsx, tsy = vsx[tp], vsy[tp]
+    rows, cols = np.nonzero(alpha)
+    margin = 2.0
+    ok = ((tsx.max(axis=1) >= cols.min() - margin) & (tsx.min(axis=1) <= cols.max() + 1 + margin)
+          & (tsy.max(axis=1) >= rows.min() - margin) & (tsy.min(axis=1) <= rows.max() + 1 + margin)
+          & np.isfinite(tsx).all(axis=1) & np.isfinite(tsy).all(axis=1))
+    if cam.perspective:
+        ok &= (vdepth[tp] > 0).all(axis=1)
+    sel, tuv, tsx, tsy = sel[ok], tuv[ok], tsx[ok], tsy[ok]
+    if sel.size == 0:
+        return result
+
+    wuv = wrapped_tri_uvs(mesh, tuv)
+    us = wuv[..., 0] * tex_width
+    vs = (1.0 - wuv[..., 1]) * tex_height
+    tri_lod = _footprint_lod(us, vs, tsx, tsy)
+
+    # Fenêtre UV couvrant ces triangles (+ marge de padding) : on ne travaille que là.
+    pad = padding + 1
+    x0 = int(max(np.floor(us.min()) - pad, 0))
+    y0 = int(max(np.floor(vs.min()) - pad, 0))
+    x1 = int(min(np.ceil(us.max()) + pad, tex_width))
+    y1 = int(min(np.ceil(vs.max()) + pad, tex_height))
+    if x1 <= x0 or y1 <= y0:
+        return result
+    ww, wh = x1 - x0, y1 - y0
+    tid = np.full((wh, ww), -1, dtype=np.int32)
+    bary = np.zeros((wh, ww, 2), dtype=np.float32)
+    for t, px, py, w0, w1, _ in rasterize(us - x0, vs - y0, ww, wh):
+        tid[py, px] = t
+        bary[py, px, 0] = w0
+        bary[py, px, 1] = w1
+
+    ty, tx = np.nonzero(tid >= 0)
+    if ty.size == 0:
+        return result
+    local = tid[ty, tx]
+    tri = sel[local]
+    b0 = bary[ty, tx, 0].astype(np.float64)
+    b1 = bary[ty, tx, 1].astype(np.float64)
+    b2 = 1.0 - b0 - b1
+    vtx = mesh.tri_pos[tri]
+    p = (pc[vtx[:, 0]] * b0[:, None] + pc[vtx[:, 1]] * b1[:, None] + pc[vtx[:, 2]] * b2[:, None])
+
+    # Normale (lissée si l'OBJ en a, sinon normale du triangle), en espace caméra.
+    e1 = pc[vtx[:, 1]] - pc[vtx[:, 0]]
+    e2 = pc[vtx[:, 2]] - pc[vtx[:, 0]]
+    n = np.cross(e1, e2)
+    if mesh.normals.size:
+        tn = mesh.tri_nrm[tri]
+        okn = (tn >= 0).all(axis=1)
+        if okn.any():
+            nw = (mesh.normals[tn[okn, 0]] * b0[okn, None] + mesh.normals[tn[okn, 1]] * b1[okn, None]
+                  + mesh.normals[tn[okn, 2]] * b2[okn, None])
+            smooth = nw @ cam.rotation  # rotation seule : l'échelle uniforme ne change pas la direction
+            # On garde l'orientation de la face géométrique pour éviter les inversions.
+            sign = np.sign(np.einsum("ij,ij->i", smooth, n[okn]))
+            n[okn] = smooth * np.where(sign == 0, 1, sign)[:, None]
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-20)[:, None]
+    view = -p if cam.perspective else np.tile([0.0, 0.0, 1.0], (len(p), 1))
+    view /= np.maximum(np.linalg.norm(view, axis=1), 1e-20)[:, None]
+    cos = np.einsum("ij,ij->i", n, view)
+    weight = np.clip((cos - FADE_COS_START) / (FADE_COS_FULL - FADE_COS_START), 0.0, 1.0)
+
+    sx, sy, depth = cam.project_camera(p)
+    in_frame = (sx >= 0) & (sx < cam.width) & (sy >= 0) & (sy < cam.height) & (depth > 0)
+    # Le z-buffer peut avoir été calculé à une autre résolution (même caméra, même cadrage).
+    zc = zbuf_cam or cam
+    zx, zy, _ = zc.project_camera(p)
+    ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, zc.width - 1)
+    iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, zc.height - 1)
+    # Surface visible la plus éloignée sur un voisinage 3x3 (le fond est ignoré) :
+    # tolère l'imprécision d'un pixel aux bords des triangles.
+    zfg = np.where(np.isfinite(zbuf), zbuf, np.inf)
+    zb = np.full(len(p), np.inf)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            zb = np.minimum(zb, zfg[np.clip(iy + dy, 0, zc.height - 1),
+                                    np.clip(ix + dx, 0, zc.width - 1)])
+    zb = np.where(np.isfinite(zb), zb, zc.closeness(depth))
+    visible_depth = zc.depth_from_closeness(zb)
+    tan_a = np.sqrt(np.maximum(1.0 - cos * cos, 0.0)) / np.maximum(cos, 0.05)
+    bias = 2e-3 * scene_radius + zc.pixel_size(depth) * (1.5 + 2.0 * tan_a)
+    visible = depth <= visible_depth + bias
+
+    keep = in_frame & visible & (weight > 0)
+    out = np.zeros((wh, ww, 4), dtype=np.float64)
+    if keep.any():
+        col = _sample_trilinear(levels, sx[keep], sy[keep], tri_lod[local[keep]])
+        a = col[:, 3] * weight[keep]
+        rgb = col[:, :3] / np.maximum(col[:, 3:4], 1e-8)
+        out[ty[keep], tx[keep], :3] = rgb
+        out[ty[keep], tx[keep], 3] = a
+    has_color = out[..., 3] > 0
+    out = _dilate(out, has_color, padding)
+    result[y0:y1, x0:x1] = np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
+    return result
+
+
+def silhouette_edges(mesh, cam, pc=None):
+    """Arêtes de silhouette et de bord, en coordonnées écran : tableau (E, 4) x0, y0, x1, y1."""
+    if pc is None:
+        pc = cam.to_camera(mesh.positions)
+    sx, sy, depth = cam.project_camera(pc)
+    tp = mesh.tri_pos
+    if cam.perspective:
+        ok = (depth[tp] > 0).all(axis=1)
+    else:
+        ok = np.ones(len(tp), dtype=bool)
+    tp = tp[ok]
+    e1 = pc[tp[:, 1]] - pc[tp[:, 0]]
+    e2 = pc[tp[:, 2]] - pc[tp[:, 0]]
+    n = np.cross(e1, e2)
+    view = -pc[tp[:, 0]] if cam.perspective else np.array([0.0, 0.0, 1.0])
+    front = (n * view).sum(axis=1) > 0
+
+    edges = np.concatenate([tp[:, [0, 1]], tp[:, [1, 2]], tp[:, [2, 0]]])
+    edges.sort(axis=1)
+    efront = np.concatenate([front, front, front]).astype(np.int64)
+    uniq, inv = np.unique(edges, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    n_tris = np.bincount(inv, minlength=len(uniq))
+    n_front = np.bincount(inv, weights=efront, minlength=len(uniq))
+    sil = ((n_front > 0) & (n_front < n_tris)) | ((n_tris == 1) & (n_front == 1))
+    e = uniq[sil]
+    return np.stack([sx[e[:, 0]], sy[e[:, 0]], sx[e[:, 1]], sy[e[:, 1]]], axis=1)
+
+
+def wireframe_edges(mesh, cam, zbuf_cam, zbuf, scene_radius, samples=8):
+    """Arêtes visibles du maillage (sans les diagonales de triangulation), en coordonnées écran.
+
+    Chaque arête est découpée en ``samples`` segments ; un segment est gardé si ses deux bouts
+    sont visibles d'après le z-buffer ``zbuf`` (calculé avec ``zbuf_cam``, éventuellement à plus
+    basse résolution). Renvoie un tableau (S, 4) : x0, y0, x1, y1.
+    """
+    pc = cam.to_camera(mesh.positions)
+    tp = mesh.tri_pos
+    _, _, depth = cam.project_camera(pc)
+    ok = (depth[tp] > 0).all(axis=1) if cam.perspective else np.ones(len(tp), dtype=bool)
+    # Faces tournées vers la caméra uniquement.
+    e1 = pc[tp[:, 1]] - pc[tp[:, 0]]
+    e2 = pc[tp[:, 2]] - pc[tp[:, 0]]
+    n = np.cross(e1, e2)
+    view = -pc[tp[:, 0]] if cam.perspective else np.array([0.0, 0.0, 1.0])
+    ok &= (n * view).sum(axis=1) > 0
+
+    pairs = []
+    for k, (a, b) in enumerate(((0, 1), (1, 2), (2, 0))):
+        m = ok & mesh.tri_edges[:, k]
+        pairs.append(np.stack([tp[m, a], tp[m, b]], axis=1))
+    edges = np.concatenate(pairs)
+    if edges.size == 0:
+        return np.zeros((0, 4))
+    edges.sort(axis=1)
+    edges = np.unique(edges, axis=0)
+
+    t = np.linspace(0.0, 1.0, samples + 1)
+    pts = pc[edges[:, 0]][:, None, :] * (1 - t)[None, :, None] + pc[edges[:, 1]][:, None, :] * t[None, :, None]
+    flat = pts.reshape(-1, 3)
+    sx, sy, d = cam.project_camera(flat)
+    zx, zy, _ = zbuf_cam.project_camera(flat)
+    h, w = zbuf.shape
+    ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, w - 1)
+    iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, h - 1)
+    inside = (zx >= 0) & (zx < w) & (zy >= 0) & (zy < h) & (d > 0)
+    # Surface la plus proche sur un voisinage 3x3 : une arête est souvent au bord d'un pixel.
+    zmax = np.full(len(flat), -np.inf)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            zmax = np.maximum(zmax, zbuf[np.clip(iy + dy, 0, h - 1), np.clip(ix + dx, 0, w - 1)])
+    zmax = np.where(np.isfinite(zmax), zmax, zbuf_cam.closeness(np.maximum(d, 1e-12)))
+    vis_depth = zbuf_cam.depth_from_closeness(zmax)
+    bias = 4e-3 * scene_radius + zbuf_cam.pixel_size(np.maximum(d, 1e-12)) * 3.0
+    visible = (inside & (d <= vis_depth + bias)).reshape(len(edges), samples + 1)
+    sx = sx.reshape(len(edges), samples + 1)
+    sy = sy.reshape(len(edges), samples + 1)
+    keep = visible[:, :-1] & visible[:, 1:]
+    e_idx, s_idx = np.nonzero(keep)
+    return np.stack([sx[e_idx, s_idx], sy[e_idx, s_idx], sx[e_idx, s_idx + 1], sy[e_idx, s_idx + 1]], axis=1)
