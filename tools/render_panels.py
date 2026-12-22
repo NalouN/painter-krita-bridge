@@ -84,7 +84,7 @@ def krita_panels():
     docker = importlib.import_module("krita_bridge.docker")
 
     panels = []
-    for mode, visible in (("uv", (True, True)), ("view", (True, False, True))):
+    for mode, visible in (("uv", (False, True)), ("view", (True, False, True))):
         folder = tempfile.mkdtemp()
         path = os.path.join(folder, "session.json")
         with open(path, "w", encoding="utf-8") as f:
