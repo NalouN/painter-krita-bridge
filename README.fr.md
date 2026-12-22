@@ -5,7 +5,7 @@
 ![Krita Bridge : ton modèle, tu peins par-dessus dans Krita, la peinture revient en calque dans Substance 3D Painter](docs/images/cover.fr.png)
 
 **[⬇ Télécharger pour Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Installation](#installation) ·
-[Utilisation](#utilisation) · [Dépannage](docs/TROUBLESHOOTING.fr.md)
+[Utilisation](#utilisation) · [Les panneaux](#les-panneaux) · [Dépannage](docs/TROUBLESHOOTING.fr.md)
 
 **Peins dans Krita, retrouve ton paint over dans Substance 3D Painter avec Ctrl+S.**
 
@@ -20,7 +20,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 
 | Mode | Ce que ça fait | État |
 |---|---|---|
-| **UV Paint Over** | Ouvre la Base Color et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (Base Color, sans UDIM) |
+| **UV Paint Over** | Ouvre la Base Color ou la Roughness et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (sans UDIM). La Roughness est nouvelle |
 | **3D View Paint Over** | Capture la vue 3D, tu peins dessus, le plugin projette sur les UV de chaque texture set | 🧪 Expérimental |
 
 ## Installation
@@ -52,11 +52,29 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 
 ### UV Paint Over
 
-1. Dans Painter, sélectionne le texture set, puis clique sur **UV Paint Over → Krita**.
+1. Dans Painter, sélectionne le texture set, choisis le **Canal UV** (Base Color ou Roughness), puis clique sur **UV Paint Over → Krita**.
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
-   visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)`).
+   visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)` ou
+   `Roughness (Painter)`).
 3. Fais **Ctrl+S**, ou clique sur **Envoyer vers Painter** dans le panneau de Krita.
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.
+
+**Roughness :** peins en gris. Le noir est brillant, le blanc est mat, et toute couleur est convertie en gris. Chaque
+canal ouvre son propre document Krita et revient dans son propre fill layer : tu peux garder les deux ouverts.
+
+**Live (expérimental) :** coche **Live** dans le panneau de Krita et Painter se met à jour après chaque trait, sans
+enregistrer. C'est un aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
+**Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Si Krita
+saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
+ou 4K au lieu de 8K).
+
+**Vue Painter (expérimental) :** clique sur **Afficher la vue de Painter** dans le panneau de Krita pour voir la vue 3D
+de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
+Glisse pour tourner le modèle, glisse avec le clic droit pour le déplacer, zoome à la molette et double-clique pour le
+cadrer. La caméra bouge aussi dans Painter.
+
+**Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
+Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur ton autre écran.
 
 ### 3D View Paint Over
 
@@ -78,14 +96,50 @@ Tu peux bouger la caméra de Painter après la capture : la caméra d'origine es
   avec le mode équivalent, appliqué sur ta vraie Base Color. Le rendu peut différer un peu de Krita, et chaque calque
   de ce type rallonge l'envoi.
 
+## Les panneaux
+
+### Dans Painter
+
+<img src="docs/images/panel-painter.fr.png" width="446" alt="Le panneau Krita Bridge dans Substance 3D Painter, avec des éléments numérotés">
+
+| | Élément | À quoi ça sert |
+|---|---|---|
+| 1 | **Canal UV** | Le canal que tu peins en mode UV : Base Color ou Roughness |
+| 2 | **UV Paint Over → Krita** | Ouvre dans Krita la texture du texture set sélectionné, avec ses UV (masqués au départ, voir 5) |
+| 3 | **3D View Paint Over → Krita** | Capture la vue 3D et l'ouvre dans Krita |
+| 4 | **Réglages** | Clique pour afficher ou masquer les réglages. Ceux par défaut conviennent à la plupart des projets |
+| 5 | **Résolution** (UV) | Taille du document Krita. Choisis 2K ou 4K si Krita rame |
+| 6 | **Échelle** (vue 3D) | Taille du document Krita par rapport au viewport. À 2x ou plus, tu peins plus fin que l'écran |
+| 7 | **Texture (capture)** | Passe les texture sets plus petits en 4K le temps de la capture, pour une image plus nette. *Actuelle* n'y touche pas |
+| 8 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
+| 9 | **État** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons |
+| 10 | **Version** | Affiche un **(!)** orange quand une mise à jour est disponible. Clique dessus pour la télécharger |
+
+### Dans Krita
+
+Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fermé, passe par
+*Settings > Dockers > Krita Bridge*.
+
+<img src="docs/images/panel-krita.fr.png" width="732" alt="Le panneau Krita Bridge dans Krita, pour un document UV et pour un document vue 3D, avec des éléments numérotés">
+
+| | Élément | À quoi ça sert |
+|---|---|---|
+| 1 | **Document lié** | Le mode et, en UV, le texture set de Painter auquel ce document appartient |
+| 2 | **Envoyer vers Painter** | Envoie tout de suite tes calques visibles |
+| 3 | **Envoi auto avec Ctrl+S** | Chaque enregistrement envoie aussi ta peinture. Décoche pour enregistrer sans envoyer |
+| 4 | **Live** (UV uniquement) | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K |
+| 5 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
+| 6 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
+| 7 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |
+
 ## Limites actuelles
 
-- Base Color uniquement, pas d'UDIM.
+- UV : Base Color et Roughness uniquement. Vue 3D : Base Color uniquement. Pas d'UDIM.
 - Le document Krita doit rester en RGBA 8 bits.
 - Windows uniquement.
 - Les sessions sont dans `%TEMP%\KritaBridge` : copie le fichier `.ora` ailleurs si tu veux le conserver.
 
-Pistes pour la suite : autres canaux (roughness, normal...), UDIM, macOS et Linux.
+Pistes pour la suite : autres canaux (height, metallic...), UDIM, macOS et Linux.
 
 ## Comment ça marche
 

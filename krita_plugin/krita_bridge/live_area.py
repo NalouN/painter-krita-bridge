@@ -12,6 +12,12 @@ def reduced_size(width, height, factor):
     return -(-width // factor), -(-height // factor)
 
 
+def tiles(width, height, size):
+    """Découpe le document en carrés de ``size`` pixels : ``(x, y, largeur, hauteur)``."""
+    return [(x, y, min(size, width - x), min(size, height - y))
+            for y in range(0, height, size) for x in range(0, width, size)]
+
+
 def painted_area(bounds, width, height, factor):
     """Zone ``(x, y, largeur, hauteur)`` à lire pour couvrir les rectangles ``bounds`` avec une marge.
 

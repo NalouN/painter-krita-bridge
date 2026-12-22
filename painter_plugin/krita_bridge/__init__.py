@@ -1,7 +1,7 @@
 """Krita Bridge : paint over Substance 3D Painter <-> Krita.
 
 Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
-  - UV Paint Over : ouvre la Base Color + les UV dans Krita, et la renvoie en fill layer.
+  - UV Paint Over : ouvre un canal (Base Color, Roughness) + les UV dans Krita, et le renvoie en fill layer.
   - 3D View Paint Over : capture la vue 3D, et reprojette le paint over dans les UV.
 """
 import html
@@ -9,12 +9,12 @@ import os
 import traceback
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
-from . import uv_paintover, view_paintover
+from . import brush_cursor, uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
@@ -55,11 +55,17 @@ def _handle_message(message):
         return True, tr("Painter is connected.")
     handlers = {
         "apply_uv_paintover": uv_paintover.handle_return,
+        "live_uv_paintover": uv_paintover.handle_live,
         "apply_view_paintover": view_paintover.handle_return,
+        "locate_view": view_paintover.locate_view,
+        "move_view": view_paintover.move_view,
     }
     if action in handlers:
         try:
-            return True, handlers[action](message)
+            text = handlers[action](message)
+            if action in ("locate_view", "live_uv_paintover"):
+                brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
+            return True, text
         except uv_paintover.BridgeError as exc:
             sp.logging.warning("[Krita Bridge] {}".format(exc))
             return False, str(exc)
@@ -78,10 +84,18 @@ class BridgeWidget(QWidget):
         self._port = port
 
         self.uv_button = QPushButton("UV Paint Over  \u2192  Krita")
-        self.uv_button.setToolTip(tr("Opens the active texture set's Base Color and UVs in Krita.\n"
+        self.uv_button.setToolTip(tr("Opens the chosen channel of the active texture set and its UVs in Krita.\n"
                                      "Paint on any layer in Krita, then press Ctrl+S or click "
                                      "'Send to Painter'."))
         self.uv_button.clicked.connect(self._on_uv)
+
+        channel_row = QGridLayout()
+        channel_row.setColumnStretch(1, 1)
+        self.uv_channel = self._add_choice(
+            channel_row, tr("UV channel"), "uv_channel",
+            [(channel.label, key) for key, channel in uv_paintover.CHANNELS.items()], uv_paintover.DEFAULT_CHANNEL,
+            tr("Channel painted by UV Paint Over. The 3D view always uses the Base Color.\n"
+               "Roughness: paint in gray. Black is glossy, white is matte."))
 
         self.view_button = QPushButton("3D View Paint Over  \u2192  Krita")
         self.view_button.setToolTip(tr("Captures the 3D view as displayed and opens it in Krita.\n"
@@ -115,6 +129,7 @@ class BridgeWidget(QWidget):
         footer.addWidget(self.version)
 
         layout = QVBoxLayout(self)
+        layout.addLayout(channel_row)
         layout.addWidget(self.uv_button)
         layout.addWidget(self.view_button)
         layout.addWidget(self.message)
@@ -168,6 +183,13 @@ class BridgeWidget(QWidget):
             tr("Switches smaller texture sets to this resolution during the capture,\n"
                "then restores their original resolution. You will see the viewport\n"
                "update for a few seconds."))
+
+        self.undock = QCheckBox(tr("Undock with UV Paint Over"))
+        self.undock.setToolTip(tr("Opens Painter's 3D view in its own window when you click UV Paint Over,\n"
+                                  "for example to keep it on a second screen."))
+        self.undock.setChecked(_settings().value("undock_view", False, type=bool))
+        self.undock.toggled.connect(lambda checked: _settings().setValue("undock_view", checked))
+        grid.addWidget(self.undock, grid.rowCount(), 0, 1, 2)
 
         self._add_section(grid, "Krita")
         self.krita_edit = QLineEdit(_default_krita_path())
@@ -233,7 +255,7 @@ class BridgeWidget(QWidget):
         for text, value in choices:
             combo.addItem(text, value)
         try:
-            index = combo.findData(int(_settings().value(key, default)))
+            index = combo.findData(type(default)(_settings().value(key, default)))
         except (TypeError, ValueError):
             index = -1
         combo.setCurrentIndex(index if index >= 0 else combo.findData(default))
@@ -277,8 +299,25 @@ class BridgeWidget(QWidget):
 
     def _on_uv(self):
         size = self.uv_res.currentData() or None
-        self._run(self.uv_button,
-                  lambda krita, port, done: uv_paintover.start_uv_paintover(krita, port, size))
+        channel_id = self.uv_channel.currentData()
+        undock_error = []
+
+        def start(krita, port, _done):
+            ora_path = uv_paintover.start_uv_paintover(krita, port, size, channel_id)
+            if self.undock.isChecked():
+                try:
+                    view_paintover.undock_view()
+                except uv_paintover.BridgeError as exc:
+                    undock_error.append(str(exc))  # la session, elle, est bien ouverte
+                except Exception:  # pylint: disable=broad-except
+                    sp.logging.error("[Krita Bridge] Undocking failed: {}".format(traceback.format_exc()))
+                    undock_error.append(view_paintover.UNDOCK_FAILED)
+            return ora_path
+
+        self._run(self.uv_button, start)
+        if undock_error:
+            self.message.setText(undock_error[0])
+            self.message.show()
 
     def _on_view(self):
         scale = self.view_scale.currentData() or 1
@@ -332,10 +371,12 @@ def start_plugin():
     _state["server"] = server
     _state["widget"] = widget
     _state["dock"] = sp.ui.add_dock_widget(widget)
+    brush_cursor.start()
     sp.logging.info("[Krita Bridge] Ready, listening on 127.0.0.1:{}".format(port))
 
 
 def close_plugin():
+    brush_cursor.stop()
     view_paintover.cancel_pending_capture()
     if _state["server"] is not None:
         _state["server"].stop()

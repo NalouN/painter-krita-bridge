@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -20,6 +21,7 @@ _common.use_pure_modules()
 import blend_modes  # noqa: E402
 import obj_uv  # noqa: E402
 import ora  # noqa: E402
+import orbit  # noqa: E402
 import version  # noqa: E402
 
 try:
@@ -127,6 +129,34 @@ class VersionTests(unittest.TestCase):
                 version.latest_from_reply(bad)
 
 
+class FastPngTests(unittest.TestCase):
+    """Aperçus du mode Live : le PNG doit rester valide et identique aux pixels."""
+
+    def test_round_trip(self):
+        spec = importlib.util.spec_from_file_location(
+            "fast_png", os.path.join(ROOT, "krita_plugin", "krita_bridge", "fast_png.py"))
+        fast_png = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fast_png)
+        width, height = 37, 700
+        for channels in (1, 3):
+            size, stride = width * channels, (width * channels + 3) // 4 * 4
+            for painted in ((), (0,), (699,), range(700), (3, 4, 5, 300, 698)):
+                rows = [bytes((x * 7 + y) % 255 + 1 for x in range(size)) if y in painted else bytes(size)
+                        for y in range(height)]
+                data = fast_png.encode(b"".join(r + b"x" * (stride - size) for r in rows), width, height, stride,
+                                       channels)
+                chunks, position = {}, 8
+                while position < len(data):
+                    length = int.from_bytes(data[position:position + 4], "big")
+                    kind, body = data[position + 4:position + 8], data[position + 8:position + 8 + length]
+                    self.assertEqual(int.from_bytes(data[position + 8 + length:position + 12 + length], "big"),
+                                     zlib.crc32(kind + body))
+                    chunks[kind] = body
+                    position += 12 + length
+                # zlib vérifie aussi la somme de contrôle finale.
+                self.assertEqual(zlib.decompress(chunks[b"IDAT"]), b"".join(b"\0" + r for r in rows))
+
+
 class LiveAreaTests(unittest.TestCase):
     """Zone lue dans Krita par le mode Live."""
 
@@ -136,6 +166,11 @@ class LiveAreaTests(unittest.TestCase):
             "live_area", os.path.join(ROOT, "krita_plugin", "krita_bridge", "live_area.py"))
         cls.live_area = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.live_area)
+
+    def test_tiles_cover_the_document_once(self):
+        tiles = self.live_area.tiles(1100, 600, 512)
+        self.assertEqual(sum(w * h for _, _, w, h in tiles), 1100 * 600)
+        self.assertEqual(tiles[-1], (1024, 512, 76, 88))
 
     def test_reduction(self):
         self.assertEqual(self.live_area.reduction(8192, 4096, 2048), 4)
@@ -151,6 +186,60 @@ class LiveAreaTests(unittest.TestCase):
         self.assertEqual((x % 4, y % 4, w % 4, h % 4), (0, 0, 0, 0))
         self.assertTrue(x <= 1001 - 32 and y <= 2003 - 32 and x + w >= 3007 + 32 and y + h >= 2505 + 32)
         self.assertEqual(area([(-50, -50, 9999, 9999)], 5000, 3000, 3), (0, 0, 5000, 3000))
+
+
+class WindowCaptureTests(unittest.TestCase):
+    def test_fit(self):
+        spec = importlib.util.spec_from_file_location(
+            "window_capture", os.path.join(ROOT, "krita_plugin", "krita_bridge", "window_capture.py"))
+        window_capture = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(window_capture)
+        self.assertEqual(window_capture.fit(1600, 800, 400, 400), (400, 200))
+        self.assertEqual(window_capture.fit(800, 1600, 400, 400), (200, 400))
+        self.assertEqual(window_capture.fit(100, 50, 400, 400), (100, 50))
+        self.assertEqual(window_capture.fit(5000, 1, 100, 100), (100, 1))
+        self.assertEqual(window_capture.crop((10, 20, 1600, 800), 400, 400), (410, 20, 800, 800))
+        self.assertEqual(window_capture.crop((0, 0, 800, 800), 400, 200), (0, 200, 800, 400))
+
+
+class OrbitTests(unittest.TestCase):
+    CENTER, SIZE = [5.0, 2.0, -3.0], [40.0, 10.0, 20.0]
+
+    def assertClose(self, a, b, places=6):
+        for x, y in zip(a, b):
+            self.assertAlmostEqual(x, y, places)
+
+    def test_angles(self):
+        for rotation in ([0, 0, 0], [-30, 45, 0], [20, -120, 15], [170, 60, -80], [10, 90, 0], [35, -90, 20]):
+            m = orbit.matrix(rotation)
+            for row, again in zip(m, orbit.matrix(orbit.angles(m))):
+                self.assertClose(row, again)
+
+    @unittest.skipIf(np is None, "numpy absent")
+    def test_same_convention_as_projection(self):
+        for row, expected in zip(orbit.matrix([-25, 130, 12]), reproject.euler_matrix([-25, 130, 12])):
+            self.assertClose(row, expected)
+
+    def test_orbit(self):
+        position, rotation = orbit.move(self.CENTER, [0, 0, 0], 0, 0, 50), [0, 0, 0]
+        moved, turned = orbit.orbit(position, rotation, self.CENTER, 90, 0)
+        self.assertClose(moved, [55, 2, -3])  # toujours à la même distance, tourné vers le centre
+        self.assertClose(orbit.move(moved, turned, 0, 0, -50), self.CENTER)
+        above, turned = orbit.orbit(position, rotation, self.CENTER, 0, -500)
+        self.assertGreater(above[1], 2 + 49)  # arrêté juste avant la verticale
+        self.assertClose(orbit.move(above, turned, 0, 0, -50), self.CENTER)
+
+    @unittest.skipIf(np is None, "numpy absent")
+    def test_frame(self):
+        rotation = [-30, 40, 0]
+        position, half = orbit.frame(rotation, self.CENTER, self.SIZE, 0.5 * 1.5, 0.5)
+        corners = np.array([[c + s * d / 2 for c, s, d in zip(self.CENTER, signs, self.SIZE)]
+                            for signs in np.ndindex(2, 2, 2) for signs in [[2 * v - 1 for v in signs]]])
+        for perspective in (True, False):
+            cam = reproject.CameraModel(position, rotation, 2 * np.degrees(np.arctan(0.5)), 2 * half, perspective, 300, 200)
+            sx, sy, depth = cam.project_camera(cam.to_camera(corners))
+            self.assertTrue((depth > 0).all() and sx.min() >= 0 and sx.max() <= 300 and sy.min() >= 0 and sy.max() <= 200)
+            self.assertGreater(max((sx.max() - sx.min()) / 300, (sy.max() - sy.min()) / 200), 0.7)
 
 
 class TextsTests(unittest.TestCase):

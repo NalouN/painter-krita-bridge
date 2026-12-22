@@ -22,9 +22,9 @@ def _is_french():
 FRENCH = {
     "Painter is connected.":
         "Painter est connecté.",
-    "Opens the active texture set's Base Color and UVs in Krita.\n"
+    "Opens the chosen channel of the active texture set and its UVs in Krita.\n"
     "Paint on any layer in Krita, then press Ctrl+S or click 'Send to Painter'.":
-        "Ouvre la Base Color du texture set actif et ses UV dans Krita.\n"
+        "Ouvre dans Krita le canal choisi du texture set actif, avec ses UV.\n"
         "Peins sur n'importe quel calque dans Krita, puis fais Ctrl+S ou clique sur 'Envoyer vers Painter'.",
     "Captures the 3D view as displayed and opens it in Krita.\n"
     "Switch to the 3D view only (no 2D/3D split) before clicking.\n"
@@ -82,6 +82,15 @@ FRENCH = {
         "Échelle",
     "Location":
         "Emplacement",
+    "Undock with UV Paint Over":
+        "Détacher avec UV Paint Over",
+    "Opens Painter's 3D view in its own window when you click UV Paint Over,\n"
+    "for example to keep it on a second screen.":
+        "Ouvre la vue 3D de Painter dans sa propre fenêtre quand tu cliques sur UV Paint Over,\n"
+        "par exemple pour la garder sur un deuxième écran.",
+    "The 3D view could not be undocked. Open it in a window from the layout menu above Painter's view.":
+        "Impossible de détacher la vue 3D. Ouvre-la dans une fenêtre depuis le menu de disposition au-dessus de la "
+        "vue de Painter.",
     "Current":
         "Actuelle",
     "Texture (capture)":
@@ -102,8 +111,8 @@ FRENCH = {
         "objet JSON attendu",
     "Invalid message: {}":
         "Message invalide : {}",
-    "The Base Color export produced no file.":
-        "L'export de la Base Color n'a produit aucun fichier.",
+    "The {} export produced no file.":
+        "L'export du canal {} n'a produit aucun fichier.",
     "Painter is busy: the paint-over will be applied as soon as possible.":
         "Painter est occupé : le paint over sera appliqué dès que possible.",
     "No project is open.":
@@ -120,14 +129,20 @@ FRENCH = {
         "Le projet Painter de cette session n'est plus ouvert.",
     "Paint-over applied to '{}'.":
         "Paint over appliqué sur '{}'.",
-    "Base Color export failed: {}":
-        "Export de la Base Color échoué : {}",
+    "{} export failed: {}":
+        "Export du canal {} échoué : {}",
     "Mesh export failed: {}":
         "Export du mesh échoué : {}",
     "Invalid path to Krita: {}":
         "Chemin de Krita invalide : {}",
-    "Texture set '{}' has no Base Color channel.":
-        "Le texture set '{}' n'a pas de canal Base Color.",
+    "Texture set '{}' has no {} channel.":
+        "Le texture set '{}' n'a pas de canal {}.",
+    "UV channel":
+        "Canal UV",
+    "Channel painted by UV Paint Over. The 3D view always uses the Base Color.\n"
+    "Roughness: paint in gray. Black is glossy, white is matte.":
+        "Canal peint par UV Paint Over. La vue 3D utilise toujours la Base Color.\n"
+        "Roughness : peins en gris. Le noir est brillant, le blanc est mat.",
     "Could not read back {}":
         "Impossible de relire {}",
     "Could not start Krita: {}":
@@ -168,6 +183,8 @@ FRENCH = {
     "Install.bat again.":
         "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. Ferme Painter et Krita, "
         "puis relance Install.bat.",
+    "Invalid camera movement.":
+        "Mouvement de caméra invalide.",
     "3D view not found.":
         "Vue 3D introuvable.",
     "Blending mode with no equivalent in Painter, applied as Normal: {}.":

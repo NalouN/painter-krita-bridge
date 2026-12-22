@@ -17,6 +17,23 @@ Taille maximale d'une requête : 64 Kio. Les images ne transitent jamais par le 
 ```
 → `{"ok": true, "message": "Painter est connecté."}` (dans la langue de l'interface). Aucun jeton requis.
 
+### `locate_view`
+`{"action": "locate_view"}` → `message` est un texte JSON `{"window": <HWND>, "area": [x, y, largeur, hauteur]}` : la
+fenêtre de Painter (ou celle de la vue 3D détachée) et la zone de la vue 3D, en pixels depuis le coin intérieur de la fenêtre. Aucun jeton requis :
+l'action ne lit et ne modifie rien dans le projet.
+
+### `move_view`
+```json
+{"action": "move_view", "session_id": "...", "token": "...", "orbit": [-12.0, 4.5]}
+```
+Déplace la caméra de Painter. Champs facultatifs, cumulables, bornés côté Painter :
+- `orbit` `[lacet, tangage]` : degrés, autour du centre de la scène ;
+- `pan` `[droite, haut]` : déplacement de la caméra, en fraction de la hauteur visible ;
+- `zoom` `[facteur]` : multiplie la distance (ou la hauteur orthographique) ; moins de 1 rapproche ;
+- `frame` `[largeur, hauteur]` : cadre le modèle dans la partie centrale de la vue (fractions de 0 à 1).
+
+Jeton et projet sont vérifiés comme pour un envoi ; les deux modes de session conviennent.
+
 ### `apply_uv_paintover` / `apply_view_paintover`
 ```json
 {
@@ -26,12 +43,13 @@ Taille maximale d'une requête : 64 Kio. Les images ne transitent jamais par le 
   "image": "C:\\...\\sessions\\20261221-180351-6eac55\\krita_return_1797872583700.png"
 }
 ```
+Le canal visé n'est pas dans le message : Painter lit `session.json:channel`.
 L'action dépend de `session.json:mode` (`uv` → `apply_uv_paintover`, `view` → `apply_view_paintover`).
 
 `image` : PNG RGBA non prémultiplié, à la taille du document (sinon il est redimensionné). L'alpha devient le masque.
 
 `mask` (facultatif, mode UV) : PNG niveaux de gris du même dossier de session, blanc là où l'utilisateur a peint.
-Quand il est présent, `image` est la couleur pleine (opaque) vue dans Krita, Base Color comprise, et son alpha
+Quand il est présent, `image` est la couleur pleine (opaque) vue dans Krita, image de départ comprise, et son alpha
 est ignoré : cela évite le liseré sombre qu'un fond noir transparent produirait une fois l'image redimensionnée.
 Il est soumis au même contrôle de chemin que `image`.
 
@@ -41,12 +59,10 @@ l'identifiant Krita, traduit par `blend_modes.py`. Quand `layers` est présent, 
 est appliquée en Normal. Chaque chemin est soumis au même contrôle que `image`.
 
 ### `live_uv_paintover`
-Désactivé dans la 0.2.0 (`LIVE_AVAILABLE` dans `docker.py`, action non routée dans `__init__.py` de Painter) : à tester avant activation.
-
 Mêmes champs que `apply_uv_paintover`, mais `mask` est obligatoire. Aperçu envoyé après chaque trait (mode Live, UV
-uniquement) : `image` (RGB) et `mask` (niveaux de gris) sont réduits à 1K ou 2K et importés tels quels, comme
-ressources de **session**. Un masque vide est accepté (tout a été effacé). Si Painter est occupé, seul le dernier
-aperçu est appliqué ; un `apply_uv_paintover` annule l'aperçu en attente.
+uniquement) : `image` (RGB, ou niveaux de gris en Roughness) et `mask` (niveaux de gris) sont réduits à 1K ou 2K et importés tels quels, comme
+ressources de **session**. Un masque vide est accepté (tout a été effacé). Si Painter est occupé, seul le
+dernier envoi UV de la session (aperçu ou complet) est appliqué.
 
 ### Réponses
 `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et
@@ -72,6 +88,7 @@ chemin empêche d'importer un fichier arbitraire dans le projet.
 ```powershell
 python tools/fake_krita.py ping
 python tools/fake_krita.py send                 # mire sur la dernière session
+python tools/fake_krita.py live --count 10      # mesure le mode Live côté Painter, sans Krita
 python tools/fake_krita.py send --bad-token     # doit répondre "Jeton de session invalide."
 ```
 

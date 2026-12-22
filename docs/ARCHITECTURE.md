@@ -29,8 +29,13 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/blend_modes.py` | Modes de fusion Krita → Painter, ordre des calques d'une session | aucune |
 | `painter_plugin/krita_bridge/obj_uv.py` | Lecture d'OBJ (arêtes UV, mesh triangulé) | aucune |
 | `painter_plugin/krita_bridge/ora.py` | Écriture d'OpenRaster multi-calques | aucune |
+| `painter_plugin/krita_bridge/brush_cursor.py` | Masque le pinceau de Painter pendant le travail dans Krita | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/orbit.py` | Tourner, déplacer et cadrer la caméra de Painter depuis Krita | aucune |
 | `painter_plugin/krita_bridge/reproject.py` | Caméra, rastérisation, z-buffer, projection écran → UV | numpy |
+| `krita_plugin/krita_bridge/fast_png.py` | Mode Live : écriture rapide des aperçus | aucune |
 | `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zone à lire | aucune |
+| `krita_plugin/krita_bridge/view_docker.py` | Panneau « Vue Painter » | PyQt5, `krita` |
+| `krita_plugin/krita_bridge/window_capture.py` | Image d'une fenêtre Windows, même recouverte | ctypes |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
 Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
@@ -38,27 +43,29 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`,
 
 ## Mode UV
 
-1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans Base Color).
-2. Export de la Base Color, à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
+1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans le canal choisi dans « Canal UV » : `CHANNELS`).
+2. Export du canal (Base Color ou Roughness), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
    OBJ (`export_mesh`, mis en cache par projet dans `%TEMP%\KritaBridge\mesh\`).
 3. Tracé du wireframe UV (`obj_uv.read_uv_edges`) filtré sur le matériau du texture set ; si le nom n'existe pas
    dans l'OBJ, toutes les UV sont tracées (avertissement dans le log).
-4. Écriture de `uv_paintover_<texture set>.ora` : groupe `PaintOver` › `Paint 1`, `UV Guide`, `Base Color (Painter)`.
+4. Écriture de `uv_paintover_<texture set>.ora` : groupe `PaintOver` › `Paint 1`, `UV Guide` (masqué), `Base Color (Painter)`
+   (ou `Roughness (Painter)`, avec `_Roughness` à la fin du nom du fichier).
 5. `session.json` est écrit, puis Krita est lancé sur le `.ora`.
-6. Dans Krita, `_export_images()` masque le guide UV et exporte l'image vue à l'écran (Base Color comprise, donc avec
+6. Dans Krita, `_export_images()` masque le guide UV et exporte l'image vue à l'écran (image de départ comprise, donc avec
    les modes de fusion), plus un masque blanc là où un calque de l'utilisateur est peint.
 7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
-   crée ou met à jour le fill layer **Krita Paint Over**.
+   crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
+   en gris et lue en données brutes (`_use_raw_values`), dans **Krita Paint Over (Roughness)**.
 
 ### Live (expérimental)
 
-Désactivé dans la 0.2.0 (`LIVE_AVAILABLE` dans `docker.py`, action non routée dans `__init__.py` de Painter) : à tester avant activation.
-
-`LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après 150 ms de pause :
+`LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après 60 ms de pause (150 ms si la lecture du document est lente, 30 ms
+si des traits enchaînés attendent depuis 0,3 s et que lire l'image prend moins de 60 ms) :
 
 1. le guide UV est masqué, puis le document est verrouillé avec `tryBarrierLock()` (si Krita travaille encore, nouvel
    essai plus tard ; `waitForDone()` validerait une transformation en cours) ;
-2. `_live_images()` lit seulement la zone peinte (`live_area.py`) et la réduit à 1K ou 2K ;
+2. `_live_images()` lit seulement la zone peinte (`live_area.py`) et la réduit à 1K ou 2K. Le calque actif est lu par
+   carrés de 512 pixels, car `Node.bounds()` prend jusqu'à 180 ms après chaque trait en 4K ;
 3. si l'image a changé, un thread écrit les PNG et envoie `live_uv_paintover`. Un seul envoi à la fois : les traits
    posés entre-temps partent ensemble ensuite ;
 4. Painter importe les images comme ressources de session (`_apply_live`), pour ne pas alourdir le projet.
@@ -67,7 +74,8 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 
 ## Mode vue 3D
 
-1. `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
+1. Si l'utilisateur a détaché la vue 3D, `_detached_view()` la reconnaît à sa fenêtre sans titre contenant un rendu ;
+   les fenêtres séparées sont notées dans le log. Sinon, `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
    par type de rendu puis par taille. À défaut, la zone centrale sans ses barres d'outils. Les candidats sont dans le log.
 2. Les texture sets de moins de 4K passent en 4K (`_raise_resolutions`). Painter ne signale pas la fin du recalcul :
    `_DeferredCapture` compare des captures successives et garde l'image quand le viewport est stable. Les résolutions
@@ -89,6 +97,26 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 10. `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
     mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
 
+## Panneau « Vue Painter » (Krita, expérimental)
+
+Caché à chaque démarrage de Krita, même s'il était ouvert à la fermeture (`_wanted`) : il s'ouvre avec le bouton ou le
+menu des panneaux de Krita.
+
+`view_docker.py` montre la vue 3D de Painter, dans les deux modes. Tant que le panneau est visible, un thread :
+1. demande à Painter où se trouve la vue (`locate_view`), toutes les 3 s ;
+2. photographie la fenêtre de Painter environ 6 fois par seconde (`window_capture.py`, `PrintWindow`), réduite à la
+   taille du panneau, et ne transmet l'image que si elle a changé.
+
+L'image est rognée aux proportions du panneau. Les gestes de souris sont cumulés puis envoyés par le même thread
+(`move_view`) ; Painter calcule la nouvelle caméra dans `orbit.py`.
+
+Vérifié sur Painter 12.2 (Vulkan) : la vue continue de se redessiner quand Krita recouvre tout Painter. Une fenêtre
+réduite n'est pas dessinée.
+
+Painter dessine son pinceau sous la souris même quand il est caché. `brush_cursor.py` sélectionne donc le calque de
+Krita (un calque de remplissage n'a pas de pinceau) tant que Painter n'est pas au premier plan, puis remet la sélection
+d'origine. Avant le premier envoi, ce calque n'existe pas encore et le pinceau reste visible.
+
 ## Session
 
 Dossier : `%TEMP%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`
@@ -97,20 +125,21 @@ Dossier : `%TEMP%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`
 |---|---|---|
 | `session.json` | Painter | voir ci-dessous |
 | `uv_paintover_<ts>.ora` / `view_paintover.ora` | Painter | document ouvert dans Krita |
-| `basecolor.png` | Painter (UV) | Base Color exportée |
+| `basecolor.png` ou `roughness.png` | Painter (UV) | canal exporté |
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (blanc là où l'utilisateur a peint) |
-| `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live |
+| `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live (les 20 derniers) |
 | `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
 | `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
 
 `session.json` commun : `version` (1), `mode` (`"uv"` \| `"view"`), `session_id`, `token` (32 hex), `port`,
-`paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer).
+`paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer ;
+en UV, l'ordre compte : le guide, puis l'image de départ).
 
-- UV : `texture_set`, `stack`, `width`, `height` (taille du document Krita).
+- UV : `texture_set`, `stack`, `channel` (`"BaseColor"` \| `"Roughness"`, `BaseColor` si absent), `width`, `height` (taille du document Krita).
 - Vue 3D : `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
   width, height, euler_order, fov_axis, zbuffer_size, document_scale, orthographic_scale), `alignment` (scale, offset,
   mismatch, radius ; réutilisé au retour), `targets` (`[{texture_set, stack, materials, width, height}]`),
@@ -125,7 +154,7 @@ dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
-  - réglages du panneau : `krita_path`, `uv_resolution`, `view_scale`, `capture_resolution`,
+  - réglages du panneau : `krita_path`, `uv_channel`, `uv_resolution`, `view_scale`, `capture_resolution`,
     `settings_open` (section Réglages dépliée) ;
   - mise à jour : `latest_version` (dernière release connue), `update_checked` (heure de la dernière vérification) ;
   - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.

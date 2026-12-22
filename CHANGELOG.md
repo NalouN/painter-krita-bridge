@@ -4,6 +4,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+- **Roughness** (UV only): choose *UV channel* in the Painter panel to paint the Roughness in gray instead of the Base
+  Color. It comes back as its own fill layer, *Krita Paint Over (Roughness)*.
+- **Live** (experimental, UV only): tick it in the Krita panel to update Painter after each stroke, with a 1K or 2K
+  preview. Ctrl+S, or unticking Live, sends the full resolution.
+- **Painter View** (experimental): a Krita panel showing Painter's 3D view live, even when Painter is hidden behind
+  Krita. Open it with *Show the Painter view* in the Krita Bridge panel. Turn, move, zoom and frame the model with the
+  mouse or the pen.
+- The UV guide is hidden when the document opens. Tick *Show the UV guide* in the Krita panel to see it.
+- Painter panel settings: *Undock with UV Paint Over* opens the 3D view in its own window, for a second screen.
+- The 3D view is found when it is undocked from Painter, for *3D View Paint Over* and the Painter View.
+
 ## 0.2.0 - 2026-12-22
 
 ### Added

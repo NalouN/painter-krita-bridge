@@ -35,9 +35,12 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 |---|---|
 | `Krita est introuvable` / `Chemin de Krita invalide` | Clique sur *Choisir krita.exe* dans le panneau (ou *Réglages > Emplacement*, bouton `...`). |
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
-| `Le texture set … n'a pas de canal Base Color` | Ajoute le canal Base Color au texture set (*Texture Set Settings*). |
+| `Le texture set … n'a pas de canal Base Color` / `Roughness` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal UV* dans le panneau. |
+| `Export du canal … échoué` / `L'export du canal … n'a produit aucun fichier` | Painter n'a pas pu exporter le canal. Vérifie l'espace disque et le log Painter, puis réessaie. |
+| La roughness est plus claire ou plus sombre que dans Krita, ou log : `No raw color space for this image` | Dans Painter, sélectionne le fill layer et règle l'espace colorimétrique de son image Roughness sur *Data* ou *Raw*. Signale-le avec le log. |
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
+| `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
 | Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture (capture) »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |
@@ -57,6 +60,15 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Le document doit rester en RGBA 8 bits` | *Image > Convert Image Color Space* > RGB/Alpha, 8 bits entiers. |
 | `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |
 | `Impossible de joindre Painter sur le port …` | Painter est fermé, ou le plugin a été rechargé sur un autre port. Relance une session depuis Painter. |
+| `Live arrêté` | Un aperçu live a échoué : la raison s'affiche sous le bouton. Corrige-la, puis recoche *Live*. Ta peinture dans Krita n'est pas touchée. |
+| Le calque Krita Paint Over est flou ou vide en rouvrant le projet Painter | Le projet a été enregistré avec un aperçu live. Renvoie depuis Krita avec Ctrl+S. |
+| `Painter est réduit dans la barre des tâches` | Panneau Vue Painter : Windows ne dessine pas une fenêtre réduite. Rouvre Painter ; il peut rester derrière Krita. |
+| Le rond du pinceau de Painter apparaît dans la Vue Painter | Fais un premier trait avec *Live*, ou un premier envoi : le plugin sélectionne alors le calque *Krita Paint Over*, qui n'a pas de pinceau. |
+| `Impossible de capturer la vue de Painter` | Panneau Vue Painter : Windows a refusé la capture. Clique une fois dans Painter, ou redémarre-le. |
+| `Painter est occupé : sa vue s'affichera` | Panneau Vue Painter : Painter calcule. Patiente. |
+| `Painter est injoignable` | Panneau Vue Painter : Painter est fermé, ou le plugin a redémarré sur un autre port. Ouvre Painter, ou relance une session. |
+| `Mouvement de caméra invalide` | Les deux plugins n'ont pas la même version : relance `Install.bat`, puis redémarre Painter et Krita. |
+| `Action inconnue : locate_view` ou `move_view` | Painter utilise encore l'ancienne version du plugin : redémarre Painter. |
 | `Ce message ne correspond pas au mode de la session` | `session.json` a été modifié ou copié d'une autre session. Relance une session. |
 | `Impossible d'écrire …` | Disque plein, ou `%TEMP%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
 | `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |

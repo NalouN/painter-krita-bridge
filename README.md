@@ -5,7 +5,7 @@
 ![Krita Bridge: your model, paint over it in Krita, get it back as a layer in Substance 3D Painter](docs/images/cover.png)
 
 **[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Install](#install) · [How to use it](#how-to-use-it) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md)
+[The panels](#the-panels) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 **Paint in Krita, get your paint-over back in Substance 3D Painter with Ctrl+S.**
 
@@ -22,7 +22,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 
 | Mode | What it does | Status |
 |---|---|---|
-| **UV Paint Over** | Opens the Base Color and UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (Base Color, no UDIM) |
+| **UV Paint Over** | Opens the Base Color or Roughness and the UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (no UDIM). Roughness is new |
 | **3D View Paint Over** | Captures the 3D view, you paint over it, the plugin projects it onto the UVs of each texture set | 🧪 Experimental |
 
 ## Install
@@ -54,11 +54,27 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 
 ### UV Paint Over
 
-1. In Painter, select the texture set and click **UV Paint Over → Krita**.
+1. In Painter, select the texture set, choose the **UV channel** (Base Color or Roughness) and click **UV Paint Over → Krita**.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
-   sent**, except the reference layers (`UV Guide` and `Base Color (Painter)`).
+   sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
+   `Roughness (Painter)`).
 3. Press **Ctrl+S**, or click **Send to Painter** in the Krita panel.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new save updates it.
+
+**Roughness:** paint in gray. Black is glossy, white is matte, and any color is converted to gray. Each channel opens
+its own Krita document and comes back as its own fill layer, so you can keep both open.
+
+**Live (experimental):** tick **Live** in the Krita panel and Painter updates after each stroke, without saving. It is
+a 1K or 2K preview, and the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
+resolution, always before you save and close your Painter project. If Krita stutters after each stroke, start the
+session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K).
+
+**Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
+Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
+wheel to zoom, and double-click to frame it. The camera moves in Painter too.
+
+**Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
+window when you start a session. Move it to your other screen.
 
 ### 3D View Paint Over
 
@@ -79,14 +95,50 @@ You can move the Painter camera after the capture: the original camera is saved 
   matching mode on your real Base Color. The result can look slightly different from Krita, and each of these layers
   makes sending slower.
 
+## The panels
+
+### In Painter
+
+<img src="docs/images/panel-painter.png" width="446" alt="The Krita Bridge panel in Substance 3D Painter, with numbered controls">
+
+| | Control | What it does |
+|---|---|---|
+| 1 | **UV channel** | The channel you paint in UV mode: Base Color or Roughness |
+| 2 | **UV Paint Over → Krita** | Opens the texture of the selected texture set in Krita, with its UVs (hidden at first, see 5) |
+| 3 | **3D View Paint Over → Krita** | Captures the 3D view and opens it in Krita |
+| 4 | **Settings** | Click to show or hide the settings below. The defaults work for most projects |
+| 5 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
+| 6 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
+| 7 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
+| 8 | **Location** | Where `krita.exe` is. Usually found for you |
+| 9 | **Status** | What the plugin is doing. Errors are explained in orange below the buttons |
+| 10 | **Version** | Shows an orange **(!)** when an update is available. Click it to download |
+
+### In Krita
+
+The panel changes with the document: UV on the left, 3D view on the right. If you closed it, use
+*Settings > Dockers > Krita Bridge*.
+
+<img src="docs/images/panel-krita.png" width="732" alt="The Krita Bridge panel in Krita, for a UV document and for a 3D view document, with numbered controls">
+
+| | Control | What it does |
+|---|---|---|
+| 1 | **Linked document** | The mode, and in UV the Painter texture set this document belongs to |
+| 2 | **Send to Painter** | Sends your visible layers now |
+| 3 | **Send automatically with Ctrl+S** | Each save also sends your paint. Untick it to save without sending |
+| 4 | **Live** (UV only) | Updates Painter after each stroke with a 1K or 2K preview |
+| 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
+| 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
+| 7 | **Status** | When your paint was last sent, or what went wrong |
+
 ## Current limits
 
-- Base Color only, no UDIM.
+- UV: Base Color and Roughness only. 3D view: Base Color only. No UDIM.
 - The Krita document must stay in 8-bit RGBA.
 - Windows only.
 - Sessions are stored in `%TEMP%\KritaBridge`: copy the `.ora` file elsewhere if you want to keep it.
 
-Ideas for later: other channels (roughness, normal...), UDIM, macOS and Linux.
+Ideas for later: other channels (height, metallic...), UDIM, macOS and Linux.
 
 ## How it works
 

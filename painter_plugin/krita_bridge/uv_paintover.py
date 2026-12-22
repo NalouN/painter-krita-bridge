@@ -1,4 +1,5 @@
 """Bouton 1 : paint over de l'UV dans Krita, et retour dans Painter sous forme de fill layer."""
+import collections
 import json
 import math
 import os
@@ -19,6 +20,15 @@ METADATA_CONTEXT = "krita_bridge"
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
 
+# Canaux du mode UV. ``label`` : nom affiché ; ``export`` : nom de la map dans un preset d'export ;
+# ``gray`` : canal de données en niveaux de gris (valeurs brutes, sans conversion sRGB).
+Channel = collections.namedtuple("Channel", "label export gray")
+CHANNELS = {
+    "BaseColor": Channel("Base Color", "basecolor", False),
+    "Roughness": Channel("Roughness", "roughness", True),
+}
+DEFAULT_CHANNEL = "BaseColor"  # aussi celui des sessions sans "channel" dans session.json
+
 UV_LINE_COLOR = QColor(0, 229, 255)
 UV_LINE_OPACITY = 0.7
 PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse de compression (l'image reste identique)
@@ -26,8 +36,9 @@ PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse de compression (l
 # Cache du mesh exporté : clé (uuid projet, chemin mesh, mtime mesh) -> chemin OBJ
 _mesh_cache = {}
 
-# Mode Live : dernier aperçu reçu pendant que Painter était occupé, {session_id: (session, image, masque)}
-_pending_live = {}
+# Dernier envoi UV reçu pendant que Painter était occupé (complet ou aperçu Live) : {session_id: fonction}.
+# Chaque envoi contient tout le paint over, donc le plus récent remplace les précédents.
+_pending = {}
 
 
 class BridgeError(Exception):
@@ -102,12 +113,13 @@ def _load_session(session_id):
         return json.load(f)
 
 
-def session_for_message(message, mode):
-    """Session visée par un message de Krita, une fois le jeton, le mode et le projet vérifiés."""
+def session_for_message(message, mode=None):
+    """Session visée par un message de Krita, une fois le jeton, le mode et le projet vérifiés.
+    ``mode`` None : les deux modes conviennent."""
     session = _load_session(message.get("session_id"))
     if message.get("token") != session.get("token"):
         raise BridgeError(tr("Invalid session token."))
-    if session.get("mode") != mode:
+    if mode is not None and session.get("mode") != mode:
         raise BridgeError(tr("This message does not match the session mode."))
     if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
         raise BridgeError(tr("This session's Painter project is no longer open."))
@@ -145,13 +157,13 @@ def _export_parameters(size):
     return params
 
 
-def _export_basecolor(root_path, out_dir, size=None):
-    """Exporte la Base Color. ``size`` : plus grand côté en pixels (puissance de 2), ou None pour
+def _export_channel(channel, root_path, out_dir, size=None):
+    """Exporte un canal (``Channel``) en PNG 8 bits. ``size`` : plus grand côté en pixels (puissance de 2), ou None pour
     la résolution du texture set."""
-    preset_name = "KritaBridge_BaseColor"
+    preset_name = "KritaBridge_" + channel.export
     channels = [
-        {"destChannel": c, "srcChannel": c, "srcMapType": "documentMap", "srcMapName": "basecolor"}
-        for c in ("R", "G", "B")
+        {"destChannel": c, "srcChannel": c, "srcMapType": "documentMap", "srcMapName": channel.export}
+        for c in ("L" if channel.gray else "RGB")
     ]
     config = {
         "exportPath": out_dir,
@@ -160,7 +172,7 @@ def _export_basecolor(root_path, out_dir, size=None):
         "exportPresets": [{
             "name": preset_name,
             "maps": [{
-                "fileName": "basecolor",
+                "fileName": channel.export,
                 "channels": channels,
                 "parameters": {"fileFormat": "png", "bitDepth": "8", "dithering": False},
             }],
@@ -170,11 +182,11 @@ def _export_basecolor(root_path, out_dir, size=None):
     }
     result = sp.export.export_project_textures(config)
     if result.status != sp.export.ExportStatus.Success:
-        raise BridgeError(tr("Base Color export failed: {}").format(result.message))
+        raise BridgeError(tr("{} export failed: {}").format(channel.label, result.message))
     for files in result.textures.values():
         for path in files:
             return path
-    raise BridgeError(tr("The Base Color export produced no file."))
+    raise BridgeError(tr("The {} export produced no file.").format(channel.label))
 
 
 def _export_mesh_obj():
@@ -231,23 +243,25 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
 
 # --------------------------------------------------------------------------- lancement
 
-def start_uv_paintover(krita_path, port, size=None):
+def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
     """Prépare la session et ouvre Krita. Renvoie le chemin du fichier .ora.
 
     ``size`` : plus grand côté du document Krita (2048, 4096, 8192...) ou None pour garder la
-    résolution du texture set. Painter réduit ensuite le calque à la résolution du texture set."""
+    résolution du texture set. Painter réduit ensuite le calque à la résolution du texture set.
+    ``channel_id`` : clé de ``CHANNELS``, le canal à peindre."""
+    channel = CHANNELS[channel_id]
     check_ready(krita_path)
 
     stack = sp.textureset.get_active_stack()
     texture_set, root_path = _stack_root_path(stack)
     if texture_set.has_uv_tiles():
         raise BridgeError(tr("UDIMs are not supported by the UV paint-over yet."))
-    if not stack.has_channel(sp.textureset.ChannelType.BaseColor):
-        raise BridgeError(tr("Texture set '{}' has no Base Color channel.").format(root_path))
+    if not stack.has_channel(getattr(sp.textureset.ChannelType, channel_id)):
+        raise BridgeError(tr("Texture set '{}' has no {} channel.").format(root_path, channel.label))
 
     session, session_dir = new_session("uv", port)
-    sp.logging.info("[Krita Bridge] Exporting the Base Color ({})...".format(root_path))
-    base_path = _export_basecolor(root_path, session_dir, size)
+    sp.logging.info("[Krita Bridge] Exporting the {} ({})...".format(channel.label, root_path))
+    base_path = _export_channel(channel, root_path, session_dir, size)
     base_img = QImage(base_path)
     if base_img.isNull():
         raise BridgeError(tr("Could not read back {}").format(base_path))
@@ -265,25 +279,31 @@ def start_uv_paintover(krita_path, port, size=None):
     # pixels transparents ; il s'agrandit tout seul quand on peint.
     empty_png = _png_bytes(_empty_image(1, 1))
     base_png = _png_bytes(base_img)  # sert deux fois : calque de référence et aperçu du .ora
+    base_layer = "{} (Painter)".format(channel.label)
     tree = [
         {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
             {"type": "layer", "name": "Paint 1", "png": empty_png, "selected": True},
         ]},
-        {"type": "layer", "name": "UV Guide", "png": _png_bytes(uv_img), "opacity": UV_LINE_OPACITY},
-        {"type": "layer", "name": "Base Color (Painter)", "png": base_png},
+        {"type": "layer", "name": "UV Guide", "png": _png_bytes(uv_img), "opacity": UV_LINE_OPACITY,
+         "visible": False},  # à afficher depuis le panneau Krita
+        {"type": "layer", "name": base_layer, "png": base_png},
     ]
     thumb = base_img.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.SmoothTransformation)
-    ora_path = os.path.join(session_dir, "uv_paintover_{}.ora".format(safe_name(str(texture_set.name))))
+    # Le canal est dans le nom : c'est le titre de l'onglet dans Krita.
+    suffix = "" if channel_id == DEFAULT_CHANNEL else "_" + channel_id
+    ora_path = os.path.join(session_dir, "uv_paintover_{}{}.ora".format(safe_name(str(texture_set.name)), suffix))
     ora.write_ora(ora_path, width, height, tree, base_png, _png_bytes(thumb))
 
     session.update({
         "texture_set": str(texture_set.name),
         "stack": stack.name(),
+        "channel": channel_id,
         "width": width,
         "height": height,
-        # Calques de référence : tout le reste du document est envoyé à Painter.
-        "reference_layers": ["UV Guide", "Base Color (Painter)"],
+        # Calques de référence : tout le reste du document est envoyé à Painter. Ordre fixe : le guide,
+        # puis l'image de départ, que Krita garde visible à l'envoi.
+        "reference_layers": ["UV Guide", base_layer],
     })
     open_in_krita(session, ora_path, krita_path)
     return ora_path
@@ -319,7 +339,7 @@ def _split_color_and_mask(image_path, width, height, mask_path=None):
     if not mask_path:
         mask = QImage(alpha_bytes, width, height, probe.bytesPerLine(),
                       QImage.Format.Format_Grayscale8).copy()
-    if not any(alpha_bytes):
+    if not mask_path and not any(alpha_bytes):  # masque séparé vide : tout a été effacé dans Krita
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
 
     color = img.convertToFormat(QImage.Format.Format_RGB888)
@@ -338,10 +358,20 @@ def _find_node(uid):
     return node
 
 
+def _session_channel(session):
+    channel_id = session.get("channel", DEFAULT_CHANNEL)
+    return channel_id if channel_id in CHANNELS else DEFAULT_CHANNEL
+
+
+def _uv_layer_name(channel_id):
+    return LAYER_NAME if channel_id == DEFAULT_CHANNEL else "{} ({})".format(LAYER_NAME, CHANNELS[channel_id].label)
+
+
 def _apply(session, image_path, mask_path=None):
+    channel_id = _session_channel(session)
     apply_texture(session["session_id"], session["session_id"], session["texture_set"],
                   session.get("stack", ""), session["width"], session["height"], image_path,
-                  LAYER_NAME, mask_path=mask_path)
+                  _uv_layer_name(channel_id), mask_path=mask_path, channel_id=channel_id)
 
 
 def _stored_layers():
@@ -368,8 +398,8 @@ def delete_layers(layer_keys):
 
 
 def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, height, image_path,
-                  layer_name, mask_path=None, blend_mode="Normal", file_suffix=""):
-    """Applique une image RGBA (espace UV) en fill layer Base Color + masque.
+                  layer_name, mask_path=None, blend_mode="Normal", file_suffix="", channel_id=DEFAULT_CHANNEL):
+    """Applique une image RGBA (espace UV) en fill layer masqué, sur un seul canal.
 
     ``layer_key`` identifie le calque à mettre à jour lors des envois suivants.
     ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images
@@ -378,6 +408,8 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
     session_dir = os.path.join(SESSIONS_ROOT, session_id)
     stamp = time.strftime("%H%M%S") + file_suffix
     color, mask = _split_color_and_mask(image_path, width, height, mask_path)
+    if CHANNELS[channel_id].gray:  # de la couleur peinte par erreur devient du gris
+        color = color.convertToFormat(QImage.Format.Format_Grayscale8)
     safe_ts = safe_name(texture_set_name)
     color_path = os.path.join(session_dir, "return_color_{}_{}.png".format(safe_ts, stamp))
     mask_path = os.path.join(session_dir, "return_mask_{}_{}.png".format(safe_ts, stamp))
@@ -389,17 +421,29 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
         color_path, sp.resource.Usage.TEXTURE, base_name + "_color_" + stamp, "krita_bridge")
     mask_res = sp.resource.import_project_resource(
         mask_path, sp.resource.Usage.TEXTURE, base_name + "_mask_" + stamp, "krita_bridge")
-    _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode)
+    _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode, channel_id)
 
 
-def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode="Normal"):
+def _use_raw_values(source):
+    """Lit l'image comme des données : sans ça, un gris à 50 % pourrait être converti depuis le sRGB."""
+    available = source.list_available_color_spaces()
+    for color_space in (sp.colormanagement.DataColorSpace.Data, sp.colormanagement.GenericColorSpace.Raw):
+        if color_space in available:
+            source.set_color_space(color_space)
+            return
+    sp.logging.warning("[Krita Bridge] No raw color space for this image (available: {}).".format(
+        ", ".join(map(str, available))))
+
+
+def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode="Normal",
+               channel_id=DEFAULT_CHANNEL):
     """Crée ou met à jour le fill layer ``layer_key`` avec ces deux ressources."""
     layers = _stored_layers()
     entry = layers.get(layer_key, {})
     layer = _find_node(entry.get("layer"))
     mask_fill = _find_node(entry.get("mask_fill"))
 
-    base_color = sp.textureset.ChannelType.BaseColor
+    channel = getattr(sp.textureset.ChannelType, channel_id)
     with sp.layerstack.ScopedModification("Krita Paint Over"):
         if layer is None or mask_fill is None:
             if layer is not None:
@@ -407,7 +451,7 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
             stack = sp.textureset.Stack.from_name(texture_set_name, stack_name)
             layer = sp.layerstack.insert_fill(sp.layerstack.InsertPosition.from_textureset_stack(stack))
             layer.set_name(layer_name)
-            layer.active_channels = {base_color}
+            layer.active_channels = {channel}
             layer.add_mask(sp.layerstack.MaskBackground.Black)
             mask_fill = sp.layerstack.insert_fill(
                 sp.layerstack.InsertPosition.inside_node(layer, sp.layerstack.NodeStack.Mask))
@@ -415,9 +459,11 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
             entry = {}
         # Seulement si le mode change dans Krita : un réglage fait à la main dans Painter est gardé.
         if entry.get("blend", "Normal") != blend_mode:
-            layer.set_blending_mode(getattr(sp.layerstack.BlendingMode, blend_mode), base_color)
+            layer.set_blending_mode(getattr(sp.layerstack.BlendingMode, blend_mode), channel)
             layer.set_name(layer_name)
-        layer.set_source(base_color, color_res.identifier())
+        source = layer.set_source(channel, color_res.identifier())
+        if CHANNELS[channel_id].gray:
+            _use_raw_values(source)
         mask_fill.set_source(None, mask_res.identifier())
 
     layers[layer_key] = {"layer": int(layer.uid()), "mask_fill": int(mask_fill.uid()),
@@ -430,18 +476,27 @@ def handle_return(message):
     session = session_for_message(message, "uv")
     image_path = checked_image(message.get("image"), session)
     mask_path = checked_image(message["mask"], session) if message.get("mask") else None
-    _pending_live.pop(session["session_id"], None)  # cet envoi remplace l'aperçu en attente
+    return _apply_or_defer(session, lambda: _apply(session, image_path, mask_path))
 
+
+def _apply_or_defer(session, apply):
+    session_id = session["session_id"]
     if sp.project.is_busy():
-        sp.project.execute_when_not_busy(lambda: _apply_logged(session, image_path, mask_path))
+        _pending[session_id] = apply
+        # Une fonction par message, même si une autre attend déjà : Painter vide sa file à la fermeture du projet.
+        sp.project.execute_when_not_busy(lambda: _apply_pending(session_id))
         return tr("Painter is busy: the paint-over will be applied as soon as possible.")
-    _apply(session, image_path, mask_path)
+    _pending.pop(session_id, None)
+    apply()
     return tr("Paint-over applied to '{}'.").format(session["texture_set"])
 
 
-def _apply_logged(session, image_path, mask_path=None):
+def _apply_pending(session_id):
+    apply = _pending.pop(session_id, None)
+    if apply is None:
+        return  # déjà fait par la première fonction en attente
     try:
-        _apply(session, image_path, mask_path)
+        apply()
         sp.logging.info("[Krita Bridge] Paint-over applied (deferred).")
     except Exception as exc:  # pylint: disable=broad-except
         sp.logging.error("[Krita Bridge] Deferred paint-over failed: {}".format(exc))
@@ -453,26 +508,7 @@ def handle_live(message):
     """Callback du serveur TCP pour ``action == "live_uv_paintover"`` : aperçu réduit, après chaque trait."""
     session = session_for_message(message, "uv")
     images = checked_image(message.get("image"), session), checked_image(message.get("mask"), session)
-    session_id = session["session_id"]
-    if sp.project.is_busy():
-        # Seul le dernier aperçu compte : une seule application en attente par session.
-        if session_id not in _pending_live:
-            sp.project.execute_when_not_busy(lambda: _apply_pending_live(session_id))
-        _pending_live[session_id] = (session, *images)
-        return tr("Painter is busy: the paint-over will be applied as soon as possible.")
-    _pending_live.pop(session_id, None)
-    _apply_live(session, *images)
-    return tr("Paint-over applied to '{}'.").format(session["texture_set"])
-
-
-def _apply_pending_live(session_id):
-    pending = _pending_live.pop(session_id, None)
-    if pending is None:
-        return
-    try:
-        _apply_live(*pending)
-    except Exception as exc:  # pylint: disable=broad-except
-        sp.logging.error("[Krita Bridge] Deferred live preview failed: {}".format(exc))
+    return _apply_or_defer(session, lambda: _apply_live(session, *images))
 
 
 def _apply_live(session, image_path, mask_path):
@@ -483,6 +519,8 @@ def _apply_live(session, image_path, mask_path):
     resources = [sp.resource.import_session_resource(path, sp.resource.Usage.TEXTURE, name + suffix, "krita_bridge")
                  for path, suffix in ((image_path, "_color"), (mask_path, "_mask"))]
     imported = time.perf_counter()
-    _set_layer(session["session_id"], session["texture_set"], session.get("stack", ""), LAYER_NAME, *resources)
+    channel_id = _session_channel(session)
+    _set_layer(session["session_id"], session["texture_set"], session.get("stack", ""),
+               _uv_layer_name(channel_id), *resources, channel_id=channel_id)
     sp.logging.info("[Krita Bridge] Live preview: import {:.0f} ms, layer {:.0f} ms.".format(
         (imported - start) * 1000, (time.perf_counter() - imported) * 1000))

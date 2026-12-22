@@ -12,16 +12,22 @@ from PyQt5.QtGui import QImage, QPainter
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
                              QPushButton, QVBoxLayout, QWidget)
 
-from . import live_area
+from . import fast_png, live_area
 from .texts import tr
 
 SETTINGS_GROUP = "krita_bridge"
 TIMEOUT_S = 600  # une projection 3D par mode de fusion : quelques dizaines de secondes chacune
 
-# Pas encore testé dans les vrais logiciels : case masquée ici, action "live_uv_paintover" non routée dans Painter.
-LIVE_AVAILABLE = False
-LIVE_TIMEOUT_S = 60
+LIVE_TIMEOUT_S = 15  # Ctrl+S attend l'aperçu en cours : ne pas figer Krita trop longtemps
 LIVE_DELAY_MS = 150  # pause après le trait : regroupe les traits rapprochés
+# Traits enchaînés sans pause : au bout de LIVE_MAX_WAIT_S, l'envoi profite du moindre lever de stylet,
+# sauf si lire l'image est trop long (grand document), ce qui retarderait le trait suivant.
+LIVE_MAX_WAIT_S = 0.3
+LIVE_QUICK_DELAY_MS = 30
+LIVE_SHORT_DELAY_MS = 60  # pause après le trait quand la lecture du document est rapide
+LIVE_QUICK_CAPTURE_MS = 60
+LIVE_TILE = 512  # côté des carrés lus pour trouver la peinture du calque actif
+LIVE_KEPT_PREVIEWS = 20  # aperçus gardés sur le disque ; les plus anciens sont supprimés
 LIVE_SIZES = [("1K", 1024), ("2K", 2048)]  # l'envoi normal (Ctrl+S) garde la pleine résolution
 DEFAULT_LIVE_SIZE = 2048
 
@@ -36,7 +42,6 @@ DEFAULT_REFERENCES = {
     "uv": ("UV Guide", "Base Color (Painter)"),
     "view": ("Maillage (arêtes visibles)", "Contrôle alignement", "Vue 3D (Painter)"),
 }
-UV_BASE_LAYER = "Base Color (Painter)"  # référence gardée visible à l'envoi en mode UV
 # Cases du panneau qui affichent ou masquent une référence : textes, dans l'ordre de "reference_layers".
 GUIDES = {
     "uv": (tr("Show the UV guide"),),
@@ -64,7 +69,7 @@ def _live_size():
     return size if size in [value for _, value in LIVE_SIZES] else DEFAULT_LIVE_SIZE
 
 
-def _session_for(doc):
+def session_for(doc):
     if doc is None or not doc.fileName():
         return None, None
     session_dir = os.path.dirname(os.path.abspath(doc.fileName()))
@@ -79,8 +84,13 @@ def _session_for(doc):
     return (session, session_dir) if isinstance(session, dict) else (None, None)
 
 
-def _send_message(port, message, timeout=TIMEOUT_S):
-    with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout) as sock:
+def send_message(port, message, timeout=TIMEOUT_S):
+    try:
+        connection = socket.create_connection(("127.0.0.1", int(port)), timeout=timeout)
+    except socket.timeout as exc:
+        # Même occupé, Painter accepte la connexion aussitôt : personne n'écoute sur ce port.
+        raise ConnectionRefusedError(str(exc)) from exc
+    with connection as sock:
         sock.sendall((json.dumps(message) + "\n").encode("utf-8"))
         data = b""
         while b"\n" not in data:
@@ -207,11 +217,11 @@ def _blend_passes(units, width, height):
     return passes
 
 
-def _export_images(doc, session, width, height):
+def _export_images(doc, session, width, height, allow_empty=False):
     """(images, masque, remarque) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
     masque = None en vue 3D (l'alpha de chaque image sert de masque).
 
-    - Mode UV : ce que tu vois dans Krita (Base Color de référence + tes calques, avec leurs modes
+    - Mode UV : ce que tu vois dans Krita (image de départ + tes calques, avec leurs modes
       de fusion), guides masqués, limité à la zone couverte par tes calques. Un calque en mode
       Color recolore donc bien la texture.
     - Mode vue 3D : tes calques seuls sur fond transparent (la capture contient l'éclairage du
@@ -219,17 +229,18 @@ def _export_images(doc, session, width, height):
       partent séparément : Painter l'applique lui-même sur sa Base Color.
 
     Les calques de référence sont masqués le temps de la lecture puis réaffichés, même rangés
-    dans un groupe ou dupliqués.
+    dans un groupe ou dupliqués. ``allow_empty`` (mode UV) : tout a été effacé, envoyer un masque vide.
     """
     mode = session.get("mode")
     references = _references(session)
-    keep = (UV_BASE_LAYER,) if mode == "uv" else ()
+    # Mode UV : la seconde référence est l'image de départ (Base Color ou Roughness), gardée visible à l'envoi.
+    keep = references[1:2] if mode == "uv" else ()
     nodes = list(_walk(doc.topLevelNodes()))
     refs = [n for n, _ in nodes if _is_reference(n.name(), references)]
     ref_ids = {id(n) for n in refs}
     hidden = [n for n in refs if n.visible() and not _is_reference(n.name(), keep)]
     user = [n for n, vis in nodes if vis and id(n) not in ref_ids and n.type() != "grouplayer"]
-    if not user:
+    if not user and not allow_empty:
         raise BridgeError(tr("No visible layer to send: paint on a layer other than the reference "
                              "layers ({}).").format(", ".join(references)))
     note = ""
@@ -262,7 +273,10 @@ def _export_images(doc, session, width, height):
         # redimensionne : liseré sombre) + masque séparé.
         mask = _coverage_mask(user, 0, 0, width, height)
         if mask is None:
-            raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
+            if not allow_empty:
+                raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
+            mask = QImage(width, height, QImage.Format_Grayscale8)
+            mask.fill(0)
         return [("normal", image.convertToFormat(QImage.Format_RGB32))], mask, note
     if _is_empty(image):
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
@@ -278,13 +292,14 @@ def _check_format(doc):
 def send_to_painter(doc):
     """Exporte le paint over (voir ``_export_images``) et l'envoie à Painter.
     Renvoie le message de Painter."""
-    session, session_dir = _session_for(doc)
+    session, session_dir = session_for(doc)
     if session is None:
         raise BridgeError(tr("This document was not opened from Substance Painter (session.json not found)."))
 
     _check_format(doc)
     width, height = doc.width(), doc.height()
-    images, mask, note = _export_images(doc, session, width, height)
+    images, mask, note = _export_images(doc, session, width, height,
+                                        allow_empty=_live().has_preview(session))
     stamp = int(time.time() * 1000)
     layers = []
     while images:  # chaque image est libérée dès qu'elle est écrite (256 Mo en 8K)
@@ -311,13 +326,24 @@ def send_to_painter(doc):
         message["mask"] = mask_path
 
     try:
-        return _send_message(session["port"], message) + note
+        return send_message(session["port"], message) + note
     except ConnectionRefusedError:
         raise BridgeError(tr("Could not reach Painter on port {}. Is Painter open with the plugin "
                              "enabled?").format(session["port"]))
     except OSError as exc:
         raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
                              "enabled?").format(session["port"], exc))
+
+
+def _painted_tiles(node, width, height):
+    """Rectangles non vides du calque. ``bounds()`` donne mieux, mais Krita le recalcule après chaque trait :
+    jusqu'à 180 ms en 4K, contre 25 ms ici."""
+    found, empty = [], {}
+    for tile in live_area.tiles(width, height, LIVE_TILE):
+        size = tile[2] * tile[3] * 4
+        if node.projectionPixelData(*tile) != empty.setdefault(size, bytes(size)):
+            found.append(tile)
+    return found
 
 
 def _live_images(doc, session, limit):
@@ -335,8 +361,16 @@ def _live_images(doc, session, limit):
     user = [n for n, visible in _walk(doc.topLevelNodes())
             if visible and n.type() != "grouplayer" and not _is_reference(n.name(), references)]
     # Un masque enfant (transformation, filtre...) peut déborder du calque : tout lire dans ce cas.
-    bounds = [n.bounds().getRect() if n.type() == "paintlayer" and not n.childNodes() else (0, 0, width, height)
-              for n in user]
+    active = doc.activeNode()
+    active_id = active.uniqueId() if active is not None else None
+    bounds = []
+    for node in user:
+        if node.type() != "paintlayer" or node.childNodes():
+            bounds.append((0, 0, width, height))
+        elif node.uniqueId() == active_id:
+            bounds += _painted_tiles(node, width, height)
+        else:
+            bounds.append(node.bounds().getRect())  # immédiat tant que le calque ne change pas
     area = live_area.painted_area(bounds, width, height, factor)
     if area is not None:
         coverage = _coverage_mask(user, *area)
@@ -348,7 +382,33 @@ def _live_images(doc, session, limit):
                 painter.drawImage(area[0] // factor, area[1] // factor, source.scaled(
                     part[0], part[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
                 painter.end()
+    if session.get("channel", "BaseColor") != "BaseColor":  # canal de données : gris, comme l'envoi normal
+        color = color.convertToFormat(QImage.Format_Grayscale8)
     return color, mask.convertToFormat(QImage.Format_Grayscale8)
+
+
+def _save_preview(image, path):
+    """PNG d'un aperçu, 5 à 10 fois plus vite que ``QImage.save``."""
+    gray = image.format() == QImage.Format_Grayscale8
+    if not gray:
+        image = image.convertToFormat(QImage.Format_RGB888)
+    pointer = image.constBits()
+    pointer.setsize(image.byteCount())
+    data = fast_png.encode(bytes(pointer), image.width(), image.height(), image.bytesPerLine(), 1 if gray else 3)
+    try:
+        with open(path, "wb") as f:
+            f.write(data)
+    except OSError as exc:
+        raise BridgeError(tr("Could not write {}").format(path)) from exc
+
+
+def _remove_old_previews(session_dir):
+    names = sorted(n for n in os.listdir(session_dir) if n.startswith("krita_live_") and n.endswith(".png"))
+    for name in names[:-2 * LIVE_KEPT_PREVIEWS]:  # deux fichiers par aperçu : couleur et masque
+        try:
+            os.remove(os.path.join(session_dir, name))
+        except OSError:
+            pass  # encore ouvert : il partira au prochain envoi
 
 
 def _post_live(session, session_dir, color, mask, capture_ms):
@@ -357,17 +417,17 @@ def _post_live(session, session_dir, color, mask, capture_ms):
     stamp = int(time.time() * 1000)
     paths = [os.path.join(session_dir, "krita_live_{}{}.png".format(stamp, suffix)) for suffix in ("", "_mask")]
     for image, path in zip((color, mask), paths):
-        if not image.save(path, "PNG", 90):  # 90 : compression rapide, image identique
-            raise BridgeError(tr("Could not write {}").format(path))
+        _save_preview(image, path)
     written = time.perf_counter()
     try:
-        _send_message(session["port"], {
+        send_message(session["port"], {
             "action": "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
             "image": paths[0], "mask": paths[1]}, LIVE_TIMEOUT_S)
     except OSError as exc:
         raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
                              "enabled?").format(session["port"], exc))
     done = time.perf_counter()
+    _remove_old_previews(session_dir)
     times = (capture_ms, (written - start) * 1000, (done - written) * 1000)
     with open(os.path.join(session_dir, "live_timings.csv"), "a", encoding="utf-8") as f:
         f.write("{},{},{:.0f},{:.0f},{:.0f}\n".format(stamp, color.width(), *times))
@@ -380,22 +440,26 @@ class LiveSender(QObject):
     Le moindre relâchement de stylet, de souris ou de touche déclenche une vérification, et l'image
     n'est envoyée que si elle a changé : annuler, masquer un calque ou l'effacer compte donc aussi."""
 
-    _finished = pyqtSignal(str, float, str)  # session, durée en ms, erreur
+    _finished = pyqtSignal(int, str, float, str)  # numéro d'envoi, session, durée en ms, erreur
 
     _PRESS = (QEvent.TabletPress, QEvent.MouseButtonPress)
-    _RELEASE = (QEvent.TabletRelease, QEvent.MouseButtonRelease)
+    # Drop : un glisser-déposer (calque déplacé) peut se terminer sans relâchement.
+    _RELEASE = (QEvent.TabletRelease, QEvent.MouseButtonRelease, QEvent.Drop)
 
     def __init__(self):
         super().__init__()
         self.enabled = False
         self._pen_down = False
         self._thread = None
+        self._job = 0  # numéro du dernier envoi : le résultat d'un envoi remplacé est ignoré
+        self._again = False  # vérification demandée pendant un envoi
+        self._waiting_since = None  # premier changement possible pas encore vérifié
+        self._capture_ms = 0  # durée de la dernière lecture de l'image
         self._last = {}  # session_id -> dernières images envoyées
         self._previews = set()  # sessions dont Painter affiche un aperçu, pas la pleine résolution
         self._guides = set()  # sessions dont le Live a masqué le guide UV
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.setInterval(LIVE_DELAY_MS)
         self._timer.timeout.connect(self._tick)
         self._finished.connect(self._on_finished, Qt.QueuedConnection)
 
@@ -405,9 +469,21 @@ class LiveSender(QObject):
         self.enabled = True
         self._pen_down = False
         self._last.clear()
+        self._waiting_since = None
         QApplication.instance().installEventFilter(self)
-        self._timer.start()
-        _refresh_dockers()
+        self._schedule()
+        refresh_dockers()
+
+    def _schedule(self):
+        now = time.perf_counter()
+        if self._waiting_since is None:
+            self._waiting_since = now
+        hurry = now - self._waiting_since >= LIVE_MAX_WAIT_S and self._capture_ms <= LIVE_QUICK_CAPTURE_MS
+        if hurry:
+            delay = LIVE_QUICK_DELAY_MS
+        else:
+            delay = LIVE_SHORT_DELAY_MS if 0 < self._capture_ms <= LIVE_QUICK_CAPTURE_MS else LIVE_DELAY_MS
+        self._timer.start(delay)
 
     def stop(self, send_final=True):
         """Arrête le Live. ``send_final`` : remplace les aperçus par un envoi en pleine résolution."""
@@ -418,7 +494,7 @@ class LiveSender(QObject):
         QApplication.instance().removeEventFilter(self)
         self.wait()
         for doc in Krita.instance().documents():
-            session, _ = _session_for(doc)
+            session, _ = session_for(doc)
             if session is None:
                 continue
             if session["session_id"] in self._guides:
@@ -426,18 +502,31 @@ class LiveSender(QObject):
             if send_final and session["session_id"] in self._previews:
                 _send(doc)
         self._guides.clear()
-        _refresh_dockers()
+        refresh_dockers()
 
     def wait(self):
         """Attend l'aperçu en cours d'envoi, pour qu'il n'arrive pas après un envoi normal."""
         if self._thread is not None:
             self._thread.join()
+            self._thread = None
+            self._job += 1
+
+    def has_preview(self, session):
+        return session["session_id"] in self._previews
 
     def on_full_send(self, doc, session):
         """Painter a la pleine résolution : ne pas la remplacer par un aperçu identique."""
         self._previews.discard(session["session_id"])
-        if self.enabled and session.get("mode") == "uv":
-            self._last[session["session_id"]] = _live_images(doc, session, _live_size())
+        if not self.enabled or session.get("mode") != "uv":
+            return
+        if self._show_guides(doc, session, False):
+            self._guides.add(session["session_id"])
+        doc.waitForDone()  # l'export vient de relancer le calcul de l'image
+        if doc.tryBarrierLock():
+            try:
+                self._last[session["session_id"]] = _live_images(doc, session, _live_size())
+            finally:
+                doc.unlock()
 
     def eventFilter(self, _obj, event):  # pylint: disable=invalid-name
         kind = event.type()
@@ -446,9 +535,9 @@ class LiveSender(QObject):
             self._timer.stop()
         elif kind in self._RELEASE:
             self._pen_down = False
-            self._timer.start()
+            self._schedule()
         elif kind == QEvent.KeyRelease and not self._pen_down:
-            self._timer.start()
+            self._schedule()
         return False
 
     @staticmethod
@@ -467,11 +556,12 @@ class LiveSender(QObject):
         if not self.enabled or self._pen_down:
             return
         if self._thread is not None:
-            return  # _on_finished relance une vérification
+            self._again = True
+            return
         session = None
         try:
             doc = Krita.instance().activeDocument()
-            session, session_dir = _session_for(doc)
+            session, session_dir = session_for(doc)
             if session is not None and session.get("mode") == "uv":
                 self._send_if_changed(doc, session, session_dir)
         except Exception as exc:  # pylint: disable=broad-except
@@ -483,22 +573,26 @@ class LiveSender(QObject):
         # Le guide est au-dessus de la peinture : visible, il partirait dans la texture.
         if self._show_guides(doc, session, False):
             self._guides.add(session_id)
-            _refresh_dockers()
+            refresh_dockers()
         # Pas waitForDone() : il validerait une transformation en cours. Ici on réessaie plus tard.
         if not doc.tryBarrierLock():
-            self._timer.start()
+            self._waiting_since = None  # sans se presser : une transformation peut rester ouverte longtemps
+            self._schedule()
             return
         start = time.perf_counter()
         try:
             images = _live_images(doc, session, _live_size())
         finally:
             doc.unlock()
+        self._waiting_since = None
+        capture_ms = self._capture_ms = (time.perf_counter() - start) * 1000
         previous = self._last.get(session_id)
         if images == previous or (previous is None and _is_black(images[1])):
             return
         self._last[session_id] = images
         self._previews.add(session_id)
-        capture_ms = (time.perf_counter() - start) * 1000
+        self._job += 1
+        job = self._job
 
         def work():
             elapsed, error = 0.0, ""
@@ -506,12 +600,14 @@ class LiveSender(QObject):
                 elapsed = _post_live(session, session_dir, images[0], images[1], capture_ms)
             except Exception as exc:  # pylint: disable=broad-except
                 error = str(exc) or type(exc).__name__
-            self._finished.emit(session_id, elapsed, error)
+            self._finished.emit(job, session_id, elapsed, error)
 
         self._thread = threading.Thread(target=work, daemon=True)
         self._thread.start()
 
-    def _on_finished(self, session_id, elapsed, error):
+    def _on_finished(self, job, session_id, elapsed, error):
+        if job != self._job:
+            return
         if self._thread is not None:
             self._thread.join()
             self._thread = None
@@ -521,8 +617,9 @@ class LiveSender(QObject):
             self._fail(session_id, error)
             return
         _set_status(session_id, tr("Live: sent in {} ms").format(int(round(elapsed))))
-        if not self._pen_down:
-            self._timer.start()  # un trait a pu être posé pendant l'envoi
+        if self._again:
+            self._again = False
+            self._schedule()
 
     def _fail(self, session_id, error):
         self.stop(send_final=False)
@@ -549,18 +646,18 @@ def _live():
 def _set_status(session_id, text, color=COLOR_OK, message="", error=False):
     if session_id is not None:
         _last_status[session_id] = (text, color, message, error)
-    _refresh_dockers()
+    refresh_dockers()
 
 
 def _report(doc, text, color=COLOR_OK, message="", error=False):
     """``text`` : état court en bas du panneau. ``message`` : texte complet sous le bouton."""
-    session, _ = _session_for(doc)
+    session, _ = session_for(doc)
     _set_status(session.get("session_id") if session else None, text, color, message, error)
     if error and (session is None or not _dockers):
         QMessageBox.warning(None, "Krita Bridge", message)
 
 
-def _refresh_dockers():
+def refresh_dockers():
     for docker in list(_dockers):
         try:
             docker.refresh()
@@ -570,16 +667,19 @@ def _refresh_dockers():
 
 def _send(doc):
     """Envoie ``doc`` et affiche le résultat dans le panneau. L'envoi bloque Krita jusqu'à la réponse."""
-    session, _ = _session_for(doc)
+    session, _ = session_for(doc)
     if session is not None:
         _report(doc, tr("Sending to Painter..."), COLOR_WARNING)
     try:
         _live().wait()
         reply = send_to_painter(doc)
-        _live().on_full_send(doc, session)
     except Exception as exc:  # pylint: disable=broad-except
         _report(doc, tr("Failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, str(exc), error=True)
     else:
+        try:
+            _live().on_full_send(doc, session)
+        except Exception as exc:  # pylint: disable=broad-except
+            print("[Krita Bridge] Live reference not updated: {}".format(exc))  # Painter a bien reçu l'envoi
         _report(doc, tr("Sent at {}").format(time.strftime("%H:%M")), message=reply)
 
 
@@ -603,7 +703,7 @@ class KritaBridgeExtension(Extension):
         target = os.path.normcase(os.path.abspath(filename))
         for doc in Krita.instance().documents():
             if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
-                if _session_for(doc)[0] is not None:
+                if session_for(doc)[0] is not None:
                     _send(doc)
                 return
 
@@ -643,6 +743,11 @@ class KritaBridgeDocker(DockWidget):
         live_row = QHBoxLayout()
         live_row.addWidget(self.live_check, 1)
         live_row.addWidget(self.live_size)
+        self.view_button = QPushButton()
+        self.view_button.setToolTip(tr("Opens a panel with Painter's 3D view, updated live.\n"
+                                       "Painter can stay hidden behind Krita, but not minimized.\n"
+                                       "Hide it to free up the computer: nothing is captured anymore."))
+        self.view_button.clicked.connect(self._toggle_view)
         self.guide_checks = [QCheckBox() for _ in range(max(map(len, GUIDES.values())))]
         for index, check in enumerate(self.guide_checks):
             check.clicked.connect(lambda visible, i=index: self._show_guide(i, visible))
@@ -659,6 +764,7 @@ class KritaBridgeDocker(DockWidget):
         layout.addLayout(live_row)
         for check in self.guide_checks:
             layout.addWidget(check)
+        layout.addWidget(self.view_button)
         layout.addStretch(1)
         layout.addWidget(line)
         layout.addWidget(self.status)
@@ -669,17 +775,24 @@ class KritaBridgeDocker(DockWidget):
     def refresh(self):
         """Met le panneau à jour d'après le document actif et son dernier envoi."""
         doc = Krita.instance().activeDocument()
-        session, _ = _session_for(doc)
+        session, _ = session_for(doc)
         linked = session is not None
         self.send_button.setVisible(linked)
         self.auto_check.setVisible(linked)
-        live_visible = LIVE_AVAILABLE and linked and session.get("mode") == "uv"
+        # Aussi sur un document ordinaire si le panneau est ouvert, pour pouvoir le fermer.
+        shown = self._view_shown()
+        self.view_button.setVisible(linked or shown)
+        self.view_button.setText(tr("Hide the Painter view") if shown else tr("Show the Painter view"))
+        live_visible = linked and session.get("mode") == "uv"
         self.live_check.setVisible(live_visible)
         self.live_check.setChecked(_live().enabled)
         self.live_size.setVisible(live_visible)
         if linked:
             uv = session.get("mode") != "view"
-            self.title.setText("UV \u00b7 {}".format(session.get("texture_set", "?")) if uv else tr("3D view"))
+            title = "UV \u00b7 {}".format(session.get("texture_set", "?"))
+            if session.get("channel", "BaseColor") != "BaseColor":
+                title += " \u00b7 {}".format(session["channel"])
+            self.title.setText(title if uv else tr("3D view"))
             text, color, message, error = _last_status.get(
                 session.get("session_id"), (tr("Ready"), COLOR_OK, "", False))
         else:
@@ -704,9 +817,17 @@ class KritaBridgeDocker(DockWidget):
             check.setChecked(any(n.visible() for n in layers))
             check.setEnabled(not (_live().enabled and session is not None and session.get("mode") == "uv"))
 
+    def _view_shown(self):
+        from . import view_docker  # pylint: disable=import-outside-toplevel  # view_docker importe ce module
+        return view_docker.is_shown(self.parent())
+
+    def _toggle_view(self):
+        from . import view_docker  # pylint: disable=import-outside-toplevel
+        view_docker.toggle_view(self.parent())
+
     def _show_guide(self, index, visible):
         doc = Krita.instance().activeDocument()
-        session, _ = _session_for(doc)
+        session, _ = session_for(doc)
         if session is None:
             return
         was_modified = doc.modified()
@@ -718,7 +839,7 @@ class KritaBridgeDocker(DockWidget):
     def enterEvent(self, event):
         # Un guide a pu être affiché ou masqué depuis la pile de calques.
         doc = Krita.instance().activeDocument()
-        self._refresh_guides(doc, _session_for(doc)[0])
+        self._refresh_guides(doc, session_for(doc)[0])
         super().enterEvent(event)
 
     def _show_first_time(self):
@@ -731,5 +852,5 @@ class KritaBridgeDocker(DockWidget):
 
     def canvasChanged(self, canvas):
         self.refresh()
-        if _session_for(Krita.instance().activeDocument())[0] is not None:
+        if session_for(Krita.instance().activeDocument())[0] is not None:
             self._show_first_time()

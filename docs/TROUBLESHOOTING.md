@@ -28,8 +28,11 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 |---|---|
 | `Krita was not found` / `Invalid path to Krita` | Click *Choose krita.exe* in the panel (or *Settings > Location*, `...` button). |
 | `UDIMs are not supported by the UV paint-over yet` | Known limit. |
-| `Texture set … has no Base Color channel` | Add the Base Color channel (*Texture Set Settings*). |
+| `Texture set … has no Base Color channel` / `Roughness channel` | Add this channel (*Texture Set Settings*), or choose another *UV channel* in the panel. |
+| `… export failed` / `… export produced no file` | Painter could not export the channel. Check free disk space and the Painter log, then try again. |
+| Roughness looks lighter or darker than in Krita, or log: `No raw color space for this image` | In Painter, select the fill layer and set the color space of its Roughness image to *Data* or *Raw*. Please report it with the log. |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
+| `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
@@ -51,6 +54,15 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `No visible layer to send` | Only the reference layers are visible: paint on another layer. |
 | `Nothing to send` | Nothing is painted on a **visible** layer other than the reference layers. |
 | `Could not reach Painter on port …` | Painter is closed, or the plugin restarted on another port. Start a new session from Painter. |
+| `Live stopped` | A live preview failed: the reason is shown below the button. Fix it, then tick *Live* again. Your painting in Krita is not affected. |
+| The Krita Paint Over layer is blurry or empty after reopening the Painter project | The project was saved with a live preview. Send again from Krita with Ctrl+S. |
+| `Painter is minimized` | Painter View panel: Windows does not draw a minimized window. Restore Painter; it can stay behind Krita. |
+| Painter's brush circle shows in the Painter View | Paint a first stroke with *Live*, or send once: the plugin then selects the *Krita Paint Over* layer, which has no brush. |
+| `The Painter view cannot be captured` | Painter View panel: Windows refused the capture. Click in Painter once, or restart it. |
+| `Painter is busy: its view will appear` | Painter View panel: Painter is computing. Wait. |
+| `Painter is not reachable` | Painter View panel: Painter is closed, or the plugin restarted on another port. Open Painter, or start a new session. |
+| `Invalid camera movement` | The two plugins have different versions: run `Install.bat` again, then restart Painter and Krita. |
+| `Unknown action: locate_view` or `move_view` | Painter still runs the old version of the plugin: restart Painter. |
 | `This message does not match the session mode` | `session.json` was changed or copied from another session. Start a new session. |
 | `Could not write …` | The disk is full, or `%TEMP%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |

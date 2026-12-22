@@ -1,19 +1,22 @@
 """Bouton 2 : paint over sur une capture de la vue 3D, puis reprojection dans les UV."""
+import ctypes
 import json
 import math
 import os
 import shutil
 import sys
 import time
+from ctypes import wintypes
 
 import shiboken6
 from PySide6.QtCore import QLineF, QPoint, QProcess, QRect, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QSurface
-from PySide6.QtWidgets import QDockWidget, QWidget
+from PySide6.QtGui import QAction, QColor, QGuiApplication, QImage, QPainter, QPen, QSurface
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QDockWidget, QPushButton,
+                               QToolButton, QWidget)
 
 import substance_painter as sp
 
-from . import blend_modes, obj_uv, ora
+from . import blend_modes, obj_uv, ora, orbit
 from .texts import tr
 from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, SESSIONS_ROOT, _empty_image, _export_mesh_obj,
                            _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
@@ -27,6 +30,10 @@ WIRE_ZBUFFER_MAX = 900  # taille max (px) du z-buffer servant à cacher les arê
 # Classes Qt susceptibles d'héberger le rendu 3D (Vulkan / OpenGL / QML).
 VIEWPORT_CLASSES = ("QWindowContainer", "QOpenGLWidget", "QQuickWidget", "QVulkanWindow")
 VIEWPORT_NAME_HINTS = ("viewport", "view3d", "3dview", "renderview", "scene")
+
+LAYOUT_SELECTOR, UNDOCK_ACTION = "layout-selector", "Layout3DUndock"  # noms internes dans Painter 12.2
+UNDOCK_FAILED = tr("The 3D view could not be undocked. Open it in a window from the layout menu above "
+                   "Painter's view.")
 
 MAX_PROJECTION_SIZE = 8192
 MAX_DOCUMENT_SIZE = 8192  # plus grand côté du document Krita en vue 3D
@@ -112,12 +119,140 @@ def _central_children(central, depth=2):
     return out[:40]
 
 
+_logged_windows = []  # fenêtres séparées déjà notées dans le log
+
+
+def _has_native_child(window_id):
+    """Vrai si la fenêtre Windows contient une fenêtre native visible : le rendu 3D ou 2D de Painter."""
+    user = ctypes.WinDLL("user32")  # copie privée : d'autres plugins utilisent aussi ctypes
+    user.FindWindowExW.restype = wintypes.HWND
+    user.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    child = user.FindWindowExW(window_id, None, None, None)
+    while child:
+        if user.IsWindowVisible(child):
+            return True
+        child = user.FindWindowExW(window_id, child, None, None)
+    return False
+
+
+def _detached_view():
+    """Fenêtre (QWidget) de la vue 3D quand l'utilisateur l'a détachée de Painter, sinon None.
+
+    Sur 12.2, cette fenêtre n'a pas de titre et le rendu la remplit. Les panneaux flottants ont un titre et
+    pas de rendu. La vue 2D détachée se reconnaît au nom ``TextureViewer``. On évite les QWindow : lire leur
+    parent peut les invalider. Ne pas garder le widget renvoyé."""
+    main = sp.ui.get_main_window()
+    app_names = ("", QGuiApplication.applicationDisplayName(), QGuiApplication.applicationName())
+    skipped = (Qt.WindowType.Popup, Qt.WindowType.ToolTip, Qt.WindowType.SplashScreen)
+    described, found = [], []
+    for top in QApplication.topLevelWidgets():
+        try:
+            if (not _alive(top) or top is main or not top.isVisible() or top.width() < 200 or top.height() < 150
+                    or isinstance(top, (QDockWidget, QDialog)) or top.windowType() in skipped):
+                continue
+            title = top.windowTitle().strip()
+            if title not in app_names and "Viewport" not in title:
+                continue  # panneau flottant
+            names = {w.objectName() for w in [top] + top.findChildren(QWidget)}
+            rendered = _has_native_child(int(top.winId()))
+            described.append("{} title='{}' rendered={} names={}".format(
+                _describe(top), title, rendered, sorted(n for n in names if n)[:20]))
+            is_3d = "Viewer3D" in names or "3D Viewport" in title
+            if not is_3d and ("TextureViewer" in names or "2D Viewport" in title):
+                continue
+            if is_3d or rendered:
+                found.append((is_3d, top))
+        except RuntimeError:
+            continue  # fenêtre détruite pendant le parcours
+    if described != _logged_windows:
+        _logged_windows[:] = described
+        sp.logging.info("[Krita Bridge] Separate views: {}".format("; ".join(described) or "none"))
+    return max(found, key=lambda f: f[0])[1] if found else None
+
+
+def _is_undock(name, text, data=None):
+    # Nom interne d'abord : le texte dépend de la langue de Painter.
+    return (name == UNDOCK_ACTION or isinstance(data, str) and data == UNDOCK_ACTION
+            or text.replace("&", "").strip() == "Open 3D in window")
+
+
+def _undock_from(widget, seen):
+    """Déclenche l'entrée « Open 3D in window » si ``widget`` la contient. Renvoie True si c'est fait.
+
+    Chaque entrée est lue et déclenchée tout de suite, sans être gardée : PySide invalide les objets
+    enfants dès que l'objet Python de leur parent est libéré."""
+    is_selector = widget.objectName() == LAYOUT_SELECTOR
+    if is_selector:
+        seen.append("selector " + _describe(widget))
+        menu = widget.menu() if isinstance(widget, (QToolButton, QPushButton)) else None
+        if menu is not None:
+            menu.aboutToShow.emit()  # menu peut-être rempli seulement à l'ouverture
+            if _undock_from(menu, seen):
+                return True
+        if isinstance(widget, QComboBox):
+            for index in range(widget.count()):
+                seen.append("item '{}' data={!r}".format(widget.itemText(index), widget.itemData(index)))
+                if _is_undock("", widget.itemText(index), widget.itemData(index)):
+                    widget.setCurrentIndex(index)
+                    widget.activated.emit(index)
+                    return True
+    if isinstance(widget, QAbstractButton) and _is_undock(widget.objectName(), widget.text()):
+        if widget.isEnabled():
+            widget.click()
+            return True
+        seen.append("disabled button " + _describe(widget))
+    children = widget.findChildren(QAction, options=Qt.FindChildOption.FindDirectChildrenOnly)
+    for action in widget.actions() + children:
+        try:
+            name, text = action.objectName(), action.text()
+            if is_selector or "3D" in text or "2D" in text or "ayout" in name:
+                seen.append("action '{}' '{}' enabled={} in {}".format(name, text, action.isEnabled(),
+                                                                     _describe(widget)))
+            if _is_undock(name, text, action.data()) and action.isEnabled():
+                action.trigger()
+                return True
+        except RuntimeError:
+            continue  # entrée détruite pendant le parcours
+    return False
+
+
+def undock_view():
+    """Détache la vue 3D comme le menu « Open 3D in window » de Painter. L'API n'a pas de fonction pour ça."""
+    if _detached_view() is not None:
+        return
+    seen = []
+    # Le sélecteur de disposition d'abord, puis tout le reste.
+    for selector_only in (True, False):
+        for widget in QApplication.allWidgets():
+            try:
+                if not _alive(widget) or (widget.objectName() == LAYOUT_SELECTOR) != selector_only:
+                    continue
+                if _undock_from(widget, seen):
+                    sp.logging.info("[Krita Bridge] 3D view undocked from {}".format(_describe(widget)))
+                    return
+            except RuntimeError:
+                continue  # widget détruit pendant le parcours
+    sp.logging.warning("[Krita Bridge] Undock action not found. Seen: {}".format(
+        "; ".join(dict.fromkeys(seen)) or "nothing"))
+    raise BridgeError(UNDOCK_FAILED)
+
+
+def _global_rect(widget):
+    return QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+
+
 def find_viewport_rect():
     """Cherche la zone écran de la vue 3D.
 
     Renvoie ``(rect global, description, candidats)``. On ne garde aucune référence vers les
     widgets : Painter en crée et détruit en permanence, une référence Python peut devenir invalide.
     """
+    detached = _detached_view()
+    if detached is not None:
+        desc = "detached window " + _describe(detached)
+        return _global_rect(detached), desc, [desc]
+
     main = sp.ui.get_main_window()
     central = main.centralWidget()
     central_rect = None
@@ -188,6 +323,73 @@ def find_viewport_rect():
             ", ".join(trimmed) or "none", _describe(central))
         return rect, desc, [desc] + log
     return candidates[0][2], candidates[0][3], log
+
+
+def locate_view(_message):
+    """Callback du serveur TCP pour ``action == "locate_view"`` : où Krita peut photographier la vue 3D.
+
+    JSON ``{"window": HWND, "area": [x, y, largeur, hauteur]}``, en pixels depuis le coin intérieur de la fenêtre."""
+    window = _detached_view() or sp.ui.get_main_window()
+    rect = find_viewport_rect()[0].translated(-window.mapToGlobal(QPoint(0, 0)))
+    ratio = window.devicePixelRatioF()
+    return json.dumps({"window": int(window.winId()),
+                       "area": [round(v * ratio) for v in rect.getRect()]})
+
+
+def _numbers(message, key, count, limit):
+    """``count`` nombres de ``message[key]`` ramenés entre -limit et limit, ou None si le champ est absent."""
+    values = message.get(key)
+    if values is None:
+        return None
+    if not (isinstance(values, list) and len(values) == count
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in values)):
+        raise BridgeError(tr("Invalid camera movement."))
+    return [max(-limit, min(limit, float(v))) for v in values]
+
+
+def move_view(message):
+    """Callback du serveur TCP pour ``action == "move_view"`` : déplace la caméra de Painter depuis Krita."""
+    session_for_message(message)
+    turn = _numbers(message, "orbit", 2, 360.0)
+    pan = _numbers(message, "pan", 2, 10.0)
+    zoom = _numbers(message, "zoom", 1, 100.0)
+    visible = _numbers(message, "frame", 2, 1.0)
+
+    camera = sp.display.Camera.get_default_camera()
+    box = sp.project.get_scene_bounding_box()
+    perspective = camera.projection_type == sp.display.CameraProjectionType.Perspective
+    position, rotation = list(camera.position), list(camera.rotation)
+    radius = max(float(box.radius), 1e-6)
+    height = float(camera.orthographic_height)  # en multiples du rayon (voir CAMERA_CALIBRATION.md)
+    tan_y = math.tan(math.radians(max(1.0, float(camera.field_of_view))) / 2)
+
+    if visible is not None:
+        view = find_viewport_rect()[0]
+        fraction_x, fraction_y = (max(0.05, v) for v in visible)
+        position, half = orbit.frame(rotation, box.center, box.dimensions,
+                                     tan_y * fraction_x * view.width() / view.height(), tan_y * fraction_y)
+        height = 2 * half / fraction_y / radius
+        if not perspective:
+            position = orbit.move(box.center, rotation, 0, 0, 3 * radius)
+    if turn is not None:
+        position, rotation = orbit.orbit(position, rotation, box.center, *turn)
+    away = orbit.distance(position, rotation, box.center, radius)
+    if zoom is not None:
+        factor = max(0.05, zoom[0])
+        if perspective:
+            position = orbit.move(position, rotation, 0, 0, away * (factor - 1))
+            away *= factor
+        else:
+            height *= factor
+    if pan is not None:
+        size = 2 * away * tan_y if perspective else height * radius  # hauteur visible au niveau du modèle
+        position = orbit.move(position, rotation, pan[0] * size, pan[1] * size, 0)
+
+    camera.position = position
+    camera.rotation = rotation
+    if not perspective:
+        camera.orthographic_height = height
+    return "OK"
 
 
 def _strip_toolbars(central, rect):

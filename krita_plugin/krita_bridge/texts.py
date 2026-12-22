@@ -46,6 +46,32 @@ FRENCH = {
         "Live : envoyé en {} ms",
     "Live stopped":
         "Live arrêté",
+    "Hide the Painter view":
+        "Masquer la vue de Painter",
+    "Show the Painter view":
+        "Afficher la vue de Painter",
+    "Opens a panel with Painter's 3D view, updated live.\n"
+    "Painter can stay hidden behind Krita, but not minimized.\n"
+    "Hide it to free up the computer: nothing is captured anymore.":
+        "Ouvre un panneau avec la vue 3D de Painter, mise à jour en direct.\n"
+        "Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.\n"
+        "Masque-la pour soulager l'ordinateur : plus rien n'est capturé.",
+    "Painter View":
+        "Vue Painter",
+    "Painter is minimized: restore its window. It can stay behind Krita.":
+        "Painter est réduit dans la barre des tâches : rouvre sa fenêtre. Elle peut rester derrière Krita.",
+    "Painter is not reachable. Open it with the plugin enabled.":
+        "Painter est injoignable. Ouvre-le avec le plugin activé.",
+    "The Painter view cannot be captured.":
+        "Impossible de capturer la vue de Painter.",
+    "Painter is busy: its view will appear when it answers.":
+        "Painter est occupé : sa vue s'affichera dès qu'il répondra.",
+    "Drag: turn the model. Right or middle drag: move. Wheel: zoom.\n"
+    "Double-click: frame the model. This moves the camera in Painter too.":
+        "Glisser : tourner le modèle. Glisser clic droit ou molette : déplacer. Molette : zoomer.\n"
+        "Double-clic : cadrer le modèle. La caméra de Painter bouge aussi.",
+    "Open a document from Painter to see its 3D view here.":
+        "Ouvre un document depuis Painter pour voir sa vue 3D ici.",
     "Show the UV guide":
         "Afficher le guide UV",
     "Show the mesh":

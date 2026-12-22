@@ -18,7 +18,8 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 À faire dans Painter 12.2 et Krita 5.3 avec un projet simple (un texture set) et un projet à plusieurs texture sets.
 
 ### Mode UV
-- [ ] Le bouton ouvre Krita avec `Paint 1` (sélectionné), `UV Guide` et `Base Color (Painter)`.
+- [ ] Le bouton ouvre Krita avec `Paint 1` (sélectionné), `UV Guide` (masqué) et `Base Color (Painter)`.
+- [ ] La case « Afficher le guide UV » est décochée ; la cocher affiche les UV.
 - [ ] Le wireframe UV tombe sur les îlots de la Base Color.
 - [ ] Peindre puis cliquer *Envoyer vers Painter* crée **Krita Paint Over** en haut de la pile.
 - [ ] Ctrl+S (envoi auto coché) met à jour **le même** calque, sans en créer un second.
@@ -26,6 +27,43 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Ajouter un calque dans le groupe `PaintOver` et un autre en dehors : les deux sont envoyés.
 - [ ] Un calque en mode Color recolore la texture ; pas de liseré sombre autour des traits semi-transparents.
 - [ ] Un texture set en UDIM affiche le message d'erreur sans planter.
+
+### Roughness (UV)
+- [ ] « Canal UV » sur Roughness : Krita affiche la roughness en gris, et le panneau Krita indique « Roughness ».
+- [ ] Un gris à 50 % (128) donne 0,5 dans Painter : comparer avec un fill layer réglé à 0,5, en envoi normal **et** en Live.
+- [ ] Le retour crée **Krita Paint Over (Roughness)**, avec le seul canal Roughness actif ; la Base Color ne change pas.
+- [ ] Une session Base Color et une session Roughness ouvertes ensemble gardent chacune leur calque.
+- [ ] De la couleur peinte par erreur arrive en gris.
+- [ ] Un texture set sans canal Roughness affiche le message d'erreur.
+
+### Mode Live (UV)
+- [ ] Cocher Live masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
+- [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.
+- [ ] Des traits rapides au stylet ne saccadent pas ; le dernier trait finit toujours par arriver.
+- [ ] Des hachures rapides, sans pause, mettent aussi Painter à jour entre deux traits (document 2K).
+- [ ] Après plus de 20 traits, le dossier de session garde 40 fichiers `krita_live_*` et le calque reste intact.
+- [ ] Annuler, gommer et masquer un calque se voient aussi dans Painter.
+- [ ] L'outil Transformation n'est pas validé tout seul pendant qu'on l'utilise.
+- [ ] Décocher Live renvoie en pleine résolution et réaffiche le guide.
+- [ ] Projet Painter enregistré pendant le Live puis rouvert : noter si l'aperçu est toujours là.
+- [ ] Relever `live_timings.csv` (dossier de session) et les lignes « Live preview » du log Painter.
+
+### Panneau Vue Painter
+- [ ] « Afficher la vue de Painter » ouvre le panneau ; seule la vue 3D est montrée, sans les barres de Painter.
+- [ ] Fermer Krita avec le panneau ouvert, puis le relancer : le panneau reste caché, y compris en ouvrant un document.
+- [ ] Le bouton devient « Masquer la vue de Painter » et ferme le panneau ; il suit aussi la croix du panneau.
+- [ ] Avec Live, chaque trait y apparaît alors que Painter est entièrement caché derrière Krita.
+- [ ] Ouvrir ou fermer un panneau de Painter : le cadrage se corrige en 3 s environ.
+- [ ] Glisser tourne le modèle dans le bon sens, sans saut ; clic droit déplace, molette zoome, double-clic cadre.
+- [ ] Idem en vue orthographique, et au stylet.
+- [ ] Le pinceau de Painter disparaît de la vue après le premier trait ; en revenant dans Painter, le calque
+      sélectionné avant est de nouveau sélectionné (essayer aussi avec un masque et un effet).
+- [ ] Vue 3D détachée de Painter, puis rattachée : le panneau et *3D View Paint Over* prennent toujours la vue 3D.
+- [ ] Réglage « Détacher avec UV Paint Over » : la vue 3D s'ouvre dans sa fenêtre ; si elle l'est déjà, rien ne change.
+- [ ] Vue 2D détachée : la vue 3D de la fenêtre principale est toujours utilisée.
+- [ ] Painter réduit, puis fermé : un message remplace l'image ; tout revient quand Painter revient.
+- [ ] Le stylet reste fluide panneau ouvert, y compris sur un écran à 150 %.
+- [ ] Fermer Krita avec le panneau ouvert ne provoque pas de plantage.
 
 ### Mode vue 3D
 - [ ] La capture correspond au viewport (pas de barre d'outils, bonne taille).
