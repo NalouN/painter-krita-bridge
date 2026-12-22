@@ -19,8 +19,8 @@ import substance_painter as sp
 from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
 from .uv_paintover import (BridgeError, MAX_LAYERS, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
-                           _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
-                           message_layers, new_session, open_in_krita, safe_name, save_png, session_for_message, size_hint)
+                           _png_bytes, apply_texture, check_ready, checked_image, deferred_done, deferred_sends, delete_layers, layer_exists,
+                           load_numpy, message_layers, new_session, open_in_krita, qimage_to_rgba, safe_name, save_png, session_for_message, size_hint)
 
 LAYER_NAME = "Krita View Paint Over"
 CHECK_COLOR = QColor(255, 60, 200)
@@ -58,20 +58,6 @@ def projection_scale():
         return max(1.0, float(QSettings("KritaBridge", "SubstancePainter").value("projection_scale", 2)))
     except (TypeError, ValueError):
         return 2.0
-
-
-def _np():
-    """numpy de Painter s'il y en a un, sinon celui posé par l'installeur dans ``_vendor``."""
-    vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
-    if os.path.isdir(vendor) and vendor not in sys.path:
-        sys.path.append(vendor)  # à la fin : un numpy déjà installé reste prioritaire
-    try:
-        import numpy  # pylint: disable=import-outside-toplevel
-    except ImportError as exc:
-        raise BridgeError(
-            tr("numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, "
-               "then run Install.bat again.")) from exc
-    return numpy
 
 
 # --------------------------------------------------------------------------- capture
@@ -482,7 +468,7 @@ def _restore_resolutions(changed):
 def _sharpness(image):
     """Netteté d'une capture : énergie moyenne des différences entre pixels voisins (gris).
     Monte quand une texture plus fine s'affiche dans le viewport."""
-    np = _np()
+    np = load_numpy()
     small = image.convertToFormat(QImage.Format.Format_Grayscale8)
     h, w, bpl = small.height(), small.width(), small.bytesPerLine()
     a = np.frombuffer(small.constBits(), dtype=np.uint8, count=h * bpl).reshape(h, bpl)[:, :w]
@@ -692,7 +678,7 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     est différée (Painter doit recalculer) : renvoie None et appelle ``on_done(ora_path, erreur)``
     plus tard."""
     global _pending_capture  # pylint: disable=global-statement
-    _np()
+    load_numpy()
     check_ready(krita_path)
     if _pending_capture is not None:
         raise BridgeError(tr("A capture is already in progress."))
@@ -789,16 +775,6 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
 
 # --------------------------------------------------------------------------- retour
 
-def _qimage_to_rgba(np, image, width, height):
-    if image.width() != width or image.height() != height:
-        image = image.scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
-                             Qt.TransformationMode.SmoothTransformation)
-    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
-    raw = bytes(image.constBits())[:image.sizeInBytes()]
-    arr = np.frombuffer(raw, dtype=np.uint8).reshape(height, image.bytesPerLine())
-    return arr[:, :width * 4].reshape(height, width, 4)
-
-
 def _rgba_to_qimage(rgba):
     h, w = rgba.shape[:2]
     return QImage(rgba.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
@@ -812,7 +788,7 @@ def _layer_key(session, target, index):
 def _apply(session, layers):
     """Projette chaque image de ``layers`` (``[(chemin, mode Krita)]``, de bas en haut) sur les texture
     sets, puis crée ou met à jour un fill layer par image et par texture set."""
-    np = _np()
+    np = load_numpy()
     from . import reproject  # pylint: disable=import-outside-toplevel
     t0 = time.time()
     cam_info = session["camera"]
@@ -835,7 +811,7 @@ def _apply(session, layers):
         if mode is None:
             unknown.add(krita_mode)
             mode = "Normal"
-        paint = _qimage_to_rgba(np, QImage(image_path), cam_info["width"], cam_info["height"])
+        paint = qimage_to_rgba(np, QImage(image_path), cam_info["width"], cam_info["height"])
         if not paint[..., 3].any():
             continue
         for t_index, target in enumerate(session["targets"]):
@@ -913,6 +889,10 @@ def handle_return(message):
                 _apply(session, layers)
             except Exception as exc:  # pylint: disable=broad-except
                 sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
+                deferred_done(exc)
+            else:
+                deferred_done()
+        deferred_sends.append(session["session_id"])
         sp.project.execute_when_not_busy(deferred)
         return tr("Painter is busy: the projection will run as soon as possible.")
     return _apply(session, layers) + size_hint()

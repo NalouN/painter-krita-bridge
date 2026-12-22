@@ -21,11 +21,13 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 |---|---|---|
 | `painter_plugin/krita_bridge/__init__.py` | Panneau Painter, chemin de Krita, routage des actions TCP | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/bridge_server.py` | Serveur TCP local, une ligne JSON par connexion | PySide6 |
+| `painter_plugin/krita_bridge/background.py` | Travaux longs dans un thread, résultat rendu dans le thread principal | PySide6 |
 | `painter_plugin/krita_bridge/uv_paintover.py` | Mode UV, et code partagé avec la vue 3D : sessions, contrôles des messages, `apply_texture()` (fill layer + masque) | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/view_paintover.py` | Mode vue 3D : capture, caméra, alignement du mesh, reprojection | PySide6, `substance_painter`, numpy |
 | `painter_plugin/krita_bridge/updates.py` | Recherche d'une nouvelle release sur GitHub (une fois par jour au plus) | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/version.py` | `VERSION` du plugin, comparaison de versions | aucune |
 | `*/krita_bridge/texts.py` (un par plugin) | Traductions de l'interface (`tr`) | aucune |
+| `painter_plugin/krita_bridge/blend_fix.py` | Écart de rendu entre Krita (mélange en sRGB) et Painter (mélange en linéaire, modes de couleur en HSV) | numpy |
 | `painter_plugin/krita_bridge/blend_modes.py` | Modes de fusion Krita → Painter, ordre des calques d'une session | aucune |
 | `painter_plugin/krita_bridge/obj_uv.py` | Lecture d'OBJ (arêtes UV, mesh triangulé) | aucune |
 | `painter_plugin/krita_bridge/ora.py` | Écriture d'OpenRaster multi-calques | aucune |
@@ -51,17 +53,32 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
 4. Écriture de `uv_paintover_<texture set>.ora` : groupe `PaintOver` › `Paint 1`, `UV Guide` (masqué), `Base Color (Painter)`
    (ou `Roughness (Painter)`, avec `_Roughness` à la fin du nom du fichier).
 5. `session.json` est écrit, puis Krita est lancé sur le `.ora`.
-6. Dans Krita, `_export_images()` masque le guide UV, puis `_uv_images()` (partagé avec le Live) prépare une couleur opaque et
+6. Dans Krita, `_export_images()` masque le guide UV, puis `_read_uv()` et `_render_uv()` (partagés avec le Live) préparent une couleur opaque et
    un masque :
    - calques tous en mode Normal : la peinture seule, prolongée de 7 pixels autour des traits (`_spread_color`), et son
      alpha. Painter fait le mélange : les bords adoucis suivent la texture si elle change ensuite ;
    - avec des modes de fusion : en plus, une couleur et un masque par calque (les Normal qui se suivent sont réunis), dans
-     `layers`. Painter crée un fill layer par image, avec le mode équivalent ;
+     `layers`. Painter crée un fill layer par image, avec le mode équivalent. `_uv_layers()` retrouve chaque calque d'un
+     envoi à l'autre (`blend_modes.match_layers` : identifiant Krita, sinon nom et mode, car un `.ora` rouvert change les
+     identifiants). Ceux qui gardent leur ordre restent en place ; l'API de Painter ne sachant pas déplacer un calque, les
+     autres sont recréés avec leur opacité, leur visibilité et leur mode. `_match_krita()` ajoute tout en haut un calque
+     Multiply et un calque Divide pour retrouver l'image de Krita, calculés à 2K (1K en Live) sur la texture de départ du
+     document ;
    - sinon, et comme image complète de secours (calque de filtre, alpha hérité, style de calque, calque sous l'image de départ :
      `_separable_units`) : l'image vue à l'écran, image de départ comprise, et un masque blanc là où un calque est peint.
-7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
-   crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
+7. Retour : `handle_return()` prépare les images dans un thread (`_prepare`), puis `_apply()` importe la couleur et le masque
+   comme ressources du projet, dans le thread principal, puis crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
    en gris et lue en données brutes (`_use_raw_values`), dans **Krita Paint Over (Roughness)**.
+
+### Envoi en arrière-plan
+
+- Krita : `_send()` lit le document dans le thread principal (`prepare_send`), puis `FullSender` calcule, écrit les PNG et attend
+  Painter dans un thread, dans les deux modes. Un envoi à la fois ; un nouvel envoi remplace celui de la même session encore en
+  attente. Le Live de cette session attend la fin, pour qu'un aperçu plus récent n'arrive pas avant.
+- À la fermeture, `_finish_sending()` attend l'envoi en cours (120 s au plus) : le thread s'arrêterait avec Krita.
+- Painter : `background.run()` (`background.py`) exécute `_prepare()` hors du thread principal. Rien de ce qui y tourne ne doit
+  utiliser `substance_painter`. Le projet est contrôlé de nouveau ensuite, et un envoi dépassé par un plus récent
+  (`_latest`) est abandonné. La vue 3D projette encore dans le thread principal.
 
 ### Live (expérimental)
 
@@ -157,6 +174,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png`, `krita_return_<ms>_mask_<n>.png` (et `krita_live_...`) | Krita | UV : calques ayant un mode de fusion |
+| `krita_return_<ms>_1_fix_<mode>.png`, `..._fix_white.png` (et `krita_live_...`) | Painter | calques « match Krita » et leur masque |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (alpha de la peinture, ou blanc là où l'utilisateur a peint) |
 | `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live (les 20 derniers) |
@@ -183,7 +201,9 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
 
 ## Persistance côté Painter
 
-- Métadonnées du projet, contexte `krita_bridge`, clé `layers` : `{clé: {layer: uid, mask_fill: uid, blend: mode,
+- Métadonnées du projet, contexte `krita_bridge`, clé `removed` : `{session: [{ids, name, blend, settings}]}`, réglages des
+  calques UV retirés, redonnés s'ils reviennent.
+- Métadonnées du projet, contexte `krita_bridge`, clé `layers` (en UV, avec aussi `ids` et `name` du calque Krita) : `{clé: {layer: uid, mask_fill: uid, blend: mode,
   digest, images}}`. `digest` et `images` (absents après un aperçu Live) évitent de réimporter un envoi identique au précédent.
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.

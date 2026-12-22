@@ -40,6 +40,9 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
 | UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or its folder was deleted. A new document is started. |
 | `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer. |
+| `Painter did not answer` | Painter was closed or stayed busy for too long. If you were closing Krita, reopen the document with UV Paint Over (or from Krita for a 3D view) and press Ctrl+S. |
+| `The Krita Bridge plugin was stopped in Painter` | The plugin was turned off or reloaded during the send. Turn it on again in Painter's *Python* menu, then send again. |
+| `Replaced by a more recent send` | Not an error: you sent again before Painter had finished, and it uses the latest paint. |
 | `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with UV Paint Over and press Ctrl+S. |
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |

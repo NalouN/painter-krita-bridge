@@ -27,9 +27,10 @@ import version  # noqa: E402
 
 try:
     import numpy as np
+    import blend_fix
     import reproject
 except ImportError:  # numpy absent
-    np = reproject = None
+    np = blend_fix = reproject = None
 
 QUAD_OBJ = """\
 v 0 0 0
@@ -102,7 +103,23 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.painter_mode("color"), "Color")
         self.assertEqual(blend_modes.painter_mode("hue_hsl"), "Tint")
         self.assertEqual(blend_modes.painter_mode("linear light"), "LinearLight")
+        self.assertEqual(blend_modes.painter_mode("inverse_subtract"), "LinearBurn")
         self.assertIsNone(blend_modes.painter_mode("erase"))
+
+    def test_match_layers(self):
+        a, b, c = ({"ids": [n], "name": n, "blend": "Multiply"} for n in "abc")
+        self.assertEqual(blend_modes.match_layers([a, b], [b, a]), {0: 1, 1: 0})
+        self.assertEqual(blend_modes.match_layers([a, b], [a, c]), {0: 0})  # c est un nouveau calque
+        self.assertEqual(blend_modes.match_layers([a], [dict(a, blend="Overlay")]), {0: 0})  # mode changé
+        reopened = [dict(b, ids=["1"]), dict(a, ids=["2"])]  # .ora rouvert : autres identifiants
+        self.assertEqual(blend_modes.match_layers([a, b], reopened), {0: 1, 1: 0})
+        flat = {"blend": "Normal"}  # une seule image, sans identité
+        self.assertEqual(blend_modes.match_layers([flat], [a, dict(b, blend="Normal")]), {1: 0})
+
+    def test_longest_in_order(self):
+        self.assertEqual(blend_modes.longest_in_order([]), [])
+        self.assertEqual(blend_modes.longest_in_order([(0, 0), (2, 1)]), [(0, 0), (2, 1)])  # insertion au milieu
+        self.assertEqual(blend_modes.longest_in_order([(0, 2), (1, 0), (2, 1)]), [(1, 0), (2, 1)])
 
     def test_unsupported_modes(self):
         self.assertEqual(blend_modes.unsupported(["normal", "multiply", "color"]), [])
@@ -114,6 +131,48 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.layers_to_delete([0], [0, 1]), set())        # ajout en haut
         self.assertEqual(blend_modes.layers_to_delete([0, 1, 2], [0]), {1, 2})    # calques retirés
         self.assertEqual(blend_modes.layers_to_delete([0, 2], [0, 1, 2]), {2})    # inséré au milieu
+
+
+@unittest.skipIf(np is None, "numpy absent")
+class BlendFixTests(unittest.TestCase):
+    BELOW, TOP = (200, 120, 60), (70, 180, 90)
+
+    @staticmethod
+    def _color(rgb):
+        return np.array([rgb], np.float32) / 255
+
+    def test_same_as_krita(self):
+        # Valeurs relevées dans Krita 5.3 avec ces deux couleurs.
+        for mode, expected in {
+                "color": (70, 180, 90), "hue": (52, 192, 77), "saturation": (187, 124, 77), "color_hsi": (83, 193, 103),
+                "saturation_hsl": (186, 122, 74), "hue_hsv": (21, 200, 54), "luminize": (200, 120, 60),
+                "intensity": (187, 107, 47), "lightness": (195, 115, 55)}.items():
+            got = blend_fix.krita_blend(self._color(self.BELOW), self._color(self.TOP), mode)[0] * 255
+            np.testing.assert_allclose(got, expected, atol=1, err_msg=mode)
+
+    def test_painter_saturation(self):
+        # Mesuré dans la vue Base Color de Painter 12.2 (valeurs linéaires) : gris, puis rouge vif.
+        for below, top, expected in (((0.485, 0.188, 0.063), (0.105, 0.105, 0.105), (0.95, 0.95, 0.95)),
+                                     ((0.462, 0.168, 0.063), (0.371, 0.024, 0.032), (0.914, 0.284, 0.060))):
+            got = blend_fix.painter_blend(np.array([below], np.float32), np.array([top], np.float32), "saturation")[0]
+            np.testing.assert_allclose(got, expected, atol=0.03)
+
+    def test_painter_doubles_brightness(self):
+        below, top = np.array([[0.4, 0.2, 0.1]], np.float32), np.array([[0.1, 0.3, 0.2]], np.float32)
+        for mode, value in (("saturation", 0.4), ("color", 0.4), ("hue_hsl", 0.4), ("lightness", 0.3)):
+            self.assertAlmostEqual(float(blend_fix.painter_blend(below, top, mode).max()), 2 * value, places=5)
+
+    def test_corrections(self):
+        below, gray = self._color((198, 132, 75)), self._color((75, 75, 75))
+        opaque, half = np.ones((1, 1), np.float32), np.full((1, 1), 0.5, np.float32)
+        layers = [("normal", self._color((40, 60, 160)), half), ("saturation", gray, half), ("color", gray * 2, half)]
+        fixes = dict(blend_fix.corrections(below, layers))
+        got = blend_fix.painter_result(below, layers) * blend_fix.to_linear(fixes.get("Multiply", np.ones((1, 3))))
+        got = blend_fix.to_srgb(got / blend_fix.to_linear(fixes.get("Divide", np.ones((1, 3)))))
+        np.testing.assert_allclose(got, blend_fix.krita_result(below, layers), atol=0.005)
+        self.assertGreater(abs(blend_fix.to_srgb(blend_fix.painter_result(below, layers)) - got).max(), 0.05)
+        self.assertEqual(blend_fix.corrections(below, [("normal", gray, opaque)]), [])  # opaque : déjà identique
+        self.assertEqual(blend_fix.corrections(below, [("saturation", gray, opaque * 0)]), [])
 
 
 class VersionTests(unittest.TestCase):

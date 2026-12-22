@@ -11,11 +11,11 @@ import traceback
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget)
+                               QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
-from . import brush_cursor, cleanup, storage, uv_paintover, view_paintover
+from . import background, brush_cursor, cleanup, storage, uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
@@ -50,31 +50,119 @@ def _default_krita_path():
     return saved or ""
 
 
-def _handle_message(message):
+def _error_text(exc):
+    """Message pour Krita ; le détail va dans le log."""
+    if isinstance(exc, uv_paintover.BridgeError):
+        sp.logging.warning("[Krita Bridge] {}".format(exc))
+        return str(exc)
+    sp.logging.error("[Krita Bridge] Unexpected error:\n{}".format(
+        "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))))
+    return tr("Painter error: {}").format(exc)
+
+
+_receiving = []  # envois normaux de Krita en cours
+
+
+def _show_status(text, color=COLOR_OK, message="", detail=""):
+    """État dans le panneau, affiché tout de suite : la suite peut figer Painter."""
+    widget = _state["widget"]
+    if widget is None:
+        return
+    try:
+        widget.set_status(text, color, message, detail)
+        widget.layout().activate()
+        widget.repaint()
+    except RuntimeError:
+        pass  # panneau fermé entre-temps
+
+
+def _show_received(exc=None, detail=""):
+    if _receiving:
+        return  # un envoi plus récent est encore en cours
+    if exc is None:
+        _show_status(tr("Received from Krita at {}").format(time.strftime("%H:%M")), detail=detail)
+    else:
+        text = str(exc) if isinstance(exc, uv_paintover.BridgeError) else tr("Error: {}").format(exc)
+        _show_status(tr("Receiving failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, text)
+
+
+def _receive(message, handle, reply):
+    """Traite un envoi normal, en affichant son avancement. ``handle(message, done)`` appelle ``done(texte, erreur)``."""
+    _receiving.append(message)
+    uv_paintover.deferred_sends.clear()  # Painter oublie les envois en attente si le projet se ferme
+    _show_status(tr("Receiving from Krita..."), COLOR_WARNING)
+
+    def done(text, exc):
+        _receiving[:] = [other for other in _receiving if other is not message]
+        reply(exc is None, text if exc is None else _error_text(exc))
+        # Pas is_busy() : Painter recalcule aussi ses textures juste après un envoi appliqué.
+        if exc is None and uv_paintover.deferred_sends:
+            if not _receiving:
+                _show_status(tr("Received, waiting for Painter..."), COLOR_WARNING, detail=text)
+        else:
+            _show_received(exc, text or "")
+
+    try:
+        handle(message, done)
+    except Exception as exc:  # pylint: disable=broad-except
+        done(None, exc)
+
+
+def _handle_message(message, reply):
     action = message.get("action")
     if action == "ping":
-        return True, tr("Painter is connected.")
+        reply(True, tr("Painter is connected."))
+        return
+    if action == "apply_uv_paintover":  # répond plus tard : les images sont préparées dans un thread
+        _receive(message, uv_paintover.handle_return, reply)
+        return
+    if action == "apply_view_paintover":
+        _receive(message, lambda sent, done: done(view_paintover.handle_return(sent), None), reply)
+        return
     handlers = {
-        "apply_uv_paintover": uv_paintover.handle_return,
         "live_uv_paintover": uv_paintover.handle_live,
-        "apply_view_paintover": view_paintover.handle_return,
         "locate_view": view_paintover.locate_view,
         "move_view": view_paintover.move_view,
     }
-    if action in handlers:
-        try:
-            text = handlers[action](message)
-            if action in ("locate_view", "live_uv_paintover"):
-                brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
-            return True, text
-        except uv_paintover.BridgeError as exc:
-            sp.logging.warning("[Krita Bridge] {}".format(exc))
-            return False, str(exc)
-        except Exception as exc:  # pylint: disable=broad-except
-            sp.logging.error("[Krita Bridge] Unexpected error:\n"
-                             "{}".format(traceback.format_exc()))
-            return False, tr("Painter error: {}").format(exc)
-    return False, tr("Unknown action: {}").format(action)
+    if action not in handlers:
+        reply(False, tr("Unknown action: {}").format(action))
+        return
+    try:
+        text = handlers[action](message)
+        if action in ("locate_view", "live_uv_paintover"):
+            brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
+    except Exception as exc:  # pylint: disable=broad-except
+        reply(False, _error_text(exc))
+        return
+    reply(True, text)
+
+
+class ChoiceDialog(QDialog):
+    """Question avec un bouton par ligne : ceux de QMessageBox ont une largeur fixe dans Painter, qui coupe leur texte."""
+
+    def __init__(self, parent, title):
+        super().__init__(parent)
+        self.setWindowTitle("Krita Bridge")
+        self.choice = False  # fenêtre fermée sans choisir
+        self.detail = QLabel()
+        layout = QVBoxLayout(self)
+        for label in (QLabel(title), self.detail):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            label.setMinimumWidth(400)
+            layout.addWidget(label)
+            layout.addSpacing(8)
+
+    def add(self, text, choice):
+        button = QPushButton(text)
+        button.setStyleSheet("max-width: 2000px;")  # passe avant une largeur imposée par le thème de Painter
+        button.clicked.connect(lambda: self._choose(choice))
+        self.layout().addWidget(button)
+        return button
+
+    def _choose(self, choice):
+        self.choice = choice
+        self.accept()
 
 
 class BridgeWidget(QWidget):
@@ -350,41 +438,30 @@ class BridgeWidget(QWidget):
 
     def _ask_reopen(self, found):
         """Fonction qui ouvre le document choisi, None pour un nouveau document, False pour annuler."""
-        box = QMessageBox(self)
-        box.setWindowTitle("Krita Bridge")
-        box.setText(tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
-        choices = {}
-
-        def add(text, role, result):
-            button = box.addButton(text, role)
-            choices[button.text()] = result
-            return button
-
-        accept, action = QMessageBox.ButtonRole.AcceptRole, QMessageBox.ButtonRole.ActionRole
+        box = ChoiceDialog(self, tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
         if found["window"] is not None:
             detail = tr("It is open, or opening, in Krita.")
-            default = add(tr("Show Krita"), accept, uv_paintover.reopen_document)
+            default = box.add(tr("Show Krita"), uv_paintover.reopen_document)
         elif found["sent"] is not None:
             detail = tr("Your latest strokes were not saved in Krita, but Painter received them. "
                         "They will be merged into one layer.")
-            default = add(tr("Recover my strokes"), accept, uv_paintover.recover_document)
+            default = box.add(tr("Recover my strokes"), uv_paintover.recover_document)
             if found["saved"] is not None:
                 detail += "\n\n" + tr("The document saved on {} has your separate layers, without these strokes. "
                                       "Sending from it would remove them from Painter.").format(self._date(found["saved"]))
-                add(tr("Open the saved document"), action, uv_paintover.reopen_document)
+                box.add(tr("Open the saved document"), uv_paintover.reopen_document)
         else:
             detail = tr("Last saved: {}").format(self._date(found["saved"]))
             if found["outdated"]:
                 detail += "\n\n" + tr("Careful: the layer in Painter contains more recent strokes than this document. "
                                       "Sending from it would replace them.")
-            default = add(tr("Reopen it"), accept, uv_paintover.reopen_document)
-        new = add(tr("Start a new one"), action, None)
-        add(tr("Cancel"), QMessageBox.ButtonRole.RejectRole, False)
-        box.setInformativeText(detail)
-        box.setDefaultButton(new if found["outdated"] and found["sent"] is None else default)
+            default = box.add(tr("Reopen it"), uv_paintover.reopen_document)
+        new = box.add(tr("Start a new one"), None)
+        box.add(tr("Cancel"), False)
+        box.detail.setText(detail)
+        (new if found["outdated"] and found["sent"] is None else default).setDefault(True)
         box.exec()
-        clicked = box.clickedButton()
-        return choices.get(clicked.text(), False) if clicked is not None else False
+        return box.choice
 
     @staticmethod
     def _date(timestamp):
@@ -488,6 +565,7 @@ def start_plugin():
     _state["server"] = server
     _state["widget"] = widget
     _state["dock"] = sp.ui.add_dock_widget(widget)
+    uv_paintover.deferred_listener[:] = [_show_received]
     brush_cursor.start()
     sp.logging.info("[Krita Bridge] Ready, listening on 127.0.0.1:{}".format(port))
 
@@ -495,6 +573,9 @@ def start_plugin():
 def close_plugin():
     brush_cursor.stop()
     view_paintover.cancel_pending_capture()
+    background.stop()
+    uv_paintover.deferred_listener.clear()
+    _receiving.clear()
     if _state["server"] is not None:
         _state["server"].stop()
     if _state["widget"] is not None:

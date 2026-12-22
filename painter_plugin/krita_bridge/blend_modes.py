@@ -22,7 +22,7 @@ KRITA_TO_PAINTER = {
     "diff": "Difference",
     "exclusion": "Exclusion",
     "subtract": "Subtract",
-    "inverse_subtract": "InverseSubtract",
+    "inverse_subtract": "LinearBurn",  # Krita : dessous + dessus - 1 ; Painter InverseSubtract : dessus - dessous
     "divide": "Divide",
 }
 # Krita a plusieurs variantes (HSY sans suffixe, HSI, HSL, HSV) ; Painter une seule.
@@ -43,6 +43,40 @@ def unsupported(krita_modes, gray=False):
     de couleur n'ont pas de sens."""
     return sorted({str(mode) for mode in krita_modes if painter_mode(mode) is None or
                    gray and painter_mode(mode) in ("Color", "Tint", "Saturation", "Value")})
+
+
+def match_layers(old, new):
+    """Retrouve chaque calque Krita dans l'envoi précédent : ``{numéro dans new: numéro dans old}``.
+
+    Éléments : ``{"ids": [...], "name": ..., "blend": mode Painter}``. Krita change les identifiants en rouvrant un
+    .ora : on compare alors le nom et le mode. Sans identifiants (envoi d'une seule image), le mode suffit."""
+    def same_id(a, b):
+        return bool(set(a.get("ids") or ()) & set(b.get("ids") or ()))
+
+    def same_name(a, b):
+        return bool(a.get("name")) and a.get("name") == b.get("name") and a.get("blend") == b.get("blend")
+
+    def same_mode(a, b):
+        return not (a.get("ids") and b.get("ids")) and a.get("blend") == b.get("blend")
+
+    found = {}
+    for same in (same_id, same_name, same_mode):
+        for i, wanted in enumerate(new):
+            if i not in found:
+                match = next((j for j, known in enumerate(old) if j not in found.values() and same(known, wanted)), None)
+                if match is not None:
+                    found[i] = match
+    return found
+
+
+def longest_in_order(pairs):
+    """Plus longue suite de couples ``(nouveau, ancien)``, triés par nouveau, dont l'ancien numéro augmente : les
+    calques qui peuvent rester en place."""
+    best = []  # best[k] : meilleure suite qui finit par le couple k
+    for new, old in pairs:
+        previous = max((chain for chain in best if chain[-1][1] < old), key=len, default=[])
+        best.append(previous + [(new, old)])
+    return max(best, key=len, default=[])
 
 
 def layers_to_delete(existing, needed):

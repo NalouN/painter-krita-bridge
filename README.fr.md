@@ -116,6 +116,10 @@ Chaque calque ayant un mode de fusion (Color, Multiply...) devient un fill layer
 équivalent, appliqué sur ta vraie texture : si tu changes les calques du dessous dans Painter, l'effet suit. Le rendu peut
 différer un peu de Krita, et chaque calque de ce type rallonge l'envoi.
 
+Painter et Krita ne mélangent pas les couleurs de la même façon. En UV et en Live, un ou deux calques nommés *match Krita*
+sont ajoutés au-dessus si besoin, pour retrouver le rendu de Krita. Ils se basent sur la texture ouverte dans Krita :
+masque-les si tu la changes beaucoup.
+
 **UV :** avec un calque de filtre, un style de calque, l'alpha hérité ou un mode que Painter n'a pas, Painter reçoit à la
 place ce que tu vois dans Krita, limité aux zones peintes.
 

@@ -23,6 +23,8 @@ TIMEOUT_S = 600  # une projection 3D par mode de fusion : quelques dizaines de s
 OPEN_MARKER = "krita_open.txt"  # mêmes noms dans uv_paintover.py, côté Painter
 UNSAVED_MARKER = "unsaved_send.txt"  # sa date : dernier envoi d'une peinture pas enregistrée dans le document
 CLOSING_TIMEOUT_S = 60  # Painter en plein calcul : ne pas empêcher Krita de se fermer
+CLOSING_WAIT_S = 120  # à la fermeture, attente maximale d'un envoi en cours, écriture des images comprise
+PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse : 7 fois plus rapide, image identique
 LIVE_TIMEOUT_S = 15  # Ctrl+S attend l'aperçu en cours : ne pas figer Krita trop longtemps
 LIVE_DELAY_MS = 150  # pause après le trait : regroupe les traits rapprochés
 # Traits enchaînés sans pause : au bout de LIVE_MAX_WAIT_S, l'envoi profite du moindre lever de stylet,
@@ -36,6 +38,7 @@ LIVE_KEPT_PREVIEWS = 20  # aperçus gardés sur le disque ; les plus anciens son
 # Couleur prolongée autour des traits (somme des pas, en pixels), à partir des pixels au moins aussi opaques.
 SPREAD_STEPS = (1, 2, 4)
 SPREAD_MIN_ALPHA = 16
+MAX_IDS = 20  # calques Normal réunis : assez d'identifiants pour les reconnaître, sans alourdir le message
 LIVE_SIZES = [("1K", 1024), ("2K", 2048)]  # l'envoi normal (Ctrl+S) garde la pleine résolution
 DEFAULT_LIVE_SIZE = 2048
 
@@ -299,22 +302,18 @@ def _spread_color(paint):
     return result.convertToFormat(QImage.Format_RGB32)
 
 
-def _uv_images(doc, view, user, references, area, size):
-    """(couleur opaque, masque, calques) de la zone ``area`` du document, à la taille ``size``. None si rien n'est peint.
+def _uv_images(*args):
+    """Images UV d'un seul coup : voir ``_read_uv`` et ``_render_uv``."""
+    read = _read_uv(*args[:-1])
+    return None if read is None else _render_uv(read, args[-1])
 
-    ``view`` : l'image vue dans Krita (image de départ comprise) dans cette zone.
-    - Calques Normal : la peinture seule et son alpha. Painter fait le mélange, donc les bords adoucis suivent
-      la texture si elle change ensuite.
-    - Sinon : ``view``, avec un masque plein là où un calque est peint, pour garder l'effet vu dans Krita.
-    ``calques`` : ``[(mode Krita, couleur, masque)]`` de bas en haut s'il y a des modes de fusion, que Painter
-    applique lui-même ; vide sinon."""
-    def scaled(image):
-        if (image.width(), image.height()) == tuple(size):
-            return image
-        return image.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
+def _read_uv(doc, view, user, references, area):
+    """Lit dans Krita ce qu'il faut à ``_render_uv`` pour la zone ``area``. None si rien n'est peint.
+
+    Seule cette partie utilise l'API de Krita, donc le thread principal."""
     units = _separable_units(doc, references)
-    layers = []
+    parts = []
     # Les calques Normal qui se suivent sont réunis.
     for normal, group in itertools.groupby(units or (), lambda unit: unit[1] == "normal"):
         group = list(group)
@@ -323,14 +322,38 @@ def _uv_images(doc, view, user, references, area, size):
             if paint is None:
                 units = None  # calque illisible : envoyer ce qu'on voit
             elif not _is_empty(paint):
-                paint = scaled(paint)
-                layers.append((part[0][1], _spread_color(paint), _alpha_mask(paint)))
-    if units is not None and not layers:
+                nodes = [unit[0] for unit in part]
+                identity = {"ids": [n.uniqueId().toString() for n in nodes[:MAX_IDS]], "name": nodes[0].name()[:100]}
+                parts.append((part[0][1], paint, identity))
+    if units is not None and not parts:
         return None
-    if units is not None and len(layers) == 1 and layers[0][0] == "normal":
-        return layers[0][1], layers[0][2], []
+    if units is not None and len(parts) == 1 and parts[0][0] == "normal":
+        return None, None, parts
     mask = _coverage_mask(user, *area)
-    return None if mask is None else (scaled(view), scaled(mask), layers if units is not None else [])
+    return None if mask is None else (view, mask, parts if units is not None else [])
+
+
+def _render_uv(read, size):
+    """(couleur opaque, masque, calques) à la taille ``size``, sans l'API de Krita : peut tourner dans un thread.
+    ``read`` : résultat de ``_read_uv``, avec ``view`` : l'image vue dans Krita (image de départ comprise) dans cette zone.
+    - Calques Normal : la peinture seule et son alpha. Painter fait le mélange, donc les bords adoucis suivent
+      la texture si elle change ensuite.
+    - Sinon : ``view``, avec un masque plein là où un calque est peint, pour garder l'effet vu dans Krita.
+    ``calques`` : ``[(mode Krita, couleur, masque, identité)]`` de bas en haut s'il y a des modes de fusion, que
+    Painter applique lui-même ; vide sinon. ``identité`` lui permet de reconnaître un calque déplacé."""
+    def scaled(image):
+        if (image.width(), image.height()) == tuple(size):
+            return image
+        return image.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+    view, mask, parts = read
+    layers = []
+    for blend, paint, identity in parts:
+        paint = scaled(paint)
+        layers.append((blend, _spread_color(paint), _alpha_mask(paint), identity))
+    if view is None:
+        return layers[0][1], layers[0][2], []
+    return scaled(view), scaled(mask), layers
 
 
 def _blend_passes(units, width, height):
@@ -361,7 +384,8 @@ def _blend_passes(units, width, height):
 
 
 def _export_images(doc, session, width, height, allow_empty=False):
-    """(images, masque, calques UV, remarque) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
+    """Lit le document. Renvoie (fonction, remarque) ; la fonction, à appeler dans un thread, termine les calculs et
+    renvoie (images, masque, calques UV) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
     masque = None en vue 3D (l'alpha de chaque image sert de masque). Calques UV : voir ``_uv_images``.
 
     - Mode UV : tes calques seuls ; s'il y a des modes de fusion, un par un (Painter les applique) et, en
@@ -401,7 +425,8 @@ def _export_images(doc, session, width, height, allow_empty=False):
         doc.refreshProjection()
         doc.waitForDone()
         if units:
-            return _blend_passes(units, width, height), None, [], note
+            passes = _blend_passes(units, width, height)
+            return lambda: (passes, None, []), note
         image = _bgra_image(doc.pixelData(0, 0, width, height), width, height)
     finally:
         for node in hidden:
@@ -414,17 +439,21 @@ def _export_images(doc, session, width, height, allow_empty=False):
         # Couleur pleine (pas de noir hors des traits, sinon il déborde quand Painter
         # redimensionne : liseré sombre) + masque séparé.
         image = image.convertToFormat(QImage.Format_RGB32)
-        sent = _uv_images(doc, image, user, references, (0, 0, width, height), (width, height))
-        if sent is None:
+        read = _read_uv(doc, image, user, references, (0, 0, width, height))
+        if read is None:
             if not allow_empty:
                 raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
             mask = QImage(width, height, QImage.Format_Grayscale8)
             mask.fill(0)
-            sent = image, mask, []
-        return [("normal", sent[0])], sent[1], sent[2], note
+            return lambda: ([("normal", image)], mask, []), note
+
+        def render():
+            color, alpha, layers = _render_uv(read, (width, height))
+            return [("normal", color)], alpha, layers
+        return render, note
     if _is_empty(image):
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
-    return [("normal", image)], None, [], note
+    return lambda: ([("normal", image)], None, []), note
 
 
 def _check_format(doc):
@@ -433,27 +462,28 @@ def _check_format(doc):
             doc.colorModel(), doc.colorDepth()))
 
 
-def send_to_painter(doc, timeout=TIMEOUT_S):
-    """Exporte le paint over (voir ``_export_images``) et l'envoie à Painter.
-    Renvoie le message de Painter."""
+def prepare_send(doc, timeout=TIMEOUT_S):
+    """Lit le paint over (voir ``_export_images``). Renvoie la fonction qui l'écrit et l'envoie à Painter, puis renvoie
+    sa réponse : elle n'utilise pas l'API de Krita, pour tourner dans un thread."""
     session, session_dir = session_for(doc)
     if session is None:
         raise BridgeError(tr("This document was not opened from Substance Painter (session.json not found)."))
 
     _check_format(doc)
-    width, height = doc.width(), doc.height()
-    images, mask, uv_layers, note = _export_images(doc, session, width, height,
-                                                   allow_empty=_live().has_preview(session))
+    render, note = _export_images(doc, session, doc.width(), doc.height(), allow_empty=_live().has_preview(session))
+    return lambda: _write_and_send(session, session_dir, render, timeout) + note
+
+
+def _write_and_send(session, session_dir, render, timeout):
+    images, mask, uv_layers = render()
     stamp = int(time.time() * 1000)
     layers = []
     while images:  # chaque image est libérée dès qu'elle est écrite (256 Mo en 8K)
         blend, image = images.pop(0)
         suffix = "_{}".format(len(layers)) if layers else ""
         out_path = os.path.join(session_dir, "krita_return_{}{}.png".format(stamp, suffix))
-        saved = image.save(out_path, "PNG")
+        _save_png(image, out_path)
         del image
-        if not saved:
-            raise BridgeError(tr("Could not write {}").format(out_path))
         layers.append({"image": out_path, "blend": blend})
     message = {
         "action": "apply_uv_paintover" if session.get("mode") == "uv" else "apply_view_paintover",
@@ -464,16 +494,14 @@ def send_to_painter(doc, timeout=TIMEOUT_S):
     if session.get("mode") != "uv":
         message["layers"] = layers
     if mask is not None:
-        mask_path = os.path.join(session_dir, "krita_return_{}_mask.png".format(stamp))
-        if not mask.save(mask_path, "PNG"):
-            raise BridgeError(tr("Could not write {}").format(mask_path))
-        message["mask"] = mask_path
+        message["mask"] = os.path.join(session_dir, "krita_return_{}_mask.png".format(stamp))
+        _save_png(mask, message["mask"])
     if uv_layers:
         message["layers"] = _write_layers(uv_layers, os.path.join(session_dir, "krita_return_{}".format(stamp)),
                                           _save_png)
 
     try:
-        return send_message(session["port"], message, timeout) + note
+        return send_message(session["port"], message, timeout)
     except ConnectionRefusedError:
         raise BridgeError(tr("Could not reach Painter on port {}. Is Painter open with the plugin "
                              "enabled?").format(session["port"]))
@@ -483,7 +511,7 @@ def send_to_painter(doc, timeout=TIMEOUT_S):
 
 
 def _save_png(image, path):
-    if not image.save(path, "PNG"):
+    if not image.save(path, "PNG", PNG_QUALITY):
         raise BridgeError(tr("Could not write {}").format(path))
 
 
@@ -492,11 +520,11 @@ def _write_layers(layers, prefix, save):
 
     Noms choisis pour que Painter ne les confonde pas avec l'image complète (``storage.last_sent``)."""
     entries = []
-    for index, (blend, color, mask) in enumerate(layers, 1):
+    for index, (blend, color, mask, identity) in enumerate(layers, 1):
         paths = "{}_{}.png".format(prefix, index), "{}_mask_{}.png".format(prefix, index)
         save(color, paths[0])
         save(mask, paths[1])
-        entries.append({"image": paths[0], "mask": paths[1], "blend": blend})
+        entries.append(dict(identity, image=paths[0], mask=paths[1], blend=blend))
     return entries
 
 
@@ -551,12 +579,13 @@ def _live_images(doc, session, limit):
                 return target
 
             color, mask = placed(sent[0]), placed(sent[1])
-            layers = [(blend, placed(part), placed(alpha)) for blend, part, alpha in sent[2]]
+            layers = [(blend, placed(part), placed(alpha), identity) for blend, part, alpha, identity in sent[2]]
     # Canal de données : gris, comme l'envoi normal.
     kind = QImage.Format_RGB32 if session.get("channel", "BaseColor") == "BaseColor" else QImage.Format_Grayscale8
     gray = QImage.Format_Grayscale8
     return (color.convertToFormat(kind), mask.convertToFormat(gray),
-            [(blend, part.convertToFormat(kind), alpha.convertToFormat(gray)) for blend, part, alpha in layers])
+            [(blend, part.convertToFormat(kind), alpha.convertToFormat(gray), identity)
+             for blend, part, alpha, identity in layers])
 
 
 def _save_preview(image, path):
@@ -629,6 +658,7 @@ class LiveSender(QObject):
         self.enabled = False
         self._pen_down = False
         self._thread = None
+        self._thread_session = None  # session de l'aperçu en cours d'envoi
         self._job = 0  # numéro du dernier envoi : le résultat d'un envoi remplacé est ignoré
         self._again = False  # vérification demandée pendant un envoi
         self._waiting_since = None  # premier changement possible pas encore vérifié
@@ -667,8 +697,16 @@ class LiveSender(QObject):
         """Arrête le Live. ``send_final`` : remplace les aperçus par un envoi en pleine résolution."""
         if not self.enabled:
             return
-        self.enabled = False
         self._timer.stop()
+        finals = set()
+        if send_final:
+            for doc in Krita.instance().documents():
+                session, _ = session_for(doc)
+                # Un trait posé pendant un envoi normal n'a pas encore d'aperçu : needs_final le retrouve.
+                if session is not None and (self.has_preview(session) or (
+                        session["session_id"] in self._last and self.needs_final(doc, session))):
+                    finals.add(session["session_id"])
+        self.enabled = False
         QApplication.instance().removeEventFilter(self)
         self.wait()
         for doc in Krita.instance().documents():
@@ -677,7 +715,7 @@ class LiveSender(QObject):
                 continue
             if session["session_id"] in self._guides:
                 self._show_guides(doc, session, True)
-            if send_final and session["session_id"] in self._previews:
+            if session["session_id"] in finals:
                 _send(doc)
         self._guides.clear()
         refresh_dockers()
@@ -688,6 +726,20 @@ class LiveSender(QObject):
             self._thread.join()
             self._thread = None
             self._job += 1
+
+    def detach(self, session_id):
+        """Thread de l'aperçu en cours pour cette session, ou None. L'envoi normal qui suit l'attend lui-même, sans bloquer Krita."""
+        if self._thread is None or self._thread_session != session_id:
+            return None
+        thread, self._thread = self._thread, None
+        self._job += 1
+        return thread
+
+    def resume(self):
+        """Un envoi normal est terminé : reprendre les vérifications demandées pendant ce temps."""
+        if self.enabled and self._again and self._thread is None:
+            self._again = False
+            self._schedule()
 
     def has_preview(self, session):
         return session["session_id"] in self._previews
@@ -711,12 +763,17 @@ class LiveSender(QObject):
         self._previews.add(session_id)
         return True
 
-    def forget_preview(self, session):
-        self._previews.discard(session["session_id"])
+    def forget_preview(self, session_id):
+        self._previews.discard(session_id)
 
-    def on_full_send(self, doc, session):
-        """Painter a la pleine résolution : ne pas la remplacer par un aperçu identique."""
-        self._previews.discard(session["session_id"])
+    def forget_reference(self, session_id):
+        """L'envoi normal a échoué : le prochain aperçu doit partir, même identique."""
+        self._last.pop(session_id, None)
+
+    def on_full_capture(self, doc, session):
+        """Le document vient d'être lu en pleine résolution : ne pas la remplacer ensuite par un aperçu identique.
+
+        À faire dès la lecture : un trait posé pendant l'envoi doit, lui, déclencher un aperçu."""
         if not self.enabled or session.get("mode") != "uv":
             return
         if self._show_guides(doc, session, False):
@@ -762,7 +819,9 @@ class LiveSender(QObject):
         try:
             doc = Krita.instance().activeDocument()
             session, session_dir = session_for(doc)
-            if session is not None and session.get("mode") == "uv":
+            if session is not None and _sender().busy(session["session_id"]):
+                self._again = True  # l'aperçu, plus récent, arriverait avant l'envoi normal
+            elif session is not None and session.get("mode") == "uv":
                 self._send_if_changed(doc, session, session_dir)
         except Exception as exc:  # pylint: disable=broad-except
             self._fail(session["session_id"] if session else None, str(exc))
@@ -802,6 +861,7 @@ class LiveSender(QObject):
                 error = str(exc) or type(exc).__name__
             self._finished.emit(job, session_id, elapsed, error)
 
+        self._thread_session = session_id
         self._thread = threading.Thread(target=work, daemon=True)
         self._thread.start()
 
@@ -826,6 +886,88 @@ class LiveSender(QObject):
         _set_status(session_id, tr("Live stopped"), COLOR_WARNING, error, error=True)
 
 
+class _Job:
+    def __init__(self, session_id, work):
+        self.session_id, self.work = session_id, work
+        self.reply, self.error = "", ""
+        self.done = threading.Event()
+        self.given_up = False  # Krita se fermait et a cessé de l'attendre
+        self.outdated = False  # un envoi plus récent a échoué dès la lecture : garder son message
+
+    def run(self):
+        try:
+            self.reply = self.work()
+        except Exception as exc:  # pylint: disable=broad-except
+            self.error = str(exc) or type(exc).__name__
+        self.work = None  # libère les images
+        self.done.set()
+
+
+class FullSender(QObject):
+    """Envois normaux, un par un, dans un thread : Krita n'est bloqué que pendant la lecture du document.
+
+    Chaque envoi contient tout le paint over : un nouvel envoi remplace celui de la même session encore en attente."""
+
+    _finished = pyqtSignal(object)
+
+    def __init__(self):
+        super().__init__()
+        self._current = None
+        self._queue = []
+        self._finished.connect(self._on_finished, Qt.QueuedConnection)
+
+    def busy(self, session_id):
+        return any(job.session_id == session_id for job in [self._current] + self._queue if job is not None)
+
+    def stuck(self):
+        """Vrai si l'envoi en cours a déjà fait attendre Krita trop longtemps."""
+        return self._current is not None and self._current.given_up and not self._current.done.is_set()
+
+    def keep_error(self, session_id):
+        """La lecture d'un nouvel envoi a échoué : le succès de l'envoi en cours ne doit pas cacher cette erreur."""
+        for job in [self._current] + self._queue:
+            if job is not None and job.session_id == session_id:
+                job.outdated = True
+
+    def submit(self, session_id, work):
+        self._queue = [job for job in self._queue if job.session_id != session_id] + [_Job(session_id, work)]
+        self._next()
+
+    def _next(self):
+        if self._current is not None or not self._queue:
+            return
+        job = self._current = self._queue.pop(0)
+
+        def run():
+            job.run()
+            try:
+                self._finished.emit(job)
+            except RuntimeError:
+                pass  # Krita se ferme
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_finished(self, job):
+        if job is not self._current:
+            return  # déjà traité par ``wait``
+        self._current = None
+        if not self.busy(job.session_id):  # sinon, l'envoi suivant donnera l'état
+            _full_send_done(job)
+        self._next()
+
+    def wait(self, session_id, timeout=CLOSING_WAIT_S):
+        """Bloque Krita jusqu'à la fin des envois de cette session. Faux si ``timeout`` (secondes) est dépassé."""
+        end = time.monotonic() + timeout
+        while self.busy(session_id):
+            job = self._current
+            if self.stuck() or not job.done.wait(max(0, end - time.monotonic())):
+                job.given_up = True  # ne pas attendre de nouveau pour chaque fenêtre qui se ferme
+                return False
+            self._on_finished(job)
+        return True
+
+
+_senders = []
 _live_senders = []
 _finishing = []  # non vide pendant l'enregistrement et l'envoi final faits à la fermeture
 _ora_accepted = set()  # identifiants des calques que l'utilisateur accepte de perdre en .ora
@@ -840,18 +982,18 @@ def _live():
     return _live_senders[0]
 
 
+def _sender():
+    """L'unique FullSender, créé à la première utilisation."""
+    if not _senders:
+        _senders.append(FullSender())
+    return _senders[0]
+
+
 def _set_status(session_id, text, color=COLOR_OK, message="", error=False):
+    """``text`` : état court en bas du panneau. ``message`` : texte complet sous le bouton."""
     if session_id is not None:
         _last_status[session_id] = (text, color, message, error)
     refresh_dockers()
-
-
-def _report(doc, text, color=COLOR_OK, message="", error=False):
-    """``text`` : état court en bas du panneau. ``message`` : texte complet sous le bouton."""
-    session, _ = session_for(doc)
-    _set_status(session.get("session_id") if session else None, text, color, message, error)
-    if error and (session is None or not _dockers):
-        QMessageBox.warning(None, "Krita Bridge", message)
 
 
 def refresh_dockers():
@@ -862,26 +1004,54 @@ def refresh_dockers():
             _dockers.remove(docker)
 
 
-def _send(doc, saved=False, timeout=TIMEOUT_S):
-    """Envoie ``doc`` et affiche le résultat dans le panneau. L'envoi bloque Krita jusqu'à la réponse.
-    ``saved`` : le document vient d'être enregistré."""
+def _send_failed(session_id, message):
+    _set_status(session_id, tr("Failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, message, error=True)
+    if session_id is None or not _dockers:
+        QMessageBox.warning(None, "Krita Bridge", message)
+
+
+def _full_send_done(job):
+    if job.error:
+        _live().forget_reference(job.session_id)
+        if not job.outdated:
+            _send_failed(job.session_id, job.error)
+    else:
+        _live().forget_preview(job.session_id)
+        if not job.outdated:
+            _set_status(job.session_id, tr("Sent at {}").format(time.strftime("%H:%M")), message=job.reply)
+    _live().resume()
+
+
+def _send(doc, saved=False, closing=False):
+    """Lit ``doc``, puis l'envoie en arrière-plan ; le résultat s'affiche dans le panneau.
+    ``saved`` : le document vient d'être enregistré. ``closing`` : attendre la fin de l'envoi, car Krita se ferme."""
     session, session_dir = session_for(doc)
+    session_id = session["session_id"] if session is not None else None
     if session is not None:
-        _report(doc, tr("Sending to Painter..."), COLOR_WARNING)
+        _set_status(session_id, tr("Sending to Painter..."), COLOR_WARNING)
     try:
-        _live().wait()
         if session is not None and not saved and doc.modified():
             with open(os.path.join(session_dir, UNSAVED_MARKER), "w", encoding="ascii"):
                 pass  # Painter saura que le document est en retard sur son calque
-        reply = send_to_painter(doc, timeout)
+        send = prepare_send(doc, CLOSING_TIMEOUT_S if closing else TIMEOUT_S)
     except Exception as exc:  # pylint: disable=broad-except
-        _report(doc, tr("Failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, str(exc), error=True)
-    else:
-        try:
-            _live().on_full_send(doc, session)
-        except Exception as exc:  # pylint: disable=broad-except
-            print("[Krita Bridge] Live reference not updated: {}".format(exc))  # Painter a bien reçu l'envoi
-        _report(doc, tr("Sent at {}").format(time.strftime("%H:%M")), message=reply)
+        _sender().keep_error(session_id)
+        _send_failed(session_id, str(exc))
+        return
+    try:
+        _live().on_full_capture(doc, session)
+    except Exception as exc:  # pylint: disable=broad-except
+        print("[Krita Bridge] Live reference not updated: {}".format(exc))
+    preview = _live().detach(session_id)
+
+    def work():
+        if preview is not None:
+            preview.join()  # sinon, cet aperçu plus ancien pourrait arriver après
+        return send()
+
+    _sender().submit(session_id, work)
+    if closing and not _sender().wait(session_id):
+        _send_failed(session_id, tr("Painter did not answer."))
 
 
 def _lost_in_ora(doc):
@@ -977,10 +1147,23 @@ def _send_closing(doc, session):
     """Envoi automatique d'un document que le plugin vient d'enregistrer à la fermeture, comme après un Ctrl+S."""
     if not _auto_send_enabled():
         return
-    _send(doc, saved=True, timeout=CLOSING_TIMEOUT_S)
+    _send(doc, saved=True, closing=True)
     message, error = _last_status[session["session_id"]][2:]
     if error:
         QMessageBox.warning(None, "Krita Bridge", message)
+
+
+def _finish_sending(session):
+    """Attend l'envoi en cours de ce document : fermer Krita l'interromprait."""
+    session_id = session["session_id"]
+    if not _sender().busy(session_id) or _sender().stuck():
+        return
+    message = tr("Painter did not answer.")
+    if _sender().wait(session_id):
+        message, error = _last_status[session_id][2:]
+        if not error or _live().has_preview(session):  # l'aperçu sera remplacé par un nouvel envoi
+            return
+    QMessageBox.warning(None, "Krita Bridge", message)
 
 
 def _finish_previews(documents):
@@ -991,6 +1174,7 @@ def _finish_previews(documents):
         session, _ = session_for(doc)
         if session is None:
             continue
+        _finish_sending(session)
         if session.get("mode") != "uv":
             if doc.modified() and _offer_kra(doc):
                 _send_closing(doc, session)
@@ -1006,8 +1190,8 @@ def _finish_previews(documents):
                 _send_closing(doc, session)
         if not needs_final:
             continue
-        _send(doc, saved=saved, timeout=CLOSING_TIMEOUT_S)
-        live.forget_preview(session)  # en cas d'échec, ne pas recommencer pour chaque fenêtre qui se ferme
+        _send(doc, saved=saved, closing=True)
+        live.forget_preview(session_id)  # en cas d'échec, ne pas recommencer pour chaque fenêtre qui se ferme
         message, error = _last_status[session_id][2:]
         if error:
             QMessageBox.warning(None, "Krita Bridge", message + "\n\n" + (
@@ -1207,7 +1391,7 @@ class KritaBridgeDocker(DockWidget):
         self.message.setVisible(bool(message))
         self.status.setText('<span style="color:{}">\u25cf</span> {}'.format(color, html.escape(text)))
         self._refresh_guides(doc, session)
-        # L'envoi bloque Krita : afficher l'état tout de suite.
+        # La lecture du document bloque Krita : afficher l'état tout de suite.
         self.widget().layout().activate()
         self.widget().repaint()
 

@@ -2,6 +2,28 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- The Painter panel shows when a send from Krita is being received, received or failed (*Live* previews excluded).
+
+### Changed
+- Sending no longer freezes Krita until Painter has finished: mostly just reading the document does, and you can keep painting
+  while the rest runs in the background. If you close the document or Krita meanwhile, it waits for the send to finish.
+- UV: Painter prepares the images in the background, and only freezes to import them and update the layers. The 3D view
+  projection still freezes Painter.
+- Images are written much faster in both programs. They are identical, in slightly larger files.
+
+### Fixed
+- UV and *Live*: layers with blending modes now look the same in Painter as in Krita. The two programs mix colors
+  differently (soft edges, *Saturation*, *Color*...), so one or two *match Krita* layers are added on top when needed. They
+  are based on the texture the Krita document was opened with.
+- UV and *Live*: when you reorder, add or hide Krita layers with blending modes, the opacity, visibility and blending mode
+  you set in Painter now stay with the right layer. Layers that keep their order are left in place, effects included.
+- Krita's *Inverse Subtract* blending mode now uses *Linear Burn* in Painter, which gives the same result. Painter's own
+  *Inverse Subtract* is a different effect.
+- The buttons of the window shown when a Krita document already exists are no longer cut off in Painter.
+
 ## 0.3.3 - 2026-12-22
 
 ### Changed

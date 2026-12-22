@@ -3,7 +3,8 @@
 Protocole : une connexion = une ligne JSON terminée par ``\\n``.
 Painter répond une ligne JSON ``{"ok": bool, "message": str}`` puis ferme.
 Tout tourne dans le thread principal de Qt (signaux QTcpServer), donc on peut
-appeler l'API Painter directement depuis le callback.
+appeler l'API Painter directement depuis le callback. Il peut répondre plus tard, une fois
+des images préparées dans un autre thread.
 """
 import json
 
@@ -19,12 +20,14 @@ MAX_MESSAGE = 64 * 1024
 
 class BridgeServer(QObject):
     def __init__(self, handler, parent=None):
-        """``handler(message: dict) -> (ok: bool, text: str)`` est appelé pour chaque message valide."""
+        """``handler(message: dict, reply)`` est appelé pour chaque message valide. Il appelle ``reply(ok, text)`` une
+        fois, tout de suite ou plus tard, dans le thread principal."""
         super().__init__(parent)
         self._handler = handler
         self._server = QTcpServer(self)
         self._server.newConnection.connect(self._on_new_connection)
         self._buffers = {}
+        self._waiting = set()  # connexions dont la réponse n'est pas encore partie
 
     @property
     def port(self):
@@ -41,6 +44,12 @@ class BridgeServer(QObject):
 
     def stop(self):
         self._server.close()
+        # Copies : la déconnexion modifie ces collections. Sans réponse, Krita attendrait plusieurs minutes.
+        for sock in list(self._waiting):
+            self._waiting.discard(sock)
+            self._reply(sock, False, tr("The Krita Bridge plugin was stopped in Painter. Send again."))
+        for sock in list(self._buffers):
+            sock.abort()
 
     def _on_new_connection(self):
         while self._server.hasPendingConnections():
@@ -51,6 +60,7 @@ class BridgeServer(QObject):
 
     def _on_disconnected(self, sock):
         self._buffers.pop(sock, None)
+        self._waiting.discard(sock)
         sock.deleteLater()
 
     def _reply(self, sock, ok, text):
@@ -78,8 +88,14 @@ class BridgeServer(QObject):
         except Exception as exc:  # pylint: disable=broad-except
             self._reply(sock, False, tr("Invalid message: {}").format(exc))
             return
+        self._waiting.add(sock)
+
+        def reply(ok, text):
+            if sock in self._waiting:  # sinon : déjà répondu, ou Krita n'attend plus
+                self._waiting.discard(sock)
+                self._reply(sock, ok, text)
+
         try:
-            ok, text = self._handler(message)
+            self._handler(message, reply)
         except Exception as exc:  # pylint: disable=broad-except
-            ok, text = False, tr("Painter error: {}").format(exc)
-        self._reply(sock, ok, text)
+            reply(False, tr("Painter error: {}").format(exc))

@@ -262,6 +262,18 @@ FRENCH = {
     "Install.bat again.":
         "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. Ferme Painter et Krita, "
         "puis relance Install.bat.",
+    "The Krita Bridge plugin was stopped in Painter. Send again.":
+        "Le plugin Krita Bridge a été arrêté dans Painter. Renvoie ta peinture.",
+    "Receiving from Krita...":
+        "Réception depuis Krita...",
+    "Received, waiting for Painter...":
+        "Reçu, en attente de Painter...",
+    "Received from Krita at {}":
+        "Reçu de Krita à {}",
+    "Receiving failed at {}":
+        "Échec de la réception à {}",
+    "Replaced by a more recent send.":
+        "Remplacé par un envoi plus récent.",
     "Invalid camera movement.":
         "Mouvement de caméra invalide.",
     "3D view not found.":

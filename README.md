@@ -111,6 +111,9 @@ Each layer with a blending mode (Color, Multiply...) becomes its own fill layer 
 real texture: if you change the layers below it in Painter, the effect follows. The result can look slightly different from
 Krita, and each of these layers makes sending slower.
 
+Painter and Krita do not mix colors the same way. In UV and Live, one or two layers named *match Krita* are added on top when
+needed, to get the look you see in Krita. They are based on the texture you opened in Krita: hide them if you change it a lot.
+
 **UV:** with a filter layer, a layer style, inherited alpha or a mode Painter does not have, Painter receives what you see in
 Krita instead, limited to the areas you painted.
 

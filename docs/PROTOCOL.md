@@ -55,7 +55,8 @@ blanc partout où un calque est peint. La couleur pleine évite le liseré sombr
 Il est soumis au même contrôle de chemin que `image`.
 
 `layers` (facultatif) : `[{"image": "<chemin>", "blend": "color"}, ...]`, de bas en haut, 64 au maximum.
-En mode UV et Live, chaque entrée a aussi un `mask`, et `image` / `mask` à la racine restent obligatoires : c'est l'image
+En mode UV et Live, chaque entrée a aussi `ids` (identifiants des calques Krita réunis, 20 au maximum) et `name` (nom du
+premier), facultatifs, pour reconnaître un calque d'un envoi à l'autre, et un `mask`, et `image` / `mask` à la racine restent obligatoires : c'est l'image
 complète vue dans Krita, utilisée si un mode n'existe pas dans Painter et pour reconstruire un document perdu.
 Une image RGBA par calque ayant un mode de fusion ; les calques Normal qui se suivent sont réunis. `blend` est
 l'identifiant Krita, traduit par `blend_modes.py`. En vue 3D, quand `layers` est présent, `image` est ignorée ; sinon `image`
@@ -68,6 +69,9 @@ ressources de **session**. Un masque vide est accepté (tout a été effacé). S
 dernier envoi UV de la session (aperçu ou complet) est appliqué.
 
 ### Réponses
+Pour `apply_uv_paintover`, la réponse arrive une fois les images préparées et appliquées. Si un message UV plus récent de la même
+session arrive pendant la préparation, l'envoi est abandonné : `ok: true`, `Remplacé par un envoi plus récent.`
+
 `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et
 l'application est différée (le résultat est alors écrit dans le log Painter).
 

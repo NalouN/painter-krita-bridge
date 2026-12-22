@@ -30,6 +30,10 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
       l'ancienne couleur. Un trait à 50 % d'opacité reste proche de ce que montre Krita.
 - [ ] Un calque Multiply dans Krita crée **Krita Paint Over (Multiply)** ; un HSL placé dessous dans Painter change la teinte
       sans faire revenir l'ancienne texture, en Live et avec Ctrl+S. Repasser en Normal supprime le calque en trop.
+- [ ] Deux calques Multiply et Screen, une opacité différente réglée sur chacun dans Painter, puis échanger leur ordre dans
+      Krita : l'ordre change dans Painter et chacun garde son opacité. Pareil en Live, et en masquant puis réaffichant un calque.
+- [ ] Du gris en mode Saturation, une couleur vive en mode Color et un trait Normal très doux : même rendu dans les deux
+      logiciels (Painter en vue Base Color), grâce aux calques **match Krita**. Essayer aussi en Live.
 - [ ] Un texture set en UDIM affiche le message d'erreur sans planter.
 
 ### Roughness (UV)
@@ -114,11 +118,15 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 ### Panneau Painter
 - [ ] « Réglages » s'ouvre et se ferme, et garde son état après un redémarrage de Painter.
 - [ ] Avec un chemin de Krita faux, la demande de `krita.exe` apparaît ; elle disparaît une fois Krita choisi.
+- [ ] Après Ctrl+S dans Krita, le bas du panneau affiche « Réception depuis Krita... », puis « Reçu de Krita à … ».
 - [ ] Une erreur (ex. aucun projet ouvert) s'affiche en entier sous les boutons, puis disparaît à l'envoi suivant.
 
 ### Panneau Krita
 - [ ] Le panneau indique le texture set (ou « Vue 3D »), puis « Envoyé à … » avec la réponse de Painter après Ctrl+S.
-- [ ] Pendant l'envoi, « Envoi vers Painter... » s'affiche avant que Krita ne se bloque.
+- [ ] Pendant l'envoi, « Envoi vers Painter... » s'affiche et on peut continuer à peindre, dans les deux modes.
+- [ ] Deux Ctrl+S rapprochés avec un trait entre les deux : Painter finit avec le second trait.
+- [ ] Fermer Krita juste après Ctrl+S (document 8K) : Krita attend, et Painter reçoit la peinture.
+- [ ] Live actif, peindre pendant l'envoi d'un Ctrl+S : le trait apparaît ensuite dans Painter.
 - [ ] Les cases (guide UV ; maillage et contrôle d'alignement en vue 3D) masquent et réaffichent leur calque ; la
       peinture reste intacte. À l'ouverture d'une vue 3D, seul le contrôle d'alignement est décoché.
 - [ ] En passant d'un document à l'autre, chacun retrouve son dernier état ; un document ordinaire affiche

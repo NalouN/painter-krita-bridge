@@ -48,6 +48,9 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
 | UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou son dossier a été supprimé. Un nouveau document est créé. |
 | `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque. |
+| `Painter n'a pas répondu` | Painter a été fermé ou est resté occupé trop longtemps. Si tu fermais Krita, rouvre le document avec UV Paint Over (ou depuis Krita pour une vue 3D) et fais Ctrl+S. |
+| `Le plugin Krita Bridge a été arrêté dans Painter` | Le plugin a été désactivé ou rechargé pendant l'envoi. Réactive-le dans le menu *Python* de Painter, puis renvoie. |
+| `Remplacé par un envoi plus récent` | Ce n'est pas une erreur : tu as renvoyé avant que Painter ait fini, et il utilise la peinture la plus récente. |
 | `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec UV Paint Over et fais Ctrl+S. |
 | `Krita n'a pas pu enregistrer le document` | Disque plein ou dossier supprimé. Fais *Fichier > Enregistrer sous* dans Krita avant de fermer. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
