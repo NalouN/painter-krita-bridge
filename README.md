@@ -179,9 +179,6 @@ In English: [troubleshooting](docs/TROUBLESHOOTING.md), [contributing and dev to
 
 - [Object Select](https://github.com/NalouN/krita-object-select): clean object selections and masks in Krita, by the same
   author.
-- [painter-plugin-KRITA-tools](https://github.com/Happyrobot33/painter-plugin-KRITA-tools): exports from Painter to
-  Krita (one .kra per channel), one way only.
-- [Blender Layer](https://github.com/Yuntokon/BlenderLayer): brings Blender's 3D view into Krita with reprojection.
 
 ## Author
 

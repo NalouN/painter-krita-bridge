@@ -184,9 +184,6 @@ Aussi : [calibration caméra](docs/CAMERA_CALIBRATION.md), [architecture](docs/A
 
 - [Object Select](https://github.com/NalouN/krita-object-select) : sélections et masques d'objets propres dans Krita, par le
   même auteur.
-- [painter-plugin-KRITA-tools](https://github.com/Happyrobot33/painter-plugin-KRITA-tools) : export de Painter vers
-  Krita (un .kra par canal), sans retour.
-- [Blender Layer](https://github.com/Yuntokon/BlenderLayer) : la vue 3D de Blender dans Krita, avec reprojection.
 
 ## Auteur et licence
 
