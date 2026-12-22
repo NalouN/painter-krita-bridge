@@ -65,7 +65,8 @@ canal ouvre son propre document Krita et revient dans son propre fill layer : tu
 **Live (expérimental) :** coche **Live** dans le panneau de Krita et Painter se met à jour après chaque trait, sans
 enregistrer. C'est un aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
 **Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
-Krita l'envoie aussi ; enregistre le document quand Krita le demande si tu veux pouvoir le rouvrir. Si Krita
+Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregistré sans question
+(décoche *Sauvegarder automatiquement en quittant* pour que Krita demande). Si Krita
 saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
 ou 4K au lieu de 8K).
 
@@ -75,7 +76,8 @@ Glisse pour tourner le modèle, glisse avec le clic droit pour le déplacer, zoo
 cadrer. La caméra bouge aussi dans Painter.
 
 **Reprendre plus tard :** si le texture set a déjà un calque *Krita Paint Over*, **UV Paint Over → Krita** propose de
-rouvrir son document Krita, avec tes calques. Les documents sont dans le dossier temporaire de Windows : garde une copie
+rouvrir son document Krita, avec tes calques. Si tu as fermé Krita sans enregistrer, il peut retrouver tes traits,
+réunis dans un seul calque. Les documents sont dans le dossier temporaire de Windows : garde une copie
 ailleurs si tu veux en conserver un longtemps.
 
 **Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
@@ -132,7 +134,7 @@ Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fer
 | 1 | **Document lié** | Le mode et, en UV, le texture set de Painter auquel ce document appartient |
 | 2 | **Envoyer vers Painter** | Envoie tout de suite tes calques visibles |
 | 3 | **Envoi auto avec Ctrl+S** | Chaque enregistrement envoie aussi ta peinture. Décoche pour enregistrer sans envoyer |
-| 4 | **Live** (UV uniquement) | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K |
+| 4 | **Live** (UV uniquement) | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K. **Sauvegarder automatiquement en quittant** : en Live, fermer Krita enregistre le document sans question |
 | 5 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
 | 6 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
 | 7 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |

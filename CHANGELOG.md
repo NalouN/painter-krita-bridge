@@ -14,7 +14,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   mouse or the pen.
 - *UV Paint Over* offers to reopen the Krita document of an existing *Krita Paint Over* layer, or shows Krita if it is
   already open.
-- Closing Krita, or the document, after a live preview sends the full resolution to Painter.
+- If you closed Krita without saving, *UV Paint Over* can recover your strokes from what Painter received, merged into
+  one layer.
+- Closing Krita, or the document, with *Live* ticked sends the full resolution to Painter and saves the document. Untick
+  *Save automatically when closing* in the Krita panel to be asked instead.
 - The UV guide is hidden when the document opens. Tick *Show the UV guide* in the Krita panel to see it.
 - Painter panel settings: *Undock with UV Paint Over* opens the 3D view in its own window, for a second screen.
 - The 3D view is found when it is undocked from Painter, for *3D View Paint Over* and the Painter View.

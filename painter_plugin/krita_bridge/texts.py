@@ -92,6 +92,19 @@ FRENCH = {
     "Sending from it would replace them.":
         "Attention : le calque dans Painter contient des traits plus récents que ce document. "
         "Un envoi depuis ce document les remplacerait.",
+    "Your latest strokes were not saved in Krita, but Painter received them. They will be merged into one layer.":
+        "Tes derniers traits n'ont pas été enregistrés dans Krita, mais Painter les a reçus. Ils seront réunis dans "
+        "un seul calque.",
+    "The document saved on {} has your separate layers, without these strokes. "
+    "Sending from it would remove them from Painter.":
+        "Le document enregistré le {} contient tes calques séparés, mais pas ces traits. "
+        "Un envoi depuis ce document les retirerait de Painter.",
+    "Recover my strokes":
+        "Retrouver mes traits",
+    "Open the saved document":
+        "Ouvrir le document enregistré",
+    "Recovered paint":
+        "Peinture retrouvée",
     "Cancel":
         "Annuler",
     "Show Krita":

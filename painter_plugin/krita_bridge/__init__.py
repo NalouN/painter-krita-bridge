@@ -299,26 +299,46 @@ class BridgeWidget(QWidget):
         self.message.setVisible(bool(message))
 
     def _ask_reopen(self, found):
-        """True : rouvrir ce document, False : en commencer un nouveau, None : annuler."""
+        """Fonction qui ouvre le document choisi, None pour un nouveau document, False pour annuler."""
         box = QMessageBox(self)
         box.setWindowTitle("Krita Bridge")
         box.setText(tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
+        choices = {}
+
+        def add(text, role, result):
+            button = box.addButton(text, role)
+            choices[button.text()] = result
+            return button
+
+        accept, action = QMessageBox.ButtonRole.AcceptRole, QMessageBox.ButtonRole.ActionRole
         if found["window"] is not None:
             detail = tr("It is open, or opening, in Krita.")
+            default = add(tr("Show Krita"), accept, uv_paintover.reopen_document)
+        elif found["sent"] is not None:
+            detail = tr("Your latest strokes were not saved in Krita, but Painter received them. "
+                        "They will be merged into one layer.")
+            default = add(tr("Recover my strokes"), accept, uv_paintover.recover_document)
+            if found["saved"] is not None:
+                detail += "\n\n" + tr("The document saved on {} has your separate layers, without these strokes. "
+                                      "Sending from it would remove them from Painter.").format(self._date(found["saved"]))
+                add(tr("Open the saved document"), action, uv_paintover.reopen_document)
         else:
-            detail = tr("Last saved: {}").format(time.strftime("%d/%m/%Y %H:%M", time.localtime(found["saved"])))
-        if found["outdated"]:
-            detail += "\n\n" + tr("Careful: the layer in Painter contains more recent strokes than this document. "
-                                  "Sending from it would replace them.")
+            detail = tr("Last saved: {}").format(self._date(found["saved"]))
+            if found["outdated"]:
+                detail += "\n\n" + tr("Careful: the layer in Painter contains more recent strokes than this document. "
+                                      "Sending from it would replace them.")
+            default = add(tr("Reopen it"), accept, uv_paintover.reopen_document)
+        new = add(tr("Start a new one"), action, None)
+        add(tr("Cancel"), QMessageBox.ButtonRole.RejectRole, False)
         box.setInformativeText(detail)
-        reopen = box.addButton(tr("Show Krita") if found["window"] is not None else tr("Reopen it"),
-                               QMessageBox.ButtonRole.AcceptRole)
-        new = box.addButton(tr("Start a new one"), QMessageBox.ButtonRole.ActionRole)
-        box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(new if found["outdated"] else reopen)
+        box.setDefaultButton(new if found["outdated"] and found["sent"] is None else default)
         box.exec()
         clicked = box.clickedButton()
-        return True if clicked == reopen else False if clicked == new else None
+        return choices.get(clicked.text(), False) if clicked is not None else False
+
+    @staticmethod
+    def _date(timestamp):
+        return time.strftime("%d/%m/%Y %H:%M", time.localtime(timestamp))
 
     def _on_uv(self):
         size = self.uv_res.currentData() or None
@@ -328,17 +348,14 @@ class BridgeWidget(QWidget):
         except Exception:  # pylint: disable=broad-except
             sp.logging.error("[Krita Bridge] Existing document not checked: {}".format(traceback.format_exc()))
             found = None
-        if found is not None:
-            answer = self._ask_reopen(found)
-            if answer is None:
-                return
-            if not answer:
-                found = None
+        open_existing = self._ask_reopen(found) if found is not None else None
+        if open_existing is False:
+            return
         undock_error = []
 
         def start(krita, port, _done):
-            if found is not None:
-                ora_path = uv_paintover.reopen_document(found, krita, port)
+            if open_existing is not None:
+                ora_path = open_existing(found, krita, port)
             else:
                 ora_path = uv_paintover.start_uv_paintover(krita, port, size, channel_id)
             if self.undock.isChecked():

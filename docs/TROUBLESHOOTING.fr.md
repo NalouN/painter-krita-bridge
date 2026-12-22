@@ -41,9 +41,10 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
-| UV Paint Over ne propose pas de rouvrir mon document Krita | Il n'a jamais été enregistré dans Krita, son calque a été supprimé dans Painter, ou Windows a nettoyé son dossier temporaire. Un nouveau document est créé. |
-| `le calque dans Painter contient des traits plus récents` | Des traits ont été envoyés après le dernier enregistrement du document. Commence un nouveau document pour peindre par-dessus ; rouvrir l'ancien et l'envoyer les remplacerait. |
-| `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Enregistre le document quand Krita le demande, puis rouvre-le avec UV Paint Over et fais Ctrl+S. |
+| UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou Windows a nettoyé son dossier temporaire. Un nouveau document est créé. |
+| `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque. |
+| `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec UV Paint Over et fais Ctrl+S. |
+| `Krita n'a pas pu enregistrer le document` | Disque plein ou dossier supprimé. Fais *Fichier > Enregistrer sous* dans Krita avant de fermer. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
 | Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture (capture) »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |

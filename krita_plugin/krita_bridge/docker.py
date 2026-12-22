@@ -64,6 +64,14 @@ def _set_auto_send(enabled):
     Krita.instance().writeSetting(SETTINGS_GROUP, "auto_send", "true" if enabled else "false")
 
 
+def _save_on_close_enabled():
+    return Krita.instance().readSetting(SETTINGS_GROUP, "save_on_close", "true") == "true"
+
+
+def _set_save_on_close(enabled):
+    Krita.instance().writeSetting(SETTINGS_GROUP, "save_on_close", "true" if enabled else "false")
+
+
 def _live_size():
     try:
         size = int(Krita.instance().readSetting(SETTINGS_GROUP, "live_size", str(DEFAULT_LIVE_SIZE)))
@@ -659,7 +667,8 @@ def _is_black(image):
 
 
 _live_senders = []
-_finishing = []  # non vide pendant l'envoi final fait à la fermeture
+_finishing = []  # non vide pendant l'enregistrement et l'envoi final faits à la fermeture
+_save_failed = set()  # sessions dont l'enregistrement à la fermeture a échoué
 _open_markers = {}  # dossier de session -> fichier gardé ouvert
 
 
@@ -714,21 +723,47 @@ def _send(doc, saved=False, timeout=TIMEOUT_S):
         _report(doc, tr("Sent at {}").format(time.strftime("%H:%M")), message=reply)
 
 
+def _save_on_close(doc, session_id):
+    """Enregistre ``doc`` sans question ni nouvel envoi. Faux en cas d'échec : Krita posera alors sa question."""
+    if session_id in _save_failed:
+        return False  # ne pas réessayer pour chaque fenêtre qui se ferme
+    batchmode = doc.batchmode()
+    doc.setBatchmode(True)
+    try:
+        saved = doc.save() and not doc.modified()
+    finally:
+        doc.setBatchmode(batchmode)
+    if not saved:
+        _save_failed.add(session_id)
+        QMessageBox.warning(None, "Krita Bridge", tr(
+            "Krita could not save the document. Save it under another name to keep your layers."))
+    return saved
+
+
 def _finish_previews(documents):
-    """Ces documents se ferment : si Painter n'en a qu'un aperçu, envoie la pleine résolution. Le document n'est pas
-    enregistré : Krita pose ensuite sa question habituelle."""
+    """Ces documents se ferment. Avec Live, les enregistre si l'option est cochée. Si Painter n'en a qu'un aperçu,
+    envoie la pleine résolution."""
     live = _live()
     for doc in documents:
         session, _ = session_for(doc)
-        if session is None or session.get("mode") != "uv" or not live.needs_final(doc, session):
+        if session is None or session.get("mode") != "uv":
             continue
-        _send(doc, timeout=CLOSING_TIMEOUT_S)
+        session_id = session["session_id"]
+        needs_final = live.needs_final(doc, session)  # avant d'enregistrer : dépend de doc.modified()
+        saved = not doc.modified()
+        if live.enabled and _save_on_close_enabled() and not saved:
+            saved = _save_on_close(doc, session_id)
+        if not needs_final:
+            continue
+        _send(doc, saved=saved, timeout=CLOSING_TIMEOUT_S)
         live.forget_preview(session)  # en cas d'échec, ne pas recommencer pour chaque fenêtre qui se ferme
-        message, error = _last_status[session["session_id"]][2:]
+        message, error = _last_status[session_id][2:]
         if error:
-            QMessageBox.warning(None, "Krita Bridge", message + "\n\n" + tr(
-                "Painter only has a preview of your painting. Save the document when Krita asks: you can send it later "
-                "by clicking UV Paint Over in Painter and reopening it."))
+            QMessageBox.warning(None, "Krita Bridge", message + "\n\n" + (
+                tr("Painter only has a preview of your painting, but the Krita document is saved. To send it later, "
+                   "click UV Paint Over in Painter, reopen the document and press Ctrl+S.") if saved else
+                tr("Painter only has a preview of your painting. Save the document when Krita asks: you can send it "
+                   "later by clicking UV Paint Over in Painter and reopening it.")))
 
 
 class _CloseWatcher(QObject):
@@ -805,7 +840,7 @@ class KritaBridgeExtension(Extension):
         action.triggered.connect(_send_active_document)
 
     def _on_image_saved(self, filename):
-        if not _auto_send_enabled():
+        if _finishing or not _auto_send_enabled():
             return
         target = os.path.normcase(os.path.abspath(filename))
         for doc in Krita.instance().documents():
@@ -840,6 +875,11 @@ class KritaBridgeDocker(DockWidget):
         self.live_check.setToolTip(tr("Updates Painter after each stroke, at a reduced size.\n"
                                       "The UV guide is hidden meanwhile. Untick to send at full resolution."))
         self.live_check.clicked.connect(lambda checked: _live().start() if checked else _live().stop())
+        self.save_check = QCheckBox(tr("Save automatically when closing"))
+        self.save_check.setToolTip(tr("With Live, closing Krita or the document saves it without asking.\n"
+                                      "Unticked, Krita asks. Painter receives the full resolution either way."))
+        self.save_check.setChecked(_save_on_close_enabled())
+        self.save_check.toggled.connect(_set_save_on_close)
         self.live_size = QComboBox()
         self.live_size.setToolTip(tr("Size of the live preview: smaller is faster."))
         for text, value in LIVE_SIZES:
@@ -869,6 +909,7 @@ class KritaBridgeDocker(DockWidget):
         for item in (self.title, self.send_button, self.message, self.auto_check):
             layout.addWidget(item)
         layout.addLayout(live_row)
+        layout.addWidget(self.save_check)
         for check in self.guide_checks:
             layout.addWidget(check)
         layout.addWidget(self.view_button)
@@ -893,6 +934,8 @@ class KritaBridgeDocker(DockWidget):
         live_visible = linked and session.get("mode") == "uv"
         self.live_check.setVisible(live_visible)
         self.live_check.setChecked(_live().enabled)
+        self.save_check.setVisible(live_visible)
+        self.save_check.setEnabled(_live().enabled)
         self.live_size.setVisible(live_visible)
         if linked:
             uv = session.get("mode") != "view"

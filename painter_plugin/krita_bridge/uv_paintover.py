@@ -257,6 +257,60 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
 
 # --------------------------------------------------------------------------- lancement
 
+def _base_layer_name(channel_id):
+    return "{} (Painter)".format(CHANNELS[channel_id].label)
+
+
+def _sent_paint(sent, width, height):
+    """Peinture d'un envoi de Krita : la couleur, transparente hors du masque."""
+    color, mask = (_load_scaled(path, width, height) for path in sent)
+    color = color.convertToFormat(QImage.Format.Format_ARGB32)
+    color.setAlphaChannel(mask.convertToFormat(QImage.Format.Format_Grayscale8))
+    return color
+
+
+def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, name_end=""):
+    """Écrit le document Krita. Renvoie (chemin, largeur, hauteur).
+
+    ``sent`` : (couleur, masque) d'un envoi précédent, à remettre dans un calque de peinture."""
+    base_img = QImage(base_path)
+    if base_img.isNull():
+        raise BridgeError(tr("Could not read back {}").format(base_path))
+    width, height = base_img.width(), base_img.height()
+    paint = _sent_paint(sent, width, height) if sent else None
+    base_img = base_img.convertToFormat(QImage.Format.Format_ARGB32)
+
+    sp.logging.info("[Krita Bridge] Exporting the mesh and drawing the UVs...")
+    try:
+        uv_img = _draw_uv_guide(_export_mesh_obj(), texture_set, width, height)
+    except Exception as exc:  # pylint: disable=broad-except
+        sp.logging.warning("[Krita Bridge] UV guide unavailable: {}".format(exc))
+        uv_img = _empty_image(width, height)
+
+    # Calque vide en 1x1 : Krita le crée vide (presque aucune mémoire) au lieu de stocker 8K
+    # pixels transparents ; il s'agrandit tout seul quand on peint.
+    empty_png = _png_bytes(_empty_image(1, 1))
+    base_png = _png_bytes(base_img)  # sert deux fois : calque de référence et aperçu du .ora
+    base_layer = _base_layer_name(channel_id)
+    tree = [
+        {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
+            {"type": "layer", "name": "Paint 1", "png": empty_png, "selected": True},
+        ] + ([{"type": "layer", "name": tr("Recovered paint"), "png": _png_bytes(paint)}]
+              if paint is not None else [])},
+        {"type": "layer", "name": "UV Guide", "png": _png_bytes(uv_img), "opacity": UV_LINE_OPACITY,
+         "visible": False},  # à afficher depuis le panneau Krita
+        {"type": "layer", "name": base_layer, "png": base_png},
+    ]
+    thumb = base_img.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
+                            Qt.TransformationMode.SmoothTransformation)
+    # Le canal est dans le nom : c'est le titre de l'onglet dans Krita.
+    suffix = "" if channel_id == DEFAULT_CHANNEL else "_" + channel_id
+    ora_path = os.path.join(session_dir, "uv_paintover_{}{}{}.ora".format(
+        safe_name(str(texture_set.name)), suffix, name_end))
+    ora.write_ora(ora_path, width, height, tree, base_png, _png_bytes(thumb))
+    return ora_path, width, height
+
+
 def _saved_time(session, path):
     """Heure du dernier enregistrement dans Krita, ou None si le document est resté tel que Painter l'a créé."""
     saved = os.path.getmtime(path)
@@ -284,6 +338,15 @@ def _krita_window(session_dir):
         return 0
 
 
+def _last_sent(session_dir):
+    """(couleur, masque) du dernier envoi de Krita, pleine résolution ou aperçu, ou None."""
+    pairs = [(os.path.join(session_dir, name), os.path.join(session_dir, name[:-4] + "_mask.png"))
+             for name in os.listdir(session_dir)
+             if name.startswith(("krita_return_", "krita_live_")) and name.endswith(".png")]
+    pairs = [pair for pair in pairs if all(map(os.path.isfile, pair))]
+    return max(pairs, key=lambda pair: os.path.getmtime(pair[0]), default=None)
+
+
 def _is_open(session_id, session_dir):
     """Fenêtre de Krita (0 si inconnue) si le document y est ouvert ou en train de s'ouvrir, sinon None."""
     window = _krita_window(session_dir)
@@ -307,7 +370,8 @@ def existing_document(channel_id):
     """Document Krita le plus récent pour le texture set et le canal actifs : celui d'un calque Krita Paint Over, ou
     un document ouvert pas encore envoyé. None s'il n'y en a pas.
 
-    ``{"session", "path", "window", "saved", "outdated"}`` ; ``window`` None : pas ouvert dans Krita."""
+    ``{"session", "path", "window", "saved", "outdated", "sent", "base"}`` ; ``window`` None : pas ouvert dans Krita ;
+    ``saved`` None : jamais enregistré ; ``sent`` : images qui permettent de le reconstruire (``recover_document``)."""
     if not sp.project.is_open() or not os.path.isdir(SESSIONS_ROOT):
         return None
     stack = sp.textureset.get_active_stack()
@@ -333,13 +397,27 @@ def existing_document(channel_id):
             continue
         path = max(paths, key=os.path.getmtime)
         saved = _saved_time(session, path)
-        if window is None and saved is None:
-            sp.logging.info("[Krita Bridge] The Krita document of session {} was never saved: starting a new "
-                            "one.".format(key))
+        outdated = window is None and saved is not None and _is_outdated(session_dir, saved)
+        base_path = os.path.join(session_dir, CHANNELS[channel_id].export + ".png")
+        sent = None
+        if window is None and (saved is None or outdated) and os.path.isfile(base_path):
+            sent = _last_sent(session_dir)
+        if window is None and saved is None and sent is None:
             return None  # le rouvrir montrerait un calque vide
-        return {"session": session, "path": path, "window": window, "saved": saved,
-                "outdated": window is None and _is_outdated(session_dir, saved)}
+        return {"session": session, "path": path, "window": window, "saved": saved, "outdated": outdated,
+                "sent": sent, "base": base_path}
     return None
+
+
+def recover_document(found, krita_path, port):
+    """Reconstruit le document à partir de la peinture reçue de Krita, réunie dans un seul calque, puis l'ouvre."""
+    session, session_dir = found["session"], os.path.dirname(found["path"])
+    # Un document enregistré par l'utilisateur contient ses calques : ne pas l'écraser.
+    name_end = time.strftime("_%H%M%S") if found["saved"] is not None else ""
+    path = _write_document(session_dir, found["base"], sp.textureset.get_active_stack().material(),
+                           _session_channel(session), found["sent"], name_end)[0]
+    session["ora_time"] = os.path.getmtime(path)
+    return reopen_document(dict(found, path=path), krita_path, port)
 
 
 def reopen_document(found, krita_path, port):
@@ -385,38 +463,7 @@ def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
     session, session_dir = new_session("uv", port)
     sp.logging.info("[Krita Bridge] Exporting the {} ({})...".format(channel.label, root_path))
     base_path = _export_channel(channel, root_path, session_dir, size)
-    base_img = QImage(base_path)
-    if base_img.isNull():
-        raise BridgeError(tr("Could not read back {}").format(base_path))
-    width, height = base_img.width(), base_img.height()
-    base_img = base_img.convertToFormat(QImage.Format.Format_ARGB32)
-
-    sp.logging.info("[Krita Bridge] Exporting the mesh and drawing the UVs...")
-    try:
-        uv_img = _draw_uv_guide(_export_mesh_obj(), texture_set, width, height)
-    except Exception as exc:  # pylint: disable=broad-except
-        sp.logging.warning("[Krita Bridge] UV guide unavailable: {}".format(exc))
-        uv_img = _empty_image(width, height)
-
-    # Calque vide en 1x1 : Krita le crée vide (presque aucune mémoire) au lieu de stocker 8K
-    # pixels transparents ; il s'agrandit tout seul quand on peint.
-    empty_png = _png_bytes(_empty_image(1, 1))
-    base_png = _png_bytes(base_img)  # sert deux fois : calque de référence et aperçu du .ora
-    base_layer = "{} (Painter)".format(channel.label)
-    tree = [
-        {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
-            {"type": "layer", "name": "Paint 1", "png": empty_png, "selected": True},
-        ]},
-        {"type": "layer", "name": "UV Guide", "png": _png_bytes(uv_img), "opacity": UV_LINE_OPACITY,
-         "visible": False},  # à afficher depuis le panneau Krita
-        {"type": "layer", "name": base_layer, "png": base_png},
-    ]
-    thumb = base_img.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation)
-    # Le canal est dans le nom : c'est le titre de l'onglet dans Krita.
-    suffix = "" if channel_id == DEFAULT_CHANNEL else "_" + channel_id
-    ora_path = os.path.join(session_dir, "uv_paintover_{}{}.ora".format(safe_name(str(texture_set.name)), suffix))
-    ora.write_ora(ora_path, width, height, tree, base_png, _png_bytes(thumb))
+    ora_path, width, height = _write_document(session_dir, base_path, texture_set, channel_id)
 
     session.update({
         "texture_set": str(texture_set.name),
@@ -426,7 +473,7 @@ def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
         "height": height,
         # Calques de référence : tout le reste du document est envoyé à Painter. Ordre fixe : le guide,
         # puis l'image de départ, que Krita garde visible à l'envoi.
-        "reference_layers": ["UV Guide", base_layer],
+        "reference_layers": ["UV Guide", _base_layer_name(channel_id)],
     })
     open_in_krita(session, ora_path, krita_path)
     return ora_path

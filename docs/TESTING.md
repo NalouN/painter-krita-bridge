@@ -49,9 +49,13 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Relever `live_timings.csv` (dossier de session) et les lignes « Live preview » du log Painter.
 
 ### Fermeture et reprise
-- [ ] Live, un trait, puis fermer Krita : Painter reçoit la pleine résolution, puis Krita demande s'il faut enregistrer.
+- [ ] Live, un trait, puis fermer Krita : pas de question, le document est enregistré et Painter reçoit la pleine résolution.
+- [ ] Idem avec « Sauvegarder automatiquement en quittant » décochée : Painter reçoit la pleine résolution, Krita demande.
+- [ ] Live décoché, un trait, puis fermer Krita : Krita demande s'il faut enregistrer.
 - [ ] Idem en fermant seulement l'onglet du document, puis avec Painter fermé (message).
 - [ ] UV Paint Over avec un document enregistré : proposition de le rouvrir ; un trait envoyé met à jour le même calque.
+- [ ] Fermer Krita sans enregistrer, puis UV Paint Over > Retrouver mes traits : ils sont dans un calque, et un nouveau
+      trait garde les anciens dans Painter.
 - [ ] Idem après avoir relancé Painter, et avec le document déjà ouvert dans Krita (Krita passe devant, pas de doublon).
 
 ### Panneau Vue Painter

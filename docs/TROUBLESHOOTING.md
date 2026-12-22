@@ -33,9 +33,10 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | Roughness looks lighter or darker than in Krita, or log: `No raw color space for this image` | In Painter, select the fill layer and set the color space of its Roughness image to *Data* or *Raw*. Please report it with the log. |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
 | `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
-| UV Paint Over does not offer to reopen my Krita document | It was never saved in Krita, its layer was deleted in Painter, or Windows cleaned its temporary folder. A new document is started. |
-| `the layer in Painter contains more recent strokes` | Strokes were sent after the document was last saved. Start a new document to paint over them; reopening the old one and sending would replace them. |
-| `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. Save the document when Krita asks, then reopen it with UV Paint Over and press Ctrl+S. |
+| UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or Windows cleaned its temporary folder. A new document is started. |
+| `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer. |
+| `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with UV Paint Over and press Ctrl+S. |
+| `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |

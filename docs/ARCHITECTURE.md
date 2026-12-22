@@ -100,14 +100,16 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 ## Reprendre un document et fermer Krita
 
 - `existing_document()` (Painter) part des calques enregistrés dans les métadonnées du projet : la clé d'un calque UV est
-  l'identifiant de sa session. Un document jamais enregistré dans Krita (date du .ora égale à `ora_time`) n'est pas proposé.
+  l'identifiant de sa session. Si le document n'a jamais été enregistré dans Krita (date du .ora égale à
+  `ora_time`) ou est en retard sur Painter, `recover_document()` le reconstruit : image de départ de la session, et
+  dernier envoi (`krita_return_*` ou `krita_live_*`) dans un calque « Peinture retrouvée ».
   `reopen_document()` réécrit `port` et `project_uuid`, qui peuvent changer quand Painter redémarre.
 - `krita_open.txt` : le plugin Krita garde ce fichier ouvert tant que le document l'est. Painter sait donc s'il peut le
   rouvrir (suppression refusée par Windows = ouvert) et y lit la fenêtre de Krita.
 - `unsaved_send.txt` : sa date est celle du dernier envoi d'une peinture pas enregistrée. Plus récente que le document,
   Painter avertit avant de le rouvrir.
-- `_CloseWatcher` (Krita) reçoit la fermeture avant Krita : si Painter n'a qu'un aperçu, `_finish_previews()` envoie
-  la pleine résolution. Il n'enregistre pas le document : Krita pose sa question habituelle.
+- `_CloseWatcher` (Krita) reçoit la fermeture avant Krita : `_finish_previews()` enregistre le document si Live et `save_on_close` sont
+  cochés, et envoie la pleine résolution si Painter n'a qu'un aperçu. Sans Live, Krita pose sa question habituelle.
 
 ## Panneau « Vue Painter » (Krita, expérimental)
 
@@ -170,4 +172,4 @@ dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
     `settings_open` (section Réglages dépliée) ;
   - mise à jour : `latest_version` (dernière release connue), `update_checked` (heure de la dernière vérification) ;
   - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.
-- Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`, `live_size`.
+- Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`, `live_size`, `save_on_close`.

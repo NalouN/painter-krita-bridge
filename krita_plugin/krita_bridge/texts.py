@@ -42,10 +42,22 @@ FRENCH = {
         "Le guide UV est masqué pendant ce temps. Décoche pour envoyer en pleine résolution.",
     "Size of the live preview: smaller is faster.":
         "Taille de l'aperçu live : plus petit = plus rapide.",
+    "Save automatically when closing":
+        "Sauvegarder automatiquement en quittant",
+    "With Live, closing Krita or the document saves it without asking.\n"
+    "Unticked, Krita asks. Painter receives the full resolution either way.":
+        "Avec Live, fermer Krita ou le document l'enregistre sans poser de question.\n"
+        "Décochée, Krita demande. Painter reçoit la pleine résolution dans les deux cas.",
     "Live: sent in {} ms":
         "Live : envoyé en {} ms",
     "Live stopped":
         "Live arrêté",
+    "Krita could not save the document. Save it under another name to keep your layers.":
+        "Krita n'a pas pu enregistrer le document. Enregistre-le sous un autre nom pour garder tes calques.",
+    "Painter only has a preview of your painting, but the Krita document is saved. To send it later, "
+    "click UV Paint Over in Painter, reopen the document and press Ctrl+S.":
+        "Painter n'a qu'un aperçu de ta peinture, mais le document Krita est enregistré. Pour l'envoyer plus tard, "
+        "clique sur UV Paint Over dans Painter, rouvre le document et fais Ctrl+S.",
     "Painter only has a preview of your painting. Save the document when Krita asks: you can send it later "
     "by clicking UV Paint Over in Painter and reopening it.":
         "Painter n'a qu'un aperçu de ta peinture. Enregistre le document quand Krita le demande : tu pourras l'envoyer "

@@ -66,8 +66,8 @@ its own Krita document and comes back as its own fill layer, so you can keep bot
 
 **Live (experimental):** tick **Live** in the Krita panel and Painter updates after each stroke, without saving. It is
 a 1K or 2K preview, and the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
-resolution, always before you save and close your Painter project. Closing Krita also sends it; save the document
-when Krita asks if you want to reopen it later. If Krita stutters after each stroke, start the
+resolution, always before you save and close your Painter project. Closing Krita with **Live** ticked does it
+for you: the document is sent, and saved without asking (untick *Save automatically when closing* to be asked). If Krita stutters after each stroke, start the
 session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K).
 
 **Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
@@ -75,7 +75,8 @@ Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the
 wheel to zoom, and double-click to frame it. The camera moves in Painter too.
 
 **Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
-reopen its Krita document, with your layers. Documents are kept in the Windows temporary folder: save a copy elsewhere
+reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
+into one layer. Documents are kept in the Windows temporary folder: save a copy elsewhere
 if you want to keep one for a long time.
 
 **Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
@@ -131,7 +132,7 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 | 1 | **Linked document** | The mode, and in UV the Painter texture set this document belongs to |
 | 2 | **Send to Painter** | Sends your visible layers now |
 | 3 | **Send automatically with Ctrl+S** | Each save also sends your paint. Untick it to save without sending |
-| 4 | **Live** (UV only) | Updates Painter after each stroke with a 1K or 2K preview |
+| 4 | **Live** (UV only) | Updates Painter after each stroke with a 1K or 2K preview. **Save automatically when closing**: with Live, closing Krita saves the document without asking |
 | 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
 | 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
 | 7 | **Status** | When your paint was last sent, or what went wrong |
