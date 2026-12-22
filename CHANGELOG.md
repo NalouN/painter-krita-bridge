@@ -2,7 +2,7 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.3.0 - 2026-12-22
 
 ### Added
 - **Roughness** (UV only): choose *UV channel* in the Painter panel to paint the Roughness in gray instead of the Base
