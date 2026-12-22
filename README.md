@@ -66,12 +66,17 @@ its own Krita document and comes back as its own fill layer, so you can keep bot
 
 **Live (experimental):** tick **Live** in the Krita panel and Painter updates after each stroke, without saving. It is
 a 1K or 2K preview, and the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
-resolution, always before you save and close your Painter project. If Krita stutters after each stroke, start the
+resolution, always before you save and close your Painter project. Closing Krita also sends it; save the document
+when Krita asks if you want to reopen it later. If Krita stutters after each stroke, start the
 session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K).
 
 **Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
 Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
 wheel to zoom, and double-click to frame it. The camera moves in Painter too.
+
+**Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
+reopen its Krita document, with your layers. Documents are kept in the Windows temporary folder: save a copy elsewhere
+if you want to keep one for a long time.
 
 **Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
 window when you start a session. Move it to your other screen.
@@ -157,6 +162,8 @@ In English: [troubleshooting](docs/TROUBLESHOOTING.md), [contributing and dev to
 
 ## Related projects
 
+- [Object Select](https://github.com/NalouN/krita-object-select): clean object selections and masks in Krita, by the same
+  author.
 - [painter-plugin-KRITA-tools](https://github.com/Happyrobot33/painter-plugin-KRITA-tools): exports from Painter to
   Krita (one .kra per channel), one way only.
 - [Blender Layer](https://github.com/Yuntokon/BlenderLayer): brings Blender's 3D view into Krita with reprojection.

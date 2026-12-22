@@ -64,7 +64,8 @@ canal ouvre son propre document Krita et revient dans son propre fill layer : tu
 
 **Live (expérimental) :** coche **Live** dans le panneau de Krita et Painter se met à jour après chaque trait, sans
 enregistrer. C'est un aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
-**Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Si Krita
+**Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
+Krita l'envoie aussi ; enregistre le document quand Krita le demande si tu veux pouvoir le rouvrir. Si Krita
 saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
 ou 4K au lieu de 8K).
 
@@ -72,6 +73,10 @@ ou 4K au lieu de 8K).
 de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
 Glisse pour tourner le modèle, glisse avec le clic droit pour le déplacer, zoome à la molette et double-clique pour le
 cadrer. La caméra bouge aussi dans Painter.
+
+**Reprendre plus tard :** si le texture set a déjà un calque *Krita Paint Over*, **UV Paint Over → Krita** propose de
+rouvrir son document Krita, avec tes calques. Les documents sont dans le dossier temporaire de Windows : garde une copie
+ailleurs si tu veux en conserver un longtemps.
 
 **Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
 Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur ton autre écran.
@@ -159,6 +164,8 @@ Aussi : [calibration caméra](docs/CAMERA_CALIBRATION.md), [architecture](docs/A
 
 ## Projets proches
 
+- [Object Select](https://github.com/NalouN/krita-object-select) : sélections et masques d'objets propres dans Krita, par le
+  même auteur.
 - [painter-plugin-KRITA-tools](https://github.com/Happyrobot33/painter-plugin-KRITA-tools) : export de Painter vers
   Krita (un .kra par canal), sans retour.
 - [Blender Layer](https://github.com/Yuntokon/BlenderLayer) : la vue 3D de Blender dans Krita, avec reprojection.

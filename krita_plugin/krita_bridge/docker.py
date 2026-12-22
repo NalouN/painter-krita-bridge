@@ -9,8 +9,8 @@ import time
 from krita import DockWidget, Extension, Krita
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QImage, QPainter
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                             QPushButton, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMdiSubWindow,
+                             QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from . import fast_png, live_area
 from .texts import tr
@@ -18,6 +18,9 @@ from .texts import tr
 SETTINGS_GROUP = "krita_bridge"
 TIMEOUT_S = 600  # une projection 3D par mode de fusion : quelques dizaines de secondes chacune
 
+OPEN_MARKER = "krita_open.txt"  # mêmes noms dans uv_paintover.py, côté Painter
+UNSAVED_MARKER = "unsaved_send.txt"  # sa date : dernier envoi d'une peinture pas enregistrée dans le document
+CLOSING_TIMEOUT_S = 60  # Painter en plein calcul : ne pas empêcher Krita de se fermer
 LIVE_TIMEOUT_S = 15  # Ctrl+S attend l'aperçu en cours : ne pas figer Krita trop longtemps
 LIVE_DELAY_MS = 150  # pause après le trait : regroupe les traits rapprochés
 # Traits enchaînés sans pause : au bout de LIVE_MAX_WAIT_S, l'envoi profite du moindre lever de stylet,
@@ -289,7 +292,7 @@ def _check_format(doc):
             doc.colorModel(), doc.colorDepth()))
 
 
-def send_to_painter(doc):
+def send_to_painter(doc, timeout=TIMEOUT_S):
     """Exporte le paint over (voir ``_export_images``) et l'envoie à Painter.
     Renvoie le message de Painter."""
     session, session_dir = session_for(doc)
@@ -326,7 +329,7 @@ def send_to_painter(doc):
         message["mask"] = mask_path
 
     try:
-        return send_message(session["port"], message) + note
+        return send_message(session["port"], message, timeout) + note
     except ConnectionRefusedError:
         raise BridgeError(tr("Could not reach Painter on port {}. Is Painter open with the plugin "
                              "enabled?").format(session["port"]))
@@ -514,6 +517,28 @@ class LiveSender(QObject):
     def has_preview(self, session):
         return session["session_id"] in self._previews
 
+    def needs_final(self, doc, session):
+        """Vrai si Painter n'a qu'un aperçu, ou si un trait n'est pas encore parti."""
+        session_id = session["session_id"]
+        if self.has_preview(session) or not self.enabled or not doc.modified():
+            return self.has_preview(session)
+        self.wait()
+        if not doc.tryBarrierLock():
+            return False
+        try:
+            images = _live_images(doc, session, _live_size())
+        finally:
+            doc.unlock()
+        previous = self._last.get(session_id)
+        if images == previous or (previous is None and _is_black(images[1])):
+            return False
+        self._last[session_id] = images
+        self._previews.add(session_id)
+        return True
+
+    def forget_preview(self, session):
+        self._previews.discard(session["session_id"])
+
     def on_full_send(self, doc, session):
         """Painter a la pleine résolution : ne pas la remplacer par un aperçu identique."""
         self._previews.discard(session["session_id"])
@@ -634,6 +659,8 @@ def _is_black(image):
 
 
 _live_senders = []
+_finishing = []  # non vide pendant l'envoi final fait à la fermeture
+_open_markers = {}  # dossier de session -> fichier gardé ouvert
 
 
 def _live():
@@ -665,14 +692,18 @@ def refresh_dockers():
             _dockers.remove(docker)
 
 
-def _send(doc):
-    """Envoie ``doc`` et affiche le résultat dans le panneau. L'envoi bloque Krita jusqu'à la réponse."""
-    session, _ = session_for(doc)
+def _send(doc, saved=False, timeout=TIMEOUT_S):
+    """Envoie ``doc`` et affiche le résultat dans le panneau. L'envoi bloque Krita jusqu'à la réponse.
+    ``saved`` : le document vient d'être enregistré."""
+    session, session_dir = session_for(doc)
     if session is not None:
         _report(doc, tr("Sending to Painter..."), COLOR_WARNING)
     try:
         _live().wait()
-        reply = send_to_painter(doc)
+        if session is not None and not saved and doc.modified():
+            with open(os.path.join(session_dir, UNSAVED_MARKER), "w", encoding="ascii"):
+                pass  # Painter saura que le document est en retard sur son calque
+        reply = send_to_painter(doc, timeout)
     except Exception as exc:  # pylint: disable=broad-except
         _report(doc, tr("Failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, str(exc), error=True)
     else:
@@ -681,6 +712,80 @@ def _send(doc):
         except Exception as exc:  # pylint: disable=broad-except
             print("[Krita Bridge] Live reference not updated: {}".format(exc))  # Painter a bien reçu l'envoi
         _report(doc, tr("Sent at {}").format(time.strftime("%H:%M")), message=reply)
+
+
+def _finish_previews(documents):
+    """Ces documents se ferment : si Painter n'en a qu'un aperçu, envoie la pleine résolution. Le document n'est pas
+    enregistré : Krita pose ensuite sa question habituelle."""
+    live = _live()
+    for doc in documents:
+        session, _ = session_for(doc)
+        if session is None or session.get("mode") != "uv" or not live.needs_final(doc, session):
+            continue
+        _send(doc, timeout=CLOSING_TIMEOUT_S)
+        live.forget_preview(session)  # en cas d'échec, ne pas recommencer pour chaque fenêtre qui se ferme
+        message, error = _last_status[session["session_id"]][2:]
+        if error:
+            QMessageBox.warning(None, "Krita Bridge", message + "\n\n" + tr(
+                "Painter only has a preview of your painting. Save the document when Krita asks: you can send it later "
+                "by clicking UV Paint Over in Painter and reopening it."))
+
+
+class _CloseWatcher(QObject):
+    """Prévenu avant que Krita ferme une fenêtre ou l'onglet d'un document."""
+
+    def eventFilter(self, closed, event):  # pylint: disable=invalid-name
+        if event.type() == QEvent.Close and not _finishing:
+            _finishing.append(True)
+            try:
+                app = Krita.instance()
+                if isinstance(closed, QMdiSubWindow):
+                    # L'API ne relie pas un onglet à son document : on le met devant pour le connaître.
+                    if closed.mdiArea() is not None:
+                        closed.mdiArea().setActiveSubWindow(closed)
+                    active = app.activeDocument()
+                    _finish_previews([active] if active is not None else [])
+                else:
+                    _finish_previews(app.documents())
+            except Exception as exc:  # pylint: disable=broad-except
+                print("[Krita Bridge] Final send failed: {}".format(exc))
+            finally:
+                _finishing.pop()
+        return False
+
+
+_close_watcher = _CloseWatcher()
+
+
+def _track_documents():
+    """Surveille la fermeture des fenêtres, et signale à Painter les documents ouverts.
+
+    Le fichier ``OPEN_MARKER`` reste ouvert tant que le document l'est : Windows refuse alors de le supprimer, et
+    le libère tout seul si Krita plante. Il contient l'identifiant de la fenêtre de Krita."""
+    app = Krita.instance()
+    for window in app.windows():
+        main = window.qwindow()
+        if main is None:
+            continue
+        for widget in [main] + main.findChildren(QMdiSubWindow):
+            widget.installEventFilter(_close_watcher)  # sans effet s'il est déjà installé
+    folders = {folder for session, folder in map(session_for, app.documents()) if session is not None}
+    for folder in set(_open_markers) - folders:
+        _open_markers.pop(folder).close()
+        try:
+            os.remove(os.path.join(folder, OPEN_MARKER))
+        except OSError:
+            pass
+    for folder in folders - set(_open_markers):
+        window = app.activeWindow()
+        main = window.qwindow() if window is not None else None
+        try:
+            marker = open(os.path.join(folder, OPEN_MARKER), "w", encoding="ascii")  # pylint: disable=consider-using-with
+            marker.write(str(int(main.winId())) if main is not None else "0")
+            marker.flush()
+        except OSError:
+            continue
+        _open_markers[folder] = marker
 
 
 def _send_active_document():
@@ -692,6 +797,8 @@ class KritaBridgeExtension(Extension):
         notifier = Krita.instance().notifier()
         notifier.setActive(True)
         notifier.imageSaved.connect(self._on_image_saved)
+        # Le document est encore dans la liste au moment du signal.
+        notifier.imageClosed.connect(lambda _name: QTimer.singleShot(500, _track_documents))
 
     def createActions(self, window):
         action = window.createAction("krita_bridge_send", tr("Send to Substance Painter"), "tools/scripts")
@@ -704,7 +811,7 @@ class KritaBridgeExtension(Extension):
         for doc in Krita.instance().documents():
             if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
                 if session_for(doc)[0] is not None:
-                    _send(doc)
+                    _send(doc, saved=True)
                 return
 
 
@@ -852,5 +959,6 @@ class KritaBridgeDocker(DockWidget):
 
     def canvasChanged(self, canvas):
         self.refresh()
+        QTimer.singleShot(0, _track_documents)  # après la création de l'onglet
         if session_for(Krita.instance().activeDocument())[0] is not None:
             self._show_first_time()

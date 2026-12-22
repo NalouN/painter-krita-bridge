@@ -46,6 +46,10 @@ FRENCH = {
         "Live : envoyé en {} ms",
     "Live stopped":
         "Live arrêté",
+    "Painter only has a preview of your painting. Save the document when Krita asks: you can send it later "
+    "by clicking UV Paint Over in Painter and reopening it.":
+        "Painter n'a qu'un aperçu de ta peinture. Enregistre le document quand Krita le demande : tu pourras l'envoyer "
+        "plus tard en cliquant sur UV Paint Over dans Painter et en le rouvrant.",
     "Hide the Painter view":
         "Masquer la vue de Painter",
     "Show the Painter view":

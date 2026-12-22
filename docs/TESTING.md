@@ -48,6 +48,12 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Projet Painter enregistré pendant le Live puis rouvert : noter si l'aperçu est toujours là.
 - [ ] Relever `live_timings.csv` (dossier de session) et les lignes « Live preview » du log Painter.
 
+### Fermeture et reprise
+- [ ] Live, un trait, puis fermer Krita : Painter reçoit la pleine résolution, puis Krita demande s'il faut enregistrer.
+- [ ] Idem en fermant seulement l'onglet du document, puis avec Painter fermé (message).
+- [ ] UV Paint Over avec un document enregistré : proposition de le rouvrir ; un trait envoyé met à jour le même calque.
+- [ ] Idem après avoir relancé Painter, et avec le document déjà ouvert dans Krita (Krita passe devant, pas de doublon).
+
 ### Panneau Vue Painter
 - [ ] « Afficher la vue de Painter » ouvre le panneau ; seule la vue 3D est montrée, sans les barres de Painter.
 - [ ] Fermer Krita avec le panneau ouvert, puis le relancer : le panneau reste caché, y compris en ouvrant un document.

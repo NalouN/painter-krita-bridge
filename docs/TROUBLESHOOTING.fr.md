@@ -41,6 +41,9 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
+| UV Paint Over ne propose pas de rouvrir mon document Krita | Il n'a jamais été enregistré dans Krita, son calque a été supprimé dans Painter, ou Windows a nettoyé son dossier temporaire. Un nouveau document est créé. |
+| `le calque dans Painter contient des traits plus récents` | Des traits ont été envoyés après le dernier enregistrement du document. Commence un nouveau document pour peindre par-dessus ; rouvrir l'ancien et l'envoyer les remplacerait. |
+| `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Enregistre le document quand Krita le demande, puis rouvre-le avec UV Paint Over et fais Ctrl+S. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
 | Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture (capture) »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |
@@ -61,7 +64,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |
 | `Impossible de joindre Painter sur le port …` | Painter est fermé, ou le plugin a été rechargé sur un autre port. Relance une session depuis Painter. |
 | `Live arrêté` | Un aperçu live a échoué : la raison s'affiche sous le bouton. Corrige-la, puis recoche *Live*. Ta peinture dans Krita n'est pas touchée. |
-| Le calque Krita Paint Over est flou ou vide en rouvrant le projet Painter | Le projet a été enregistré avec un aperçu live. Renvoie depuis Krita avec Ctrl+S. |
+| Le calque Krita Paint Over est flou en rouvrant le projet Painter | Le projet a été enregistré avec un aperçu live, en 1K ou 2K. Renvoie depuis Krita avec Ctrl+S. |
 | `Painter est réduit dans la barre des tâches` | Panneau Vue Painter : Windows ne dessine pas une fenêtre réduite. Rouvre Painter ; il peut rester derrière Krita. |
 | Le rond du pinceau de Painter apparaît dans la Vue Painter | Fais un premier trait avec *Live*, ou un premier envoi : le plugin sélectionne alors le calque *Krita Paint Over*, qui n'a pas de pinceau. |
 | `Impossible de capturer la vue de Painter` | Panneau Vue Painter : Windows a refusé la capture. Clique une fois dans Painter, ou redémarre-le. |

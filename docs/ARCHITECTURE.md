@@ -97,6 +97,18 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 10. `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
     mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
 
+## Reprendre un document et fermer Krita
+
+- `existing_document()` (Painter) part des calques enregistrés dans les métadonnées du projet : la clé d'un calque UV est
+  l'identifiant de sa session. Un document jamais enregistré dans Krita (date du .ora égale à `ora_time`) n'est pas proposé.
+  `reopen_document()` réécrit `port` et `project_uuid`, qui peuvent changer quand Painter redémarre.
+- `krita_open.txt` : le plugin Krita garde ce fichier ouvert tant que le document l'est. Painter sait donc s'il peut le
+  rouvrir (suppression refusée par Windows = ouvert) et y lit la fenêtre de Krita.
+- `unsaved_send.txt` : sa date est celle du dernier envoi d'une peinture pas enregistrée. Plus récente que le document,
+  Painter avertit avant de le rouvrir.
+- `_CloseWatcher` (Krita) reçoit la fermeture avant Krita : si Painter n'a qu'un aperçu, `_finish_previews()` envoie
+  la pleine résolution. Il n'enregistre pas le document : Krita pose sa question habituelle.
+
 ## Panneau « Vue Painter » (Krita, expérimental)
 
 Caché à chaque démarrage de Krita, même s'il était ouvert à la fermeture (`_wanted`) : il s'ouvre avec le bouton ou le

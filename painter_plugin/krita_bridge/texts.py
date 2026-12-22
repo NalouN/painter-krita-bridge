@@ -82,6 +82,24 @@ FRENCH = {
         "Échelle",
     "Location":
         "Emplacement",
+    "'{}' already has a Krita document.":
+        "« {} » a déjà un document Krita.",
+    "It is open, or opening, in Krita.":
+        "Il est ouvert dans Krita, ou en cours d'ouverture.",
+    "Last saved: {}":
+        "Dernier enregistrement : {}",
+    "Careful: the layer in Painter contains more recent strokes than this document. "
+    "Sending from it would replace them.":
+        "Attention : le calque dans Painter contient des traits plus récents que ce document. "
+        "Un envoi depuis ce document les remplacerait.",
+    "Cancel":
+        "Annuler",
+    "Show Krita":
+        "Afficher Krita",
+    "Reopen it":
+        "Le rouvrir",
+    "Start a new one":
+        "En commencer un nouveau",
     "Undock with UV Paint Over":
         "Détacher avec UV Paint Over",
     "Opens Painter's 3D view in its own window when you click UV Paint Over,\n"

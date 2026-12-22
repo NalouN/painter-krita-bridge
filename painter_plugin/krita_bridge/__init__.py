@@ -6,11 +6,12 @@ Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
 """
 import html
 import os
+import time
 import traceback
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
+                               QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
@@ -297,13 +298,49 @@ class BridgeWidget(QWidget):
         self.message.setText(message)
         self.message.setVisible(bool(message))
 
+    def _ask_reopen(self, found):
+        """True : rouvrir ce document, False : en commencer un nouveau, None : annuler."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Krita Bridge")
+        box.setText(tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
+        if found["window"] is not None:
+            detail = tr("It is open, or opening, in Krita.")
+        else:
+            detail = tr("Last saved: {}").format(time.strftime("%d/%m/%Y %H:%M", time.localtime(found["saved"])))
+        if found["outdated"]:
+            detail += "\n\n" + tr("Careful: the layer in Painter contains more recent strokes than this document. "
+                                  "Sending from it would replace them.")
+        box.setInformativeText(detail)
+        reopen = box.addButton(tr("Show Krita") if found["window"] is not None else tr("Reopen it"),
+                               QMessageBox.ButtonRole.AcceptRole)
+        new = box.addButton(tr("Start a new one"), QMessageBox.ButtonRole.ActionRole)
+        box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(new if found["outdated"] else reopen)
+        box.exec()
+        clicked = box.clickedButton()
+        return True if clicked == reopen else False if clicked == new else None
+
     def _on_uv(self):
         size = self.uv_res.currentData() or None
         channel_id = self.uv_channel.currentData()
+        try:
+            found = uv_paintover.existing_document(channel_id)
+        except Exception:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Existing document not checked: {}".format(traceback.format_exc()))
+            found = None
+        if found is not None:
+            answer = self._ask_reopen(found)
+            if answer is None:
+                return
+            if not answer:
+                found = None
         undock_error = []
 
         def start(krita, port, _done):
-            ora_path = uv_paintover.start_uv_paintover(krita, port, size, channel_id)
+            if found is not None:
+                ora_path = uv_paintover.reopen_document(found, krita, port)
+            else:
+                ora_path = uv_paintover.start_uv_paintover(krita, port, size, channel_id)
             if self.undock.isChecked():
                 try:
                     view_paintover.undock_view()

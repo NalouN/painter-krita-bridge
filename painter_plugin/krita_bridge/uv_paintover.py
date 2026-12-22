@@ -1,11 +1,13 @@
 """Bouton 1 : paint over de l'UV dans Krita, et retour dans Painter sous forme de fill layer."""
 import collections
+import ctypes
 import json
 import math
 import os
 import secrets
 import tempfile
 import time
+from ctypes import wintypes
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, QProcess, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
@@ -19,6 +21,9 @@ SESSIONS_ROOT = os.path.join(tempfile.gettempdir(), "KritaBridge", "sessions")
 METADATA_CONTEXT = "krita_bridge"
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
+OPEN_MARKER = "krita_open.txt"  # gardé ouvert par le plugin Krita tant que le document l'est
+UNSAVED_MARKER = "unsaved_send.txt"  # sa date : dernier envoi d'une peinture pas enregistrée dans le document
+OPENING_S = 30  # temps laissé à Krita pour ouvrir un document
 
 # Canaux du mode UV. ``label`` : nom affiché ; ``export`` : nom de la map dans un preset d'export ;
 # ``gray`` : canal de données en niveaux de gris (valeurs brutes, sans conversion sRGB).
@@ -39,6 +44,9 @@ _mesh_cache = {}
 # Dernier envoi UV reçu pendant que Painter était occupé (complet ou aperçu Live) : {session_id: fonction}.
 # Chaque envoi contient tout le paint over, donc le plus récent remplace les précédents.
 _pending = {}
+
+# Documents que Krita est en train d'ouvrir : {session_id: heure de l'ouverture}
+_opening = {}
 
 
 class BridgeError(Exception):
@@ -93,12 +101,18 @@ def new_session(mode, port):
     }, session_dir
 
 
+def _write_session(session, path):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(session, f, indent=2)
+
+
 def open_in_krita(session, ora_path, krita_path):
     """Écrit session.json à côté du .ora, puis ouvre celui-ci dans Krita."""
-    with open(os.path.join(os.path.dirname(ora_path), "session.json"), "w", encoding="utf-8") as f:
-        json.dump(session, f, indent=2)
+    session.setdefault("ora_time", os.path.getmtime(ora_path))
+    _write_session(session, os.path.join(os.path.dirname(ora_path), "session.json"))
     if not QProcess.startDetached(krita_path, [ora_path]):
         raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
+    _opening[session["session_id"]] = time.monotonic()
     sp.logging.info("[Krita Bridge] Session {} ({}) opened in Krita.".format(
         session["session_id"], session["mode"]))
 
@@ -242,6 +256,115 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
 
 
 # --------------------------------------------------------------------------- lancement
+
+def _saved_time(session, path):
+    """Heure du dernier enregistrement dans Krita, ou None si le document est resté tel que Painter l'a créé."""
+    saved = os.path.getmtime(path)
+    if not path.endswith(".ora"):
+        return saved  # enregistré par l'utilisateur dans un autre format
+    created = session.get("ora_time") or os.path.getmtime(
+        os.path.join(os.path.dirname(path), "session.json"))  # session créée avant ``ora_time``
+    return saved if saved > created + 0.001 else None
+
+
+def _krita_window(session_dir):
+    """Fenêtre de Krita (0 si inconnue) si le document y est ouvert, sinon None. Voir ``_track_documents`` côté Krita."""
+    path = os.path.join(session_dir, OPEN_MARKER)
+    try:
+        os.remove(path)
+        return None  # reste d'un Krita fermé brutalement
+    except FileNotFoundError:
+        return None
+    except OSError:
+        pass  # Krita le garde ouvert
+    try:
+        with open(path, encoding="ascii") as f:
+            return int(f.read() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _is_open(session_id, session_dir):
+    """Fenêtre de Krita (0 si inconnue) si le document y est ouvert ou en train de s'ouvrir, sinon None."""
+    window = _krita_window(session_dir)
+    if window is not None:
+        _opening.pop(session_id, None)
+    elif time.monotonic() - _opening.get(session_id, -OPENING_S) < OPENING_S:
+        return 0
+    return window
+
+
+def _is_outdated(session_dir, saved):
+    """Vrai si Painter a reçu de la peinture que le document enregistré ne contient pas."""
+    for name in os.listdir(session_dir):
+        if name == UNSAVED_MARKER or name.startswith("krita_live_"):
+            if os.path.getmtime(os.path.join(session_dir, name)) > saved:
+                return True
+    return False
+
+
+def existing_document(channel_id):
+    """Document Krita le plus récent pour le texture set et le canal actifs : celui d'un calque Krita Paint Over, ou
+    un document ouvert pas encore envoyé. None s'il n'y en a pas.
+
+    ``{"session", "path", "window", "saved", "outdated"}`` ; ``window`` None : pas ouvert dans Krita."""
+    if not sp.project.is_open() or not os.path.isdir(SESSIONS_ROOT):
+        return None
+    stack = sp.textureset.get_active_stack()
+    wanted = (str(stack.material().name), stack.name(), channel_id)
+    project = str(sp.project.get_uuid())
+    for key in sorted(os.listdir(SESSIONS_ROOT), reverse=True):  # l'identifiant commence par la date
+        try:
+            session = _load_session(key)
+        except (BridgeError, OSError, ValueError):
+            continue
+        if (session.get("mode") != "uv" or
+                (session.get("texture_set"), session.get("stack", ""), _session_channel(session)) != wanted):
+            continue
+        has_layer = layer_exists(key)
+        if not has_layer and session.get("project_uuid") != project:
+            continue
+        session_dir = os.path.join(SESSIONS_ROOT, key)
+        # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
+        paths = [os.path.join(session_dir, n) for n in os.listdir(session_dir)
+                 if n.endswith((".ora", ".kra")) and not n.startswith(".")]
+        window = _is_open(key, session_dir)
+        if not paths or (window is None and not has_layer):
+            continue
+        path = max(paths, key=os.path.getmtime)
+        saved = _saved_time(session, path)
+        if window is None and saved is None:
+            sp.logging.info("[Krita Bridge] The Krita document of session {} was never saved: starting a new "
+                            "one.".format(key))
+            return None  # le rouvrir montrerait un calque vide
+        return {"session": session, "path": path, "window": window, "saved": saved,
+                "outdated": window is None and _is_outdated(session_dir, saved)}
+    return None
+
+
+def reopen_document(found, krita_path, port):
+    """Rouvre le document renvoyé par ``existing_document``, ou montre Krita s'il y est déjà ouvert."""
+    session, path = found["session"], found["path"]
+    session_path = os.path.join(os.path.dirname(path), "session.json")
+    if "ora_time" not in session:
+        session["ora_time"] = os.path.getmtime(session_path)
+    # Le port et l'identifiant du projet peuvent changer quand on relance Painter. Le projet est le bon : c'est
+    # lui qui contient le calque de cette session.
+    session.update(port=port, project_uuid=str(sp.project.get_uuid()))
+    window = _is_open(session["session_id"], os.path.dirname(path))  # a pu changer pendant la question
+    if window is None:
+        open_in_krita(session, path, krita_path)
+        return path
+    _write_session(session, session_path)
+    if window:
+        user = ctypes.WinDLL("user32")
+        user.IsIconic.argtypes = user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+        if user.IsIconic(window):
+            user.ShowWindowAsync(window, 9)  # SW_RESTORE, sans attendre Krita qui attend peut-être Painter
+        user.SetForegroundWindow(window)
+    return path
+
 
 def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
     """Prépare la session et ouvre Krita. Renvoie le chemin du fichier .ora.
