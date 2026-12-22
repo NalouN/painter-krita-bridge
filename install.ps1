@@ -80,7 +80,10 @@ function Find-Krita {
     $paths = @("$env:ProgramFiles\Krita (x64)\bin\krita.exe", "$env:LOCALAPPDATA\Programs\Krita (x64)\bin\krita.exe")
     $paths += Get-ShortcutTargets '^Krita'
     foreach ($games in Get-SteamGames) { $paths += Join-Path $games 'Krita\krita\bin\krita.exe' }
-    $paths | Where-Object { $_ -and $_ -match 'krita\.exe$' -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    $found = @($paths | Where-Object { $_ -and $_ -match 'krita\.exe$' -and (Test-Path -LiteralPath $_) })
+    # Krita 5 passe avant Krita 6, qui n'est pas gere.
+    $supported = @($found | Where-Object { (Get-Version $_).Major -le $maxKrita })
+    $supported + $found | Select-Object -First 1
 }
 
 function Find-PainterDir {
@@ -235,11 +238,11 @@ function Invoke-Install {
     $painterDir = Find-PainterDir
     # Le chemin deja choisi dans Painter passe avant : c'est ce Krita que Painter ouvre.
     $krita = (Get-ItemProperty -LiteralPath $SettingsKey -ErrorAction SilentlyContinue).krita_path
-    if (-not $krita -or $krita -match '\\WindowsApps\\' -or -not (Test-Path -LiteralPath $krita) -or
+    if (-not $krita -or $krita -match '[\\/]WindowsApps[\\/]' -or -not (Test-Path -LiteralPath $krita) -or
         (Get-Version $krita).Major -gt $maxKrita) {
         $found = Find-Krita
         if ($found) { $krita = $found }
-        elseif ($krita -match '\\WindowsApps\\' -or -not $krita -or -not (Test-Path -LiteralPath $krita)) { $krita = $null }
+        elseif ($krita -match '[\\/]WindowsApps[\\/]' -or -not $krita -or -not (Test-Path -LiteralPath $krita)) { $krita = $null }
     }
 
     Install-Folder $painterDest (Join-Path $root 'painter_plugin\krita_bridge')

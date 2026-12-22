@@ -2,7 +2,7 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.3.2 - 2026-12-22
 
 ### Added
 - Krita offers to save as `.kra` when the document has masks, or filter, fill, vector, clone or file layers, which `.ora`
@@ -11,7 +11,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A reminder, every 10 sends, on how to reduce the size of the Painter project.
 
 ### Fixed
-- Closing Krita with *Live* no longer loses masks and filter layers: the document is saved as `.kra` when needed.
+- Closing Krita with *Live* no longer loses masks and filter layers: the document is saved as `.kra` when needed, unless you
+  already declined.
 - The Painter panel no longer fails to load when Windows reserves its usual ports (Hyper-V, WSL, Docker).
 - Sending the same paint again no longer adds images to the Painter project.
 

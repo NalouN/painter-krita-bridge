@@ -5,6 +5,7 @@ import os
 import socket
 import threading
 import time
+import zipfile
 
 from krita import DockWidget, Extension, Krita
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
@@ -753,13 +754,17 @@ def _save_as_kra(doc):
     try:
         for _ in range(2):  # le premier essai peut échouer si un calque vient d'être recalculé
             doc.waitForDone()
-            saved = doc.saveAs(path) and os.path.isfile(path)
+            saved = doc.saveAs(path) and zipfile.is_zipfile(path)  # disque plein : fichier incomplet
             if saved:
                 break
     finally:
         _finishing.pop()
         doc.setBatchmode(batchmode)
         if not saved:
+            try:
+                os.remove(path)  # sinon latest_document() rouvrirait ce fichier incomplet
+            except OSError:
+                pass
             doc.setFileName(ora_path)
     return saved
 

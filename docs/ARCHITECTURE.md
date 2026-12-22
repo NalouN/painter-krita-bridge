@@ -172,7 +172,7 @@ dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
 
 Le .ora ne garde ni les masques ni certains calques (`NOT_KEPT_IN_ORA` dans `docker.py`). `_offer_kra()` propose alors un
 `.kra` dans le même dossier, après un enregistrement ou à la fermeture ; la fermeture avec Live le fait sans
-question. Le `.ora` reste, et `latest_document()` rouvre le plus récent des deux.
+question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_document()` rouvre le plus récent des deux.
 
 ## Persistance côté Painter
 

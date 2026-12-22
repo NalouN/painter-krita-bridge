@@ -671,7 +671,10 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
     layers[layer_key] = {"layer": int(layer.uid()), "mask_fill": int(mask_fill.uid()),
                          "blend": blend_mode}
     if digest is not None:
-        layers[layer_key].update(digest=digest, images=[s.resource_id.url() for s in (source, mask_source)])
+        try:
+            layers[layer_key].update(images=[s.resource_id.url() for s in (source, mask_source)], digest=digest)
+        except Exception:  # pylint: disable=broad-except
+            pass  # simple optimisation : le prochain envoi sera réimporté
     sp.project.Metadata(METADATA_CONTEXT).set("layers", layers)
 
 
