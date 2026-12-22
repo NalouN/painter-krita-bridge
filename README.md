@@ -24,7 +24,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 > **Need to select an object in Krita?** Try [Object Select](https://github.com/NalouN/krita-object-select), by the same author: draw a rough
 > selection, and it fits the object in one click.
 
-![Animated illustration of Live: strokes painted on a texture in Krita appear on a vase in Substance 3D Painter, as a new layer](docs/images/demo.gif)
+![Demo of Live, with simulated brush strokes: a face painted in Krita appears stroke by stroke on the model in Substance 3D Painter](docs/images/demo.gif)
 
 | Mode | What it does | Status |
 |---|---|---|

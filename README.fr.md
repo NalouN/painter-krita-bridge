@@ -24,7 +24,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 > **Besoin de sélectionner un objet dans Krita ?** Essaie [Object Select](https://github.com/NalouN/krita-object-select), du même auteur : trace
 > une sélection grossière, et elle épouse l'objet en un clic.
 
-![Illustration animée du mode Live : les traits peints sur une texture dans Krita apparaissent sur un vase dans Substance 3D Painter, dans un nouveau calque](docs/images/demo.fr.gif)
+![Démo du mode Live, avec des coups de pinceau simulés : un visage peint dans Krita apparaît trait par trait sur le modèle dans Substance 3D Painter](docs/images/demo.fr.gif)
 
 | Mode | Ce que ça fait | État |
 |---|---|---|
