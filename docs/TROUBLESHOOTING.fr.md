@@ -41,7 +41,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
-| UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou Windows a nettoyé son dossier temporaire. Un nouveau document est créé. |
+| UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou son dossier a été supprimé. Un nouveau document est créé. |
 | `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque. |
 | `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec UV Paint Over et fais Ctrl+S. |
 | `Krita n'a pas pu enregistrer le document` | Disque plein ou dossier supprimé. Fais *Fichier > Enregistrer sous* dans Krita avant de fermer. |
@@ -74,7 +74,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Mouvement de caméra invalide` | Les deux plugins n'ont pas la même version : relance `Install.bat`, puis redémarre Painter et Krita. |
 | `Action inconnue : locate_view` ou `move_view` | Painter utilise encore l'ancienne version du plugin : redémarre Painter. |
 | `Ce message ne correspond pas au mode de la session` | `session.json` a été modifié ou copié d'une autre session. Relance une session. |
-| `Impossible d'écrire …` | Disque plein, ou `%TEMP%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
+| `Impossible d'écrire …` | Disque plein, ou `%LOCALAPPDATA%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
 | `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |
 | `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |
 | `Rien à envoyer : tous les calques hors références sont vides` | Rien n'a été peint sur un calque **visible** autre que les références. |
@@ -91,8 +91,10 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 ## Nettoyer
 
-Chaque session pèse plusieurs Mo (textures en pleine résolution). Supprime celles dont tu n'as plus
-besoin dans `%TEMP%\KritaBridge`, ou, avec Python et le code source, toutes celles de plus de 7 jours :
+Chaque paint over a son dossier, nommé par sa date, dans `%LOCALAPPDATA%\KritaBridge\sessions`. Il peut peser 100 Mo ou plus en 8K
+et n'est jamais supprimé tout seul. Clique sur **Ouvrir le dossier** dans les réglages du panneau Painter et supprime
+ceux dont tu n'as plus besoin : tes projets Painter ne changent pas, mais ces documents Krita ne pourront plus être
+rouverts. Ou, avec Python et le code source, toutes celles de plus de 7 jours :
 
 ```powershell
 python tools/bridge_doctor.py --clean-older 7

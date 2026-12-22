@@ -4,13 +4,11 @@ import json
 import os
 import socket
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAINTER_PKG = os.path.join(ROOT, "painter_plugin", "krita_bridge")
 KRITA_PKG = os.path.join(ROOT, "krita_plugin", "krita_bridge")
 
-SESSIONS_ROOT = os.path.join(tempfile.gettempdir(), "KritaBridge", "sessions")
 DEFAULT_PORT = 52817
 PORT_RANGE = 20
 
@@ -37,12 +35,11 @@ def utf8_console():
             pass
 
 
-def list_sessions():
-    """Sessions triées de la plus ancienne à la plus récente."""
-    if not os.path.isdir(SESSIONS_ROOT):
-        return []
-    return sorted(d for d in os.listdir(SESSIONS_ROOT)
-                  if os.path.isfile(os.path.join(SESSIONS_ROOT, d, "session.json")))
+use_pure_modules()
+import storage  # noqa: E402
+
+SESSIONS_ROOT = storage.SESSIONS_ROOT
+list_sessions, session_dir = storage.list_sessions, storage.session_dir
 
 
 def load_session(session_id=None):
@@ -52,7 +49,7 @@ def load_session(session_id=None):
         if not sessions:
             raise SystemExit("Aucune session dans {}".format(SESSIONS_ROOT))
         session_id = sessions[-1]
-    folder = os.path.join(SESSIONS_ROOT, session_id)
+    folder = session_dir(session_id)
     with open(os.path.join(folder, "session.json"), "r", encoding="utf-8") as f:
         return json.load(f), folder
 

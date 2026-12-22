@@ -105,6 +105,14 @@ FRENCH = {
         "Ouvrir le document enregistré",
     "Recovered paint":
         "Peinture retrouvée",
+    "Documents":
+        "Documents",
+    "Your Krita documents, one folder per paint-over, named by date.\n"
+    "To free some space, delete the folders you no longer need.":
+        "Tes documents Krita : un dossier par paint over, nommé par sa date.\n"
+        "Pour libérer de la place, supprime les dossiers dont tu n'as plus besoin.",
+    "Open the folder ({} GB)":
+        "Ouvrir le dossier ({} Go)",
     "Cancel":
         "Annuler",
     "Show Krita":

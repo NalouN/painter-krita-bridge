@@ -38,7 +38,7 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `krita_plugin/krita_bridge/window_capture.py` | Image d'une fenêtre Windows, même recouverte | ctypes |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
-Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
+Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
 (`tests/`, `tools/`).
 
 ## Mode UV
@@ -133,7 +133,8 @@ d'origine. Avant le premier envoi, ce calque n'existe pas encore et le pinceau r
 
 ## Session
 
-Dossier : `%TEMP%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`
+Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'à la 0.2.0, c'était `%TEMP%\KritaBridge\sessions` :
+`storage.py` déplace ces sessions au démarrage de Painter, sauf celles ouvertes dans Krita, qui restent utilisables là.
 
 | Fichier | Créé par | Contenu |
 |---|---|---|

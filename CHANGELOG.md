@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   already open.
 - If you closed Krita without saving, *UV Paint Over* can recover your strokes from what Painter received, merged into
   one layer.
+- Krita documents are now kept in a permanent folder instead of the Windows temporary folder. Existing ones are moved
+  the next time Painter starts. Open the folder, and see its size, from the Painter panel settings.
 - Closing Krita, or the document, with *Live* ticked sends the full resolution to Painter and saves the document. Untick
   *Save automatically when closing* in the Krita panel to be asked instead.
 - The UV guide is hidden when the document opens. Tick *Show the UV guide* in the Krita panel to see it.

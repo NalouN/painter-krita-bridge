@@ -46,7 +46,7 @@ def main():
 
     alignment = None
     if args.session:
-        folder = args.session if os.path.isdir(args.session) else os.path.join(c.SESSIONS_ROOT, args.session)
+        folder = args.session if os.path.isdir(args.session) else c.session_dir(args.session)
         with open(os.path.join(folder, "session.json"), "r", encoding="utf-8") as f:
             session = json.load(f)
         if session.get("mode") != "view":

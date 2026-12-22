@@ -27,7 +27,7 @@ sans relancer Painter :
 *(Avec Painter en anglais, le fichier extrait s'appelle `3D View _Painter_.png`.)*
 
 ```powershell
-$S = "$env:TEMP\KritaBridge\sessions\<id>"
+$S = "$env:LOCALAPPDATA\KritaBridge\sessions\<id>"
 python tools/inspect_ora.py "$S\view_paintover.ora" --extract "$S\layers"
 python tools/reproject_preview.py --session "$S" --paint "$S\layers\Vue 3D _Painter_.png" --out "$S\test.png" --euler-order XYZ
 ```

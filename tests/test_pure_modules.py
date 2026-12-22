@@ -22,6 +22,7 @@ import blend_modes  # noqa: E402
 import obj_uv  # noqa: E402
 import ora  # noqa: E402
 import orbit  # noqa: E402
+import storage  # noqa: E402
 import version  # noqa: E402
 
 try:
@@ -240,6 +241,55 @@ class OrbitTests(unittest.TestCase):
             sx, sy, depth = cam.project_camera(cam.to_camera(corners))
             self.assertTrue((depth > 0).all() and sx.min() >= 0 and sx.max() <= 300 and sy.min() >= 0 and sy.max() <= 200)
             self.assertGreater(max((sx.max() - sx.min()) / 300, (sy.max() - sy.min()) / 200), 0.7)
+
+
+class StorageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        for name in ("SESSIONS_ROOT", "OLD_SESSIONS_ROOT"):
+            self.addCleanup(setattr, storage, name, getattr(storage, name))
+            setattr(storage, name, os.path.join(temp.name, name))
+
+    @staticmethod
+    def _create(root, session_id, content="{}"):
+        folder = os.path.join(root, session_id)
+        os.makedirs(folder)
+        with open(os.path.join(folder, "session.json"), "w", encoding="utf-8") as f:
+            f.write(content)
+        return folder
+
+    def test_nothing_to_move(self):
+        self.assertEqual(storage.move_old_sessions(), (0, 0))
+        self.assertEqual(storage.list_sessions(), [])
+        self.assertFalse(os.path.exists(storage.SESSIONS_ROOT))
+
+    def test_moves_old_sessions(self):
+        self._create(storage.OLD_SESSIONS_ROOT, "2026-b", "12345")
+        self._create(storage.SESSIONS_ROOT, "2026-a")
+        os.makedirs(os.path.join(storage.OLD_SESSIONS_ROOT, "autre"))  # pas une session : laissé tel quel
+        self.assertEqual(storage.move_old_sessions(), (1, 0))
+        self.assertEqual(storage.list_sessions(), ["2026-a", "2026-b"])
+        self.assertEqual(storage.session_dir("2026-b"), os.path.join(storage.SESSIONS_ROOT, "2026-b"))
+        self.assertEqual(os.listdir(storage.OLD_SESSIONS_ROOT), ["autre"])
+        self.assertEqual(storage.total_size(), 7)
+
+    def test_never_overwrites(self):
+        old = self._create(storage.OLD_SESSIONS_ROOT, "2026-a", "ancien")
+        new = self._create(storage.SESSIONS_ROOT, "2026-a", "nouveau")
+        self.assertEqual(storage.move_old_sessions(), (0, 1))
+        self.assertTrue(os.path.isdir(old))
+        with open(os.path.join(new, "session.json"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "nouveau")
+
+    @unittest.skipUnless(os.name == "nt", "verrouillage de fichiers Windows")
+    def test_open_document_stays_usable(self):
+        old = self._create(storage.OLD_SESSIONS_ROOT, "2026-a")
+        with open(os.path.join(old, "krita_open.txt"), "w", encoding="ascii"):
+            self.assertEqual(storage.move_old_sessions(), (0, 1))
+            self.assertEqual(storage.session_dir("2026-a"), old)
+            self.assertEqual(storage.list_sessions(), ["2026-a"])
+        self.assertEqual(storage.move_old_sessions(), (1, 0))
 
 
 class TextsTests(unittest.TestCase):

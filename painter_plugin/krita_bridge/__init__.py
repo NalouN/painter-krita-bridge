@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 import substance_painter as sp
 
-from . import brush_cursor, uv_paintover, view_paintover
+from . import brush_cursor, storage, uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
@@ -206,6 +206,13 @@ class BridgeWidget(QWidget):
         row = grid.rowCount()
         grid.addWidget(QLabel(tr("Location")), row, 0)
         grid.addLayout(path_row, row, 1)
+
+        self.documents = QPushButton()
+        self.documents.setToolTip(tr("Your Krita documents, one folder per paint-over, named by date.\n"
+                                     "To free some space, delete the folders you no longer need."))
+        self.documents.clicked.connect(self._open_documents)
+        grid.addWidget(QLabel(tr("Documents")), row + 1, 0)
+        grid.addWidget(self.documents, row + 1, 1)
         return box
 
     @staticmethod
@@ -238,6 +245,18 @@ class BridgeWidget(QWidget):
         self.settings_box.setVisible(visible)
         self.settings_toggle.setText("{}  {}".format("\u25be" if visible else "\u25b8", tr("Settings")))
         _settings().setValue("settings_open", bool(visible))
+        if visible:
+            self._show_documents_size()
+
+    def _show_documents_size(self):
+        self.documents.setText(tr("Open the folder ({} GB)").format(round(storage.total_size() / 1e9, 1)))
+
+    def _open_documents(self):
+        try:
+            os.makedirs(storage.SESSIONS_ROOT, exist_ok=True)
+            os.startfile(storage.SESSIONS_ROOT)
+        except OSError as exc:
+            self.set_status(tr("Failed"), COLOR_WARNING, tr("Error: {}").format(exc))
 
     def _show_update(self, latest):
         self.version.setText('<a href="{}" style="color:{}"><b>(!)</b> {}</a>'.format(
@@ -396,6 +415,7 @@ class BridgeWidget(QWidget):
             try:
                 if exc is None:
                     self.set_status(tr("Opened in Krita"), detail=os.path.basename(ora_path))
+                    self._show_documents_size()
                 elif isinstance(exc, uv_paintover.BridgeError):
                     self.set_status(tr("Failed"), COLOR_WARNING, str(exc))
                     sp.logging.warning("[Krita Bridge] {}".format(exc))
@@ -418,7 +438,19 @@ class BridgeWidget(QWidget):
         done(ora_path, None)
 
 
+def _move_old_sessions():
+    try:
+        moved, left = storage.move_old_sessions()
+    except OSError as exc:
+        sp.logging.warning("[Krita Bridge] Old documents not moved: {}".format(exc))
+        return
+    if moved or left:
+        sp.logging.info("[Krita Bridge] Documents moved out of the temporary folder: {} ({} left there).".format(
+            moved, left))
+
+
 def start_plugin():
+    _move_old_sessions()
     server = BridgeServer(_handle_message)
     port = server.start()
     widget = BridgeWidget(port)

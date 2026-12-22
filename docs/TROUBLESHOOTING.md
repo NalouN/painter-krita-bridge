@@ -33,7 +33,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | Roughness looks lighter or darker than in Krita, or log: `No raw color space for this image` | In Painter, select the fill layer and set the color space of its Roughness image to *Data* or *Raw*. Please report it with the log. |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
 | `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
-| UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or Windows cleaned its temporary folder. A new document is started. |
+| UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or its folder was deleted. A new document is started. |
 | `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer. |
 | `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with UV Paint Over and press Ctrl+S. |
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
@@ -68,7 +68,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Invalid camera movement` | The two plugins have different versions: run `Install.bat` again, then restart Painter and Krita. |
 | `Unknown action: locate_view` or `move_view` | Painter still runs the old version of the plugin: restart Painter. |
 | `This message does not match the session mode` | `session.json` was changed or copied from another session. Start a new session. |
-| `Could not write …` | The disk is full, or `%TEMP%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
+| `Could not write …` | The disk is full, or `%LOCALAPPDATA%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |
 | `This session's Painter project is no longer open` | Open the same project in Painter, then send again. |
 | `The paint-over does not touch any visible surface of the mesh` | 3D view: the paint is outside the model, or the camera is off (see [camera calibration](CAMERA_CALIBRATION.md), in French). |
@@ -76,4 +76,6 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 
 ## Cleaning up
 
-Sessions are stored in `%TEMP%\KritaBridge` and can take several MB each. Delete the ones you no longer need.
+Each paint-over has its own folder, named by date, in `%LOCALAPPDATA%\KritaBridge\sessions`. It can take 100 MB or more in 8K and is
+never deleted automatically. Click **Open the folder** in the Painter panel settings, and delete the ones you no longer
+need: your Painter projects are not changed, but those Krita documents can't be reopened.

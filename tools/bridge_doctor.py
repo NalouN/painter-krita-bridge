@@ -76,7 +76,7 @@ def check_sessions(clean_days):
     sessions = c.list_sessions()
     total = 0
     for sid in sessions:
-        folder = os.path.join(c.SESSIONS_ROOT, sid)
+        folder = c.session_dir(sid)
         size = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder))
         total += size
     print("   {} session(s), {:.1f} Mo".format(len(sessions), total / 1e6))
@@ -94,8 +94,15 @@ def check_sessions(clean_days):
         limit = time.time() - clean_days * 86400
         removed = 0
         for sid in sessions:
-            folder = os.path.join(c.SESSIONS_ROOT, sid)
+            folder = c.session_dir(sid)
             if os.path.getmtime(folder) < limit:
+                marker = os.path.join(folder, "krita_open.txt")
+                try:
+                    if os.path.exists(marker):
+                        os.remove(marker)  # refusé tant que le document est ouvert dans Krita
+                except OSError:
+                    print("   {} : ouverte dans Krita, gardée".format(sid))
+                    continue
                 shutil.rmtree(folder)
                 removed += 1
         print("   {} session(s) de plus de {} jour(s) supprimée(s)".format(removed, clean_days))

@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog
 
 import substance_painter as sp
 
-from . import blend_modes, obj_uv, ora, orbit
+from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
-from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, SESSIONS_ROOT, _empty_image, _export_mesh_obj,
+from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
                            _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
                            new_session, open_in_krita, safe_name, save_png, session_for_message)
 
@@ -819,7 +819,7 @@ def _apply(session, layers):
     from . import reproject  # pylint: disable=import-outside-toplevel
     t0 = time.time()
     cam_info = session["camera"]
-    session_dir = os.path.join(SESSIONS_ROOT, session["session_id"])
+    session_dir = storage.session_dir(session["session_id"])
     mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"), session.get("alignment"))
     if "orthographic_scale" not in cam_info:  # sessions créées avant ce champ
         cam_info = dict(cam_info, orthographic_scale=float(align["radius"]))

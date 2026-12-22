@@ -50,13 +50,14 @@ def painter_panels():
     plugin._settings = FakeSettings
     plugin.UpdateChecker = MagicMock()  # pas de requête vers GitHub
     plugin._default_krita_path = lambda: os.path.join(KRITA, "bin", "krita.exe")
+    plugin.storage.total_size = lambda: 0.2e9  # pas la taille des documents de ce PC
     panel = plugin.BridgeWidget(0)
     panel.krita_missing.hide()
     panel.set_status(plugin.tr("Ready"))
     panel.setStyleSheet(PAINTER_STYLE)
     return [(panel, 330, [panel.uv_channel, panel.uv_button, panel.view_button, panel.settings_toggle,
                           panel.uv_res, panel.view_scale, panel.capture_res, panel.krita_edit,
-                          panel.status, panel.version])]
+                          panel.documents, panel.status, panel.version])]
 
 
 class _Node:

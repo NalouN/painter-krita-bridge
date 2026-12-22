@@ -18,7 +18,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
 - `painter_plugin/krita_bridge/` : plugin Painter (PySide6, `substance_painter`). `__init__.py` (panneau,
   routage), `bridge_server.py` (TCP), `uv_paintover.py` (mode UV + code partagé : sessions, contrôles des
   messages, `apply_texture`), `view_paintover.py` (mode vue 3D). Modules purs : `obj_uv.py`, `ora.py`, `blend_modes.py`,
-  `texts.py`, `version.py`, `orbit.py` (caméra), `reproject.py` (numpy). `updates.py` : recherche d'une nouvelle release GitHub.
+  `storage.py`, `texts.py`, `version.py`, `orbit.py` (caméra), `reproject.py` (numpy). `updates.py` : recherche d'une nouvelle release GitHub.
 - `krita_plugin/krita_bridge/` : docker Krita (PyQt5, `krita`) qui renvoie tous les calques visibles sauf les
   références (`reference_layers` de `session.json`). `live_area.py`, `fast_png.py` : modules purs du mode Live (`LiveSender`).
   `view_docker.py` + `window_capture.py` : panneau « Vue Painter » (image de la vue 3D).
@@ -26,7 +26,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
   chemin de Krita). `install.ps1` reste en ASCII ; messages anglais/français via `T`.
 - `install.ps1` : en clone git (ou `-Link`), jonctions vers les dossiers de plugins, et redémarrer les logiciels
   suffit après modification ; depuis un zip (ou `-Copy`), copie avec un marqueur `.installed_by_krita_bridge`.
-- Sessions : `%TEMP%\KritaBridge\sessions\<id>\` ; logs : `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`
+- Sessions : `%LOCALAPPDATA%\KritaBridge\sessions\<id>\` (`storage.py`) ; logs : `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`
   et `%LOCALAPPDATA%\krita.log`.
 
 ## Outils de dev (Python système, numpy + Pillow)

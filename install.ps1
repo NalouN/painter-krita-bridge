@@ -231,8 +231,9 @@ function Invoke-Uninstall {
     }
     Write-Ok (T 'Krita Bridge is uninstalled. Your Painter projects are unchanged.' `
         'Krita Bridge est desinstalle. Tes projets Painter ne sont pas modifies.')
-    $sessions = Join-Path $env:TEMP 'KritaBridge'
-    if (Test-Path -LiteralPath $sessions) { Write-Host (T "  Your old paint-overs (.ora) are still here: $sessions" "  Tes anciens paint overs (.ora) sont encore ici : $sessions") }
+    foreach ($sessions in (Join-Path $env:LOCALAPPDATA 'KritaBridge\sessions'), (Join-Path $env:TEMP 'KritaBridge\sessions')) {
+        if (Test-Path -LiteralPath $sessions) { Write-Host (T "  Your old paint-overs (.ora) are still here: $sessions" "  Tes anciens paint overs (.ora) sont encore ici : $sessions") }
+    }
 }
 
 Write-Host ''

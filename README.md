@@ -76,8 +76,8 @@ wheel to zoom, and double-click to frame it. The camera moves in Painter too.
 
 **Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
 reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
-into one layer. Documents are kept in the Windows temporary folder: save a copy elsewhere
-if you want to keep one for a long time.
+into one layer. Documents are never deleted automatically: to free some space, click
+**Open the folder** in the Painter panel settings and delete the ones you no longer need.
 
 **Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
 window when you start a session. Move it to your other screen.
@@ -117,8 +117,9 @@ You can move the Painter camera after the capture: the original camera is saved 
 | 6 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
 | 7 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
 | 8 | **Location** | Where `krita.exe` is. Usually found for you |
-| 9 | **Status** | What the plugin is doing. Errors are explained in orange below the buttons |
-| 10 | **Version** | Shows an orange **(!)** when an update is available. Click it to download |
+| 9 | **Documents** | Opens the folder with your Krita documents, and shows its size |
+| 10 | **Status** | What the plugin is doing. Errors are explained in orange below the buttons |
+| 11 | **Version** | Shows an orange **(!)** when an update is available. Click it to download |
 
 ### In Krita
 
@@ -142,7 +143,7 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 - UV: Base Color and Roughness only. 3D view: Base Color only. No UDIM.
 - The Krita document must stay in 8-bit RGBA.
 - Windows only.
-- Sessions are stored in `%TEMP%\KritaBridge`: copy the `.ora` file elsewhere if you want to keep it.
+- Krita documents can take 100 MB or more each in 8K, and are never deleted automatically.
 
 Ideas for later: other channels (height, metallic...), UDIM, macOS and Linux.
 

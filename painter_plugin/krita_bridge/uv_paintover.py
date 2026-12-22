@@ -14,10 +14,9 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 import substance_painter as sp
 
-from . import obj_uv, ora
+from . import obj_uv, ora, storage
 from .texts import tr
 
-SESSIONS_ROOT = os.path.join(tempfile.gettempdir(), "KritaBridge", "sessions")
 METADATA_CONTEXT = "krita_bridge"
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
@@ -88,7 +87,7 @@ def check_ready(krita_path):
 def new_session(mode, port):
     """Crée le dossier d'une session. Renvoie (champs communs de session.json, dossier)."""
     session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    session_dir = os.path.join(SESSIONS_ROOT, session_id)
+    session_dir = os.path.join(storage.SESSIONS_ROOT, session_id)
     os.makedirs(session_dir, exist_ok=True)
     return {
         "version": 1,
@@ -120,7 +119,7 @@ def open_in_krita(session, ora_path, krita_path):
 def _load_session(session_id):
     if not isinstance(session_id, str) or not session_id or any(c in session_id for c in "/\\.:"):
         raise BridgeError(tr("Invalid session ID."))
-    path = os.path.join(SESSIONS_ROOT, session_id, "session.json")
+    path = os.path.join(storage.session_dir(session_id), "session.json")
     if not os.path.exists(path):
         raise BridgeError(tr("Unknown session: {}").format(session_id))
     with open(path, "r", encoding="utf-8") as f:
@@ -143,7 +142,7 @@ def session_for_message(message, mode=None):
 def checked_image(path, session):
     """Chemin absolu d'une image envoyée par Krita ; refuse tout ce qui est hors du dossier de session."""
     path = os.path.abspath(str(path or ""))
-    session_dir = os.path.abspath(os.path.join(SESSIONS_ROOT, session["session_id"]))
+    session_dir = os.path.abspath(storage.session_dir(session["session_id"]))
     if os.path.dirname(path) != session_dir or not os.path.isfile(path):
         raise BridgeError(tr("Image path rejected: {}").format(path))
     return path
@@ -372,12 +371,12 @@ def existing_document(channel_id):
 
     ``{"session", "path", "window", "saved", "outdated", "sent", "base"}`` ; ``window`` None : pas ouvert dans Krita ;
     ``saved`` None : jamais enregistré ; ``sent`` : images qui permettent de le reconstruire (``recover_document``)."""
-    if not sp.project.is_open() or not os.path.isdir(SESSIONS_ROOT):
+    if not sp.project.is_open():
         return None
     stack = sp.textureset.get_active_stack()
     wanted = (str(stack.material().name), stack.name(), channel_id)
     project = str(sp.project.get_uuid())
-    for key in sorted(os.listdir(SESSIONS_ROOT), reverse=True):  # l'identifiant commence par la date
+    for key in reversed(storage.list_sessions()):
         try:
             session = _load_session(key)
         except (BridgeError, OSError, ValueError):
@@ -388,7 +387,7 @@ def existing_document(channel_id):
         has_layer = layer_exists(key)
         if not has_layer and session.get("project_uuid") != project:
             continue
-        session_dir = os.path.join(SESSIONS_ROOT, key)
+        session_dir = storage.session_dir(key)
         # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
         paths = [os.path.join(session_dir, n) for n in os.listdir(session_dir)
                  if n.endswith((".ora", ".kra")) and not n.startswith(".")]
@@ -575,7 +574,7 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
     ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images
     de plusieurs calques envoyés dans la même seconde.
     """
-    session_dir = os.path.join(SESSIONS_ROOT, session_id)
+    session_dir = storage.session_dir(session_id)
     stamp = time.strftime("%H%M%S") + file_suffix
     color, mask = _split_color_and_mask(image_path, width, height, mask_path)
     if CHANNELS[channel_id].gray:  # de la couleur peinte par erreur devient du gris
