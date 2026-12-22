@@ -2,10 +2,14 @@
 
 Jusqu'à la 0.2.0, elles étaient dans le dossier temporaire, que Windows peut nettoyer.
 """
+import json
 import os
 import re
 import tempfile
 import zipfile
+
+UNSAVED_MARKER = "unsaved_send.txt"  # sa date : dernier envoi d'une peinture pas enregistrée dans le document
+SEND_DELAY_S = 60
 
 _TEMP = tempfile.gettempdir()
 SESSIONS_ROOT = os.path.join(os.environ.get("LOCALAPPDATA") or _TEMP, "KritaBridge", "sessions")
@@ -80,15 +84,74 @@ def last_sent(folder):
     return max(pairs, key=lambda pair: os.path.getmtime(pair[0]), default=None)
 
 
+def latest_document(folder):
+    """Document Krita enregistré le plus récemment, ou None."""
+    # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
+    paths = [os.path.join(folder, name) for name in os.listdir(folder)
+             if name.endswith((".ora", ".kra")) and not name.startswith(".")]
+    return max(paths, key=os.path.getmtime, default=None)
+
+
+def saved_time(session, path):
+    """Heure du dernier enregistrement dans Krita, ou None si le document est resté tel que Painter l'a créé."""
+    saved = os.path.getmtime(path)
+    if not path.endswith(".ora"):
+        return saved  # enregistré par l'utilisateur dans un autre format
+    created = session.get("ora_time") or os.path.getmtime(
+        os.path.join(os.path.dirname(path), "session.json"))  # session créée avant ``ora_time``
+    return saved if saved > created + 0.001 else None
+
+
+def is_outdated(folder, saved):
+    """Vrai si Painter a reçu de la peinture que le document enregistré ne contient pas."""
+    for name in os.listdir(folder):
+        if name == UNSAVED_MARKER or name.startswith("krita_live_"):
+            if os.path.getmtime(os.path.join(folder, name)) > saved:
+                return True
+    return False
+
+
+def _load(folder):
+    try:
+        with open(os.path.join(folder, "session.json"), "r", encoding="utf-8") as f:
+            session = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return session if isinstance(session, dict) else {}
+
+
+def _document_has_everything(folder):
+    """Vrai seulement si on est sûr que le document enregistré, lisible, contient toute la peinture envoyée."""
+    session, path = _load(folder), latest_document(folder)
+    if path is None or "ora_time" not in session or not zipfile.is_zipfile(path):  # sans ora_time : avant la 0.3.0,
+        return False  # Krita ne signalait pas les envois pas enregistrés
+    saved = saved_time(session, path)
+    if saved is None or is_outdated(folder, saved):
+        return False
+    # Un envoi suit l'enregistrement de quelques secondes ; plus tard, garder l'image par prudence.
+    return all(os.path.getmtime(os.path.join(folder, name)) <= saved + SEND_DELAY_S
+               for name in os.listdir(folder) if name.startswith("krita_return_"))
+
+
+def is_unused(folder):
+    """Vrai si l'utilisateur n'a rien peint : document jamais enregistré, rien d'envoyé, aucun fichier inconnu."""
+    session, path = _load(folder), latest_document(folder)
+    return (bool(session) and path is not None and saved_time(session, path) is None and
+            all(re.fullmatch(r"session\.json|krita_open\.txt|mesh\.obj|(basecolor|roughness)\.png|"
+                             r"(uv|view)_paintover.*\.ora", name) for name in os.listdir(folder)))
+
+
 def work_files(folder):
     """Fichiers qui ne servent plus : images déjà appliquées par Painter et copies de secours de Krita (.ora~).
 
-    Garde le dernier envoi : il permet de retrouver des traits pas enregistrés dans Krita."""
+    Garde le dernier envoi si le document enregistré ne le contient pas : il permet de retrouver ces traits."""
     names = os.listdir(folder)
-    sent = {name: int(match.group(1)) for name, match in
-            ((name, re.match(r"krita_(?:return|live)_([0-9]+)", name)) for name in names) if match}
-    keep = {name for name, stamp in sent.items() if stamp == max(sent.values())}
-    keep.update(map(os.path.basename, last_sent(folder) or ()))
+    keep = set()
+    if not _document_has_everything(folder):
+        sent = {name: int(match.group(1)) for name, match in
+                ((name, re.match(r"krita_(?:return|live)_([0-9]+)", name)) for name in names) if match}
+        keep = {name for name, stamp in sent.items() if stamp == max(sent.values())}
+        keep.update(map(os.path.basename, last_sent(folder) or ()))
     return [os.path.join(folder, name) for name in names if name not in keep and (
         re.fullmatch(r"(krita_live|krita_return|return_color|return_mask|projected)_.*\.png", name) or
         (name.endswith((".ora~", ".kra~")) and name[:-1] in names and

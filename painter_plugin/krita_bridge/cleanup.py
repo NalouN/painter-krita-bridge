@@ -22,8 +22,10 @@ def _in_use(session_id):
             time.time() - storage.last_used(folder) < RECENT_S)
 
 
-def _gigabytes(size):
-    return round(size / 1e9, 1)
+def size_text(size):
+    """« 3.0 Go », ou « 19 Mo » sous 1 Go : arrondi en Go, un petit document afficherait 0."""
+    megabytes = round(size / 1e6)
+    return tr("{} MB").format(megabytes) if megabytes < 1000 else tr("{} GB").format(round(size / 1e9, 1))
 
 
 class CleanupDialog(QDialog):
@@ -32,19 +34,25 @@ class CleanupDialog(QDialog):
         self.setWindowTitle("Krita Bridge")
         linked = uv_paintover.linked_sessions()
         self._work = {}  # session -> taille de ses fichiers de travail
+        self._unused = set()  # documents où rien n'a été peint
         self._documents = {}  # session sans calque dans le projet ouvert -> (dernière utilisation, taille)
         for session_id in storage.list_sessions():
             if _in_use(session_id):
                 continue
             folder = storage.session_dir(session_id)
+            if session_id not in linked and storage.is_unused(folder):
+                self._unused.add(session_id)
+                continue
             self._work[session_id] = sum(map(os.path.getsize, storage.work_files(folder)))
             if session_id not in linked:
                 self._documents[session_id] = storage.last_used(folder), storage.folder_size(folder)
 
-        self.work_check = QCheckBox(tr("Working files ({} GB)").format(_gigabytes(sum(self._work.values()))))
+        self.work_check = QCheckBox(tr("Working files ({})").format(size_text(
+            sum(self._work.values()) + sum(storage.folder_size(storage.session_dir(name)) for name in self._unused))))
         self.work_check.setChecked(True)
-        work_help = self._help(tr("Previews and images already sent to Painter, and Krita's backup copies (.ora~). "
-                                  "Your Krita documents stay intact, and so do files less than 10 minutes old."))
+        work_help = self._help(tr("Previews and images already sent to Painter, Krita's backup copies (.ora~), and "
+                                  "documents you opened without painting. "
+                                  "Your other Krita documents stay intact, and so do files less than 10 minutes old."))
         self.old_check = QCheckBox()
         self.age = QComboBox()
         for text, days in ((tr("over 7 days old"), 7), (tr("over 30 days old"), 30), (tr("over 90 days old"), 90),
@@ -92,8 +100,8 @@ class CleanupDialog(QDialog):
 
     def _refresh(self):
         old = self._old_documents()
-        self.old_check.setText(tr("{} Krita document(s) ({} GB)").format(
-            len(old), _gigabytes(sum(self._documents[session_id][1] for session_id in old))))
+        self.old_check.setText(tr("{} Krita document(s) ({})").format(
+            len(old), size_text(sum(self._documents[session_id][1] for session_id in old))))
         self.clean.setEnabled(self.work_check.isChecked() or (self.old_check.isChecked() and bool(old)))
 
     def run(self):
@@ -102,9 +110,12 @@ class CleanupDialog(QDialog):
         linked = uv_paintover.linked_sessions()  # a pu changer pendant la question
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            for session_id in (self._old_documents() if self.old_check.isChecked() else []):
+            unused = self._unused if self.work_check.isChecked() else set()
+            for session_id in sorted(unused) + (self._old_documents() if self.old_check.isChecked() else []):
                 if session_id in linked or _in_use(session_id):
                     continue
+                if session_id in unused and not storage.is_unused(storage.session_dir(session_id)):
+                    continue  # utilisé pendant la question
                 if _recycle(storage.session_dir(session_id)):
                     recycled += 1
                 else:

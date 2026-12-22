@@ -114,8 +114,9 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 ## Nettoyage
 
 `cleanup.py` (fenêtre) et `storage.work_files()` (choix des fichiers). Jamais touchés : les sessions ouvertes dans Krita ou
-utilisées depuis moins de 10 minutes, le dernier envoi de chaque session (il sert à `recover_document()`), et une copie
-`.ora~` dont le `.ora` est illisible. Les documents vont à la Corbeille, sauf ceux liés à un calque du projet ouvert.
+utilisées depuis moins de 10 minutes, le dernier envoi s'il n'est pas dans le document enregistré (il sert à
+`recover_document()`), l'image de départ (même usage), et une copie `.ora~` dont le `.ora` est illisible. Les documents vont à la Corbeille, sauf ceux liés à un calque du projet ouvert ;
+ceux où rien n'a été peint (`is_unused()`) y vont avec les fichiers de travail.
 
 ## Panneau « Vue Painter » (Krita, expérimental)
 

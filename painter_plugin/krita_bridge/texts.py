@@ -109,22 +109,22 @@ FRENCH = {
         "Documents",
     "Opens the folder of your Krita documents: one folder per paint-over, named by date.":
         "Ouvre le dossier de tes documents Krita : un dossier par paint over, nommé par sa date.",
-    "Open ({} GB)":
-        "Ouvrir ({} Go)",
+    "Open ({})":
+        "Ouvrir ({})",
     "Clean up...":
         "Nettoyer...",
     "Frees the space used by old paint-overs. You choose what to delete.":
         "Libère la place prise par les anciens paint overs. Tu choisis quoi supprimer.",
-    "Working files ({} GB)":
-        "Fichiers de travail ({} Go)",
-    "Previews and images already sent to Painter, and Krita's backup copies (.ora~). Your Krita documents stay intact, "
-    "and so do files less than 10 minutes old.":
-        "Aperçus et images déjà envoyés à Painter, et copies de secours de Krita (.ora~). Tes documents Krita restent "
-        "intacts, et les fichiers de moins de 10 minutes aussi.",
+    "Working files ({})":
+        "Fichiers de travail ({})",
+    "Previews and images already sent to Painter, Krita's backup copies (.ora~), and documents you opened without "
+    "painting. Your other Krita documents stay intact, and so do files less than 10 minutes old.":
+        "Aperçus et images déjà envoyés à Painter, copies de secours de Krita (.ora~), et documents ouverts sans rien "
+        "peindre. Tes autres documents Krita restent intacts, et les fichiers de moins de 10 minutes aussi.",
     "Painter is busy. Try again in a moment.":
         "Painter est occupé. Réessaie dans un instant.",
-    "{} Krita document(s) ({} GB)":
-        "{} document(s) Krita ({} Go)",
+    "{} Krita document(s) ({})":
+        "{} document(s) Krita ({})",
     "over 7 days old":
         "de plus de 7 jours",
     "over 30 days old":
@@ -139,8 +139,12 @@ FRENCH = {
         "Painter ouvert, sont toujours gardés. Pas ceux de tes autres projets : ils ne pourraient plus être rouverts.",
     "Clean up":
         "Nettoyer",
-    "{} GB freed, {} document(s) in the Recycle Bin":
-        "{} Go libérés, {} document(s) dans la Corbeille",
+    "{} GB":
+        "{} Go",
+    "{} MB":
+        "{} Mo",
+    "{} freed, {} document(s) in the Recycle Bin":
+        "{} libérés, {} document(s) dans la Corbeille",
     "{} item(s) could not be deleted. Close Krita and try again.":
         "{} élément(s) n'ont pas pu être supprimés. Ferme Krita et recommence.",
     "Cancel":

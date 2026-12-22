@@ -79,7 +79,8 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 Each paint-over has its own folder, named by date, in `%LOCALAPPDATA%\KritaBridge\sessions`. It can take 100 MB or more in 8K and is
 never deleted automatically. Click **Clean up...** in the Painter panel settings:
 
-- **Working files**: previews, images already sent, and Krita's backup copies. Your documents can still be reopened.
+- **Working files**: previews, images already sent, Krita's backup copies, and documents you opened without painting
+  (moved to the Recycle Bin). Your other documents can still be reopened.
 - **Krita documents**: whole folders, moved to the Recycle Bin. Your Painter projects are not changed, but those
   documents can't be reopened unless you restore them. Documents linked to a layer of the open project are kept.
 

@@ -254,8 +254,8 @@ class BridgeWidget(QWidget):
             self._show_documents_size()
 
     def _show_documents_size(self):
-        self.documents.setText(tr("Open ({} GB)").format(
-            round(storage.folder_size(storage.SESSIONS_ROOT) / 1e9, 1)))
+        self.documents.setText(tr("Open ({})").format(
+            cleanup.size_text(storage.folder_size(storage.SESSIONS_ROOT))))
 
     def _clean_documents(self):
         dialog = None
@@ -275,7 +275,7 @@ class BridgeWidget(QWidget):
             if dialog is not None:
                 dialog.deleteLater()
         self._show_documents_size()
-        done = tr("{} GB freed, {} document(s) in the Recycle Bin").format(round(freed / 1e9, 1), recycled)
+        done = tr("{} freed, {} document(s) in the Recycle Bin").format(cleanup.size_text(freed), recycled)
         if failed:
             self.set_status(done, COLOR_WARNING, tr("{} item(s) could not be deleted. Close Krita and try again.").format(
                 failed))

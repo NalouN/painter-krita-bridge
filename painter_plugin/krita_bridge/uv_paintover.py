@@ -22,7 +22,6 @@ METADATA_CONTEXT = "krita_bridge"
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
 OPEN_MARKER = "krita_open.txt"  # gardé ouvert par le plugin Krita tant que le document l'est
-UNSAVED_MARKER = "unsaved_send.txt"  # sa date : dernier envoi d'une peinture pas enregistrée dans le document
 OPENING_S = 30  # temps laissé à Krita pour ouvrir un document
 
 # Canaux du mode UV. ``label`` : nom affiché ; ``export`` : nom de la map dans un preset d'export ;
@@ -311,16 +310,6 @@ def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, 
     return ora_path, width, height
 
 
-def _saved_time(session, path):
-    """Heure du dernier enregistrement dans Krita, ou None si le document est resté tel que Painter l'a créé."""
-    saved = os.path.getmtime(path)
-    if not path.endswith(".ora"):
-        return saved  # enregistré par l'utilisateur dans un autre format
-    created = session.get("ora_time") or os.path.getmtime(
-        os.path.join(os.path.dirname(path), "session.json"))  # session créée avant ``ora_time``
-    return saved if saved > created + 0.001 else None
-
-
 def _krita_window(session_dir):
     """Fenêtre de Krita (0 si inconnue) si le document y est ouvert, sinon None. Voir ``_track_documents`` côté Krita."""
     path = os.path.join(session_dir, OPEN_MARKER)
@@ -348,15 +337,6 @@ def is_open(session_id, session_dir):
     return window
 
 
-def _is_outdated(session_dir, saved):
-    """Vrai si Painter a reçu de la peinture que le document enregistré ne contient pas."""
-    for name in os.listdir(session_dir):
-        if name == UNSAVED_MARKER or name.startswith("krita_live_"):
-            if os.path.getmtime(os.path.join(session_dir, name)) > saved:
-                return True
-    return False
-
-
 def existing_document(channel_id):
     """Document Krita le plus récent pour le texture set et le canal actifs : celui d'un calque Krita Paint Over, ou
     un document ouvert pas encore envoyé. None s'il n'y en a pas.
@@ -380,15 +360,12 @@ def existing_document(channel_id):
         if not has_layer and session.get("project_uuid") != project:
             continue
         session_dir = storage.session_dir(key)
-        # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
-        paths = [os.path.join(session_dir, n) for n in os.listdir(session_dir)
-                 if n.endswith((".ora", ".kra")) and not n.startswith(".")]
+        path = storage.latest_document(session_dir)
         window = is_open(key, session_dir)
-        if not paths or (window is None and not has_layer):
+        if path is None or (window is None and not has_layer):
             continue
-        path = max(paths, key=os.path.getmtime)
-        saved = _saved_time(session, path)
-        outdated = window is None and saved is not None and _is_outdated(session_dir, saved)
+        saved = storage.saved_time(session, path)
+        outdated = window is None and saved is not None and storage.is_outdated(session_dir, saved)
         base_path = os.path.join(session_dir, CHANNELS[channel_id].export + ".png")
         sent = None
         if window is None and (saved is None or outdated) and os.path.isfile(base_path):

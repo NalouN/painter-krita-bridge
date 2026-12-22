@@ -303,6 +303,43 @@ class StorageTests(unittest.TestCase):
         self.assertEqual([os.path.basename(path) for path in storage.last_sent(folder)],
                          ["krita_live_300.png", "krita_live_300_mask.png"])
 
+    def _session(self, files, saved=True, ora_time=1000):
+        """Session dont les fichiers ont la date donnée (en secondes)."""
+        folder = self._create(storage.SESSIONS_ROOT, "2026-{}".format(len(storage.list_sessions())),
+                              '{"ora_time": %d}' % ora_time if ora_time else "{}")
+        os.utime(os.path.join(folder, "session.json"), (1000, 1000))
+        for name, date in dict(files, **{"uv_paintover_TS.ora": 1100 if saved else 1000, "basecolor.png": 990}).items():
+            path = os.path.join(folder, name)
+            if name.endswith(".ora"):
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("mimetype", "image/openraster")
+            else:
+                with open(path, "w", encoding="ascii"):
+                    pass
+            os.utime(path, (date, date))
+        return folder
+
+    def test_last_sent_removed_only_if_in_document(self):
+        def last_sent_removed(files, **options):
+            files = {"krita_return_5.png": files.pop("sent"), "krita_return_5_mask.png": 1105, **files}
+            names = {os.path.basename(path) for path in storage.work_files(self._session(files, **options))}
+            self.assertNotIn("basecolor.png", names)
+            return "krita_return_5.png" in names
+
+        self.assertTrue(last_sent_removed({"sent": 1105}))
+        self.assertTrue(last_sent_removed({"sent": 1105, "unsaved_send.txt": 1050}))
+        self.assertFalse(last_sent_removed({"sent": 1105}, saved=False))
+        self.assertFalse(last_sent_removed({"sent": 1105, "unsaved_send.txt": 1104}))
+        self.assertFalse(last_sent_removed({"sent": 1105, "krita_live_4.png": 1103}))
+        self.assertFalse(last_sent_removed({"sent": 1300}))
+        self.assertFalse(last_sent_removed({"sent": 1105}, ora_time=None))
+
+    def test_unused_documents(self):
+        self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990}, saved=False)))
+        self.assertFalse(storage.is_unused(self._session({})))
+        for name in ("krita_live_4.png", "krita_return_4.png", "copie.kra", ".uv_paintover_TS.ora-autosave.kra", "notes.txt"):
+            self.assertFalse(storage.is_unused(self._session({name: 1000}, saved=False)), name)
+
     @unittest.skipUnless(os.name == "nt", "verrouillage de fichiers Windows")
     def test_open_document_stays_usable(self):
         old = self._create(storage.OLD_SESSIONS_ROOT, "2026-a")

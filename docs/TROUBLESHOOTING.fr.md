@@ -94,8 +94,8 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 Chaque paint over a son dossier, nommé par sa date, dans `%LOCALAPPDATA%\KritaBridge\sessions`. Il peut peser 100 Mo ou plus en 8K
 et n'est jamais supprimé tout seul. Clique sur **Nettoyer...** dans les réglages du panneau Painter :
 
-- **Fichiers de travail** : aperçus, images déjà envoyées et copies de secours de Krita. Tes documents peuvent toujours
-  être rouverts.
+- **Fichiers de travail** : aperçus, images déjà envoyées, copies de secours de Krita, et documents ouverts sans rien
+  peindre (déplacés dans la Corbeille). Tes autres documents peuvent toujours être rouverts.
 - **Documents Krita** : dossiers entiers, déplacés dans la Corbeille. Tes projets Painter ne changent pas, mais ces
   documents ne pourront plus être rouverts, sauf si tu les restaures. Ceux liés à un calque du projet ouvert sont gardés.
 
