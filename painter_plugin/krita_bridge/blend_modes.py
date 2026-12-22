@@ -1,4 +1,4 @@
-"""Modes de fusion Krita -> Painter et suivi des calques d'une session vue 3D (module pur)."""
+"""Modes de fusion Krita -> Painter et suivi des calques d'une session (module pur)."""
 
 # Identifiants Krita (node.blendingMode()) -> noms de substance_painter.layerstack.BlendingMode.
 KRITA_TO_PAINTER = {
@@ -36,6 +36,13 @@ KRITA_TO_PAINTER.update({"luminize": "Value", "intensity": "Value", "lightness":
 def painter_mode(krita_mode):
     """Nom du mode Painter, ou None s'il n'a pas d'équivalent."""
     return KRITA_TO_PAINTER.get(str(krita_mode).strip().lower().replace(" ", "_"))
+
+
+def unsupported(krita_modes, gray=False):
+    """Modes Krita que Painter ne peut pas appliquer, triés. ``gray`` : canal en niveaux de gris, où les modes
+    de couleur n'ont pas de sens."""
+    return sorted({str(mode) for mode in krita_modes if painter_mode(mode) is None or
+                   gray and painter_mode(mode) in ("Color", "Tint", "Saturation", "Value")})
 
 
 def layers_to_delete(existing, needed):

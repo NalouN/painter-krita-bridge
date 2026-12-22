@@ -107,10 +107,12 @@ You can move the Painter camera after the capture: the original camera is saved 
 
 ### Blending modes
 
-- **UV:** Painter receives what you see in Krita, limited to the areas you painted.
-- **3D view:** each layer with a blending mode (Color, Multiply...) becomes its own fill layer in Painter, using the
-  matching mode on your real Base Color. The result can look slightly different from Krita, and each of these layers
-  makes sending slower.
+Each layer with a blending mode (Color, Multiply...) becomes its own fill layer in Painter, using the matching mode on your
+real texture: if you change the layers below it in Painter, the effect follows. The result can look slightly different from
+Krita, and each of these layers makes sending slower.
+
+**UV:** with a filter layer, a layer style, inherited alpha or a mode Painter does not have, Painter receives what you see in
+Krita instead, limited to the areas you painted.
 
 ## The panels
 

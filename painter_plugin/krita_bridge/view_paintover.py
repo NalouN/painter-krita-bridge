@@ -18,9 +18,9 @@ import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
-from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
+from .uv_paintover import (BridgeError, MAX_LAYERS, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
                            _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
-                           new_session, open_in_krita, safe_name, save_png, session_for_message, size_hint)
+                           message_layers, new_session, open_in_krita, safe_name, save_png, session_for_message, size_hint)
 
 LAYER_NAME = "Krita View Paint Over"
 CHECK_COLOR = QColor(255, 60, 200)
@@ -804,9 +804,6 @@ def _rgba_to_qimage(rgba):
     return QImage(rgba.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
 
 
-MAX_LAYERS = 64
-
-
 def _layer_key(session, target, index):
     key = session["session_id"] + "/" + target["texture_set"]
     return key + "#{}".format(index) if index else key
@@ -901,10 +898,7 @@ def _apply(session, layers):
 
 def _message_layers(message, session):
     """Images du message, chemins contrôlés : ``layers`` ou, à défaut, la seule ``image``."""
-    raw = message.get("layers") or [{"image": message.get("image", ""), "blend": "normal"}]
-    if not isinstance(raw, list) or len(raw) > MAX_LAYERS or not all(isinstance(e, dict) for e in raw):
-        raise BridgeError(tr("Invalid layer list (at most {} layers with a blending mode).").format(
-            MAX_LAYERS))
+    raw = message_layers(message) or [{"image": message.get("image", ""), "blend": "normal"}]
     return [(checked_image(entry.get("image"), session), str(entry.get("blend", "normal"))) for entry in raw]
 
 

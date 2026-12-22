@@ -54,9 +54,11 @@ de la peinture seule, prolongée autour des traits. Sinon : image vue dans Krita
 blanc partout où un calque est peint. La couleur pleine évite le liseré sombre qu'un fond noir transparent produirait une fois l'image redimensionnée.
 Il est soumis au même contrôle de chemin que `image`.
 
-`layers` (facultatif, mode vue 3D) : `[{"image": "<chemin>", "blend": "color"}, ...]`, de bas en haut, 64 au maximum.
+`layers` (facultatif) : `[{"image": "<chemin>", "blend": "color"}, ...]`, de bas en haut, 64 au maximum.
+En mode UV et Live, chaque entrée a aussi un `mask`, et `image` / `mask` à la racine restent obligatoires : c'est l'image
+complète vue dans Krita, utilisée si un mode n'existe pas dans Painter et pour reconstruire un document perdu.
 Une image RGBA par calque ayant un mode de fusion ; les calques Normal qui se suivent sont réunis. `blend` est
-l'identifiant Krita, traduit par `blend_modes.py`. Quand `layers` est présent, `image` est ignorée ; sinon `image`
+l'identifiant Krita, traduit par `blend_modes.py`. En vue 3D, quand `layers` est présent, `image` est ignorée ; sinon `image`
 est appliquée en Normal. Chaque chemin est soumis au même contrôle que `image`.
 
 ### `live_uv_paintover`

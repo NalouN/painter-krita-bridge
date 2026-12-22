@@ -266,6 +266,10 @@ FRENCH = {
         "Mouvement de caméra invalide.",
     "3D view not found.":
         "Vue 3D introuvable.",
+    "Painter cannot apply this blending mode: {}. The paint was sent as seen in Krita, with the texture it was "
+    "painted on.":
+        "Painter ne peut pas appliquer ce mode de fusion : {}. La peinture est envoyée telle que tu la vois dans Krita, "
+        "avec la texture sur laquelle elle a été peinte.",
     "Blending mode with no equivalent in Painter, applied as Normal: {}.":
         "Mode de fusion sans équivalent dans Painter, appliqué en Normal : {}.",
     " (projected at {}, switch the texture set to {} to see more detail)":

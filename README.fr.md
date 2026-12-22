@@ -112,10 +112,12 @@ Tu peux bouger la caméra de Painter après la capture : la caméra d'origine es
 
 ### Modes de fusion
 
-- **UV :** Painter reçoit ce que tu vois dans Krita, limité aux zones peintes.
-- **Vue 3D :** chaque calque ayant un mode de fusion (Color, Multiply...) devient un fill layer séparé dans Painter,
-  avec le mode équivalent, appliqué sur ta vraie Base Color. Le rendu peut différer un peu de Krita, et chaque calque
-  de ce type rallonge l'envoi.
+Chaque calque ayant un mode de fusion (Color, Multiply...) devient un fill layer séparé dans Painter, avec le mode
+équivalent, appliqué sur ta vraie texture : si tu changes les calques du dessous dans Painter, l'effet suit. Le rendu peut
+différer un peu de Krita, et chaque calque de ce type rallonge l'envoi.
+
+**UV :** avec un calque de filtre, un style de calque, l'alpha hérité ou un mode que Painter n'a pas, Painter reçoit à la
+place ce que tu vois dans Krita, limité aux zones peintes.
 
 ## Les panneaux
 

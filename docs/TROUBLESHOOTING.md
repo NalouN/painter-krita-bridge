@@ -45,6 +45,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
+| `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |
 | `Invalid layer list` | More than 64 layers with a blending mode: merge some in Krita. |
 | Log: `Texture set … not found in the OBJ` | The material name differs from the texture set, so all UVs are drawn. Sending back still works. |
 | Log: `Could not restore '…' to …` | The texture set kept the capture resolution. Set its size back in *Texture Set Settings > Size*. |

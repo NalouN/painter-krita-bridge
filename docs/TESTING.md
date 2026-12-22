@@ -28,6 +28,8 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Un calque en mode Color recolore la texture ; pas de liseré sombre autour des traits semi-transparents.
 - [ ] Peindre un trait, l'envoyer (Live, puis Ctrl+S), puis changer la Base Color sous le calque dans Painter : aucun liseré de
       l'ancienne couleur. Un trait à 50 % d'opacité reste proche de ce que montre Krita.
+- [ ] Un calque Multiply dans Krita crée **Krita Paint Over (Multiply)** ; un HSL placé dessous dans Painter change la teinte
+      sans faire revenir l'ancienne texture, en Live et avec Ctrl+S. Repasser en Normal supprime le calque en trop.
 - [ ] Un texture set en UDIM affiche le message d'erreur sans planter.
 
 ### Roughness (UV)
@@ -43,7 +45,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.
 - [ ] Des traits rapides au stylet ne saccadent pas ; le dernier trait finit toujours par arriver.
 - [ ] Des hachures rapides, sans pause, mettent aussi Painter à jour entre deux traits (document 2K).
-- [ ] Après plus de 20 traits, le dossier de session garde 40 fichiers `krita_live_*` et le calque reste intact.
+- [ ] Après plus de 20 traits, le dossier de session garde 20 aperçus (`krita_live_<ms>`) et le calque reste intact.
 - [ ] Annuler, gommer et masquer un calque se voient aussi dans Painter.
 - [ ] L'outil Transformation n'est pas validé tout seul pendant qu'on l'utilise.
 - [ ] Décocher Live renvoie en pleine résolution et réaffiche le guide.

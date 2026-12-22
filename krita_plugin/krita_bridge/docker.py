@@ -1,5 +1,6 @@
 """Panneau Krita : renvoie le paint over (tous les calques hors références) vers Substance 3D Painter."""
 import html
+import itertools
 import json
 import os
 import socket
@@ -9,7 +10,7 @@ import zipfile
 
 from krita import DockWidget, Extension, Krita
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QImage, QPainter
+from PyQt5.QtGui import QColor, QImage, QPainter
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMdiSubWindow,
                              QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
@@ -193,11 +194,18 @@ def _coverage_mask(layers, x, y, width, height):
     return None if _is_empty(acc) else _alpha_mask(acc, 1)
 
 
+def _is_zero(image):
+    """Vrai si tous les pixels d'une image à un octet par pixel valent 0."""
+    ptr = image.constBits()
+    ptr.setsize(image.byteCount())
+    bits, width, line = bytes(ptr), image.width(), image.bytesPerLine()
+    if line != width:  # Qt laisse des octets quelconques à la fin de chaque ligne
+        bits = b"".join(bits[y * line:y * line + width] for y in range(image.height()))
+    return not any(bits)
+
+
 def _is_empty(image):
-    probe = image.convertToFormat(QImage.Format_Alpha8)
-    ptr = probe.constBits()
-    ptr.setsize(probe.byteCount())
-    return not any(bytes(ptr))
+    return _is_zero(image.convertToFormat(QImage.Format_Alpha8))
 
 
 def _units(nodes, is_reference, opacity=1.0):
@@ -216,8 +224,8 @@ def _units(nodes, is_reference, opacity=1.0):
 
 
 def _separable_units(doc, references):
-    """Calques à fusionner sans l'image de départ, ou None si leur rendu dépend de ce qu'il y a dessous
-    (mode de fusion, calque de filtre, alpha hérité), s'ils ont un style, ou si l'un est sous l'image de départ."""
+    """Calques à envoyer sans l'image de départ, ou None si Painter ne peut pas reproduire leur rendu : calque de
+    filtre, alpha hérité, style de calque, ou calque sous l'image de départ."""
     def is_base(node):
         return _is_reference(node.name(), references[1:2])
 
@@ -227,8 +235,8 @@ def _separable_units(doc, references):
             return None
         painted = painted or (visible and node.type() != "grouplayer" and not _is_reference(node.name(), references))
     units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n.name(), references)))
-    for node, mode, _ in units:
-        if mode != "normal" or node.type() == "filterlayer" or node.inheritAlpha() or node.layerStyleToAsl():
+    for node, _, _ in units:
+        if node.type() == "filterlayer" or node.inheritAlpha() or node.layerStyleToAsl():
             return None
     return units
 
@@ -250,8 +258,20 @@ def _flat_paint(units, x, y, width, height):
     return paint
 
 
-def _spread_color(paint, background):
-    """Couleur opaque de la peinture, prolongée de quelques pixels autour des traits, puis ``background``.
+def _mean_color(paint):
+    """Couleur moyenne de la peinture (image prémultipliée non vide)."""
+    small = paint.scaled(64, 64, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    ptr = small.constBits()
+    ptr.setsize(small.byteCount())
+    data = bytes(ptr)
+    blue, green, red, alpha = (sum(data[i::4]) for i in range(4))
+    if not alpha:
+        return QColor(128, 128, 128)  # quelques pixels perdus dans un grand document
+    return QColor(*(min(255, value * 255 // alpha) for value in (red, green, blue)))
+
+
+def _spread_color(paint):
+    """Couleur opaque de la peinture, prolongée de quelques pixels autour des traits, puis sa couleur moyenne.
 
     Painter lisse la couleur et le masque séparément : sans ce débord, le fond reviendrait en liseré."""
     straight = paint.convertToFormat(QImage.Format_ARGB32)
@@ -274,32 +294,43 @@ def _spread_color(paint, background):
     painter = QPainter(result)
     painter.setCompositionMode(QPainter.CompositionMode_DestinationOver)
     painter.drawImage(0, 0, opaque)
-    painter.drawImage(0, 0, background)
+    painter.fillRect(result.rect(), _mean_color(paint))
     painter.end()
     return result.convertToFormat(QImage.Format_RGB32)
 
 
 def _uv_images(doc, view, user, references, area, size):
-    """(couleur opaque, masque) de la zone ``area`` du document, à la taille ``size``. None si rien n'est peint.
+    """(couleur opaque, masque, calques) de la zone ``area`` du document, à la taille ``size``. None si rien n'est peint.
 
     ``view`` : l'image vue dans Krita (image de départ comprise) dans cette zone.
     - Calques Normal : la peinture seule et son alpha. Painter fait le mélange, donc les bords adoucis suivent
       la texture si elle change ensuite.
-    - Sinon : ``view``, avec un masque plein là où un calque est peint, pour garder l'effet vu dans Krita."""
+    - Sinon : ``view``, avec un masque plein là où un calque est peint, pour garder l'effet vu dans Krita.
+    ``calques`` : ``[(mode Krita, couleur, masque)]`` de bas en haut s'il y a des modes de fusion, que Painter
+    applique lui-même ; vide sinon."""
     def scaled(image):
         if (image.width(), image.height()) == tuple(size):
             return image
         return image.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
     units = _separable_units(doc, references)
-    paint = _flat_paint(units, *area) if units is not None else None
-    if paint is None:
-        mask = _coverage_mask(user, *area)
-        return None if mask is None else (scaled(view), scaled(mask))
-    if _is_empty(paint):
+    layers = []
+    # Les calques Normal qui se suivent sont réunis.
+    for normal, group in itertools.groupby(units or (), lambda unit: unit[1] == "normal"):
+        group = list(group)
+        for part in ([group] if normal else [[unit] for unit in group]):
+            paint = _flat_paint(part, *area)
+            if paint is None:
+                units = None  # calque illisible : envoyer ce qu'on voit
+            elif not _is_empty(paint):
+                paint = scaled(paint)
+                layers.append((part[0][1], _spread_color(paint), _alpha_mask(paint)))
+    if units is not None and not layers:
         return None
-    paint = scaled(paint)
-    return _spread_color(paint, scaled(view)), _alpha_mask(paint)
+    if units is not None and len(layers) == 1 and layers[0][0] == "normal":
+        return layers[0][1], layers[0][2], []
+    mask = _coverage_mask(user, *area)
+    return None if mask is None else (scaled(view), scaled(mask), layers if units is not None else [])
 
 
 def _blend_passes(units, width, height):
@@ -330,12 +361,11 @@ def _blend_passes(units, width, height):
 
 
 def _export_images(doc, session, width, height, allow_empty=False):
-    """(images, masque, remarque) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
-    masque = None en vue 3D (l'alpha de chaque image sert de masque).
+    """(images, masque, calques UV, remarque) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
+    masque = None en vue 3D (l'alpha de chaque image sert de masque). Calques UV : voir ``_uv_images``.
 
-    - Mode UV : tes calques seuls s'ils sont tous en mode Normal ; sinon ce que tu vois dans Krita
-      (image de départ comprise), limité à la zone peinte : un calque en mode Color recolore donc bien
-      la texture. Voir ``_uv_images``.
+    - Mode UV : tes calques seuls ; s'il y a des modes de fusion, un par un (Painter les applique) et, en
+      secours, ce que tu vois dans Krita (image de départ comprise). Voir ``_uv_images``.
     - Mode vue 3D : tes calques seuls sur fond transparent (la capture contient l'éclairage du
       viewport, elle ne doit pas partir dans la texture). Les calques ayant un mode de fusion
       partent séparément : Painter l'applique lui-même sur sa Base Color.
@@ -371,7 +401,7 @@ def _export_images(doc, session, width, height, allow_empty=False):
         doc.refreshProjection()
         doc.waitForDone()
         if units:
-            return _blend_passes(units, width, height), None, note
+            return _blend_passes(units, width, height), None, [], note
         image = _bgra_image(doc.pixelData(0, 0, width, height), width, height)
     finally:
         for node in hidden:
@@ -390,11 +420,11 @@ def _export_images(doc, session, width, height, allow_empty=False):
                 raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
             mask = QImage(width, height, QImage.Format_Grayscale8)
             mask.fill(0)
-            sent = image, mask
-        return [("normal", sent[0])], sent[1], note
+            sent = image, mask, []
+        return [("normal", sent[0])], sent[1], sent[2], note
     if _is_empty(image):
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
-    return [("normal", image)], None, note
+    return [("normal", image)], None, [], note
 
 
 def _check_format(doc):
@@ -412,8 +442,8 @@ def send_to_painter(doc, timeout=TIMEOUT_S):
 
     _check_format(doc)
     width, height = doc.width(), doc.height()
-    images, mask, note = _export_images(doc, session, width, height,
-                                        allow_empty=_live().has_preview(session))
+    images, mask, uv_layers, note = _export_images(doc, session, width, height,
+                                                   allow_empty=_live().has_preview(session))
     stamp = int(time.time() * 1000)
     layers = []
     while images:  # chaque image est libérée dès qu'elle est écrite (256 Mo en 8K)
@@ -438,6 +468,9 @@ def send_to_painter(doc, timeout=TIMEOUT_S):
         if not mask.save(mask_path, "PNG"):
             raise BridgeError(tr("Could not write {}").format(mask_path))
         message["mask"] = mask_path
+    if uv_layers:
+        message["layers"] = _write_layers(uv_layers, os.path.join(session_dir, "krita_return_{}".format(stamp)),
+                                          _save_png)
 
     try:
         return send_message(session["port"], message, timeout) + note
@@ -447,6 +480,24 @@ def send_to_painter(doc, timeout=TIMEOUT_S):
     except OSError as exc:
         raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
                              "enabled?").format(session["port"], exc))
+
+
+def _save_png(image, path):
+    if not image.save(path, "PNG"):
+        raise BridgeError(tr("Could not write {}").format(path))
+
+
+def _write_layers(layers, prefix, save):
+    """Écrit les calques UV ayant un mode de fusion. Renvoie la liste ``layers`` du message.
+
+    Noms choisis pour que Painter ne les confonde pas avec l'image complète (``storage.last_sent``)."""
+    entries = []
+    for index, (blend, color, mask) in enumerate(layers, 1):
+        paths = "{}_{}.png".format(prefix, index), "{}_mask_{}.png".format(prefix, index)
+        save(color, paths[0])
+        save(mask, paths[1])
+        entries.append({"image": paths[0], "mask": paths[1], "blend": blend})
+    return entries
 
 
 def _painted_tiles(node, width, height):
@@ -461,7 +512,7 @@ def _painted_tiles(node, width, height):
 
 
 def _live_images(doc, session, limit):
-    """(couleur, masque) réduits à ``limit`` pixels, sans lire les parties du document jamais peintes.
+    """(couleur, masque, calques) réduits à ``limit`` pixels, sans lire les parties du document jamais peintes.
 
     Même contenu que l'envoi UV normal. Le document doit être verrouillé et ses guides masqués."""
     width, height = doc.width(), doc.height()
@@ -470,6 +521,7 @@ def _live_images(doc, session, limit):
     color = QImage(size[0], size[1], QImage.Format_RGB32)
     color.fill(Qt.black)
     mask = QImage(color)
+    layers = []
 
     references = _references(session)
     user = [n for n, visible in _walk(doc.topLevelNodes())
@@ -490,13 +542,21 @@ def _live_images(doc, session, limit):
         view = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
         sent = _uv_images(doc, view, user, references, area, live_area.reduced_size(area[2], area[3], factor))
         if sent is not None:
-            for target, source in zip((color, mask), sent):
+            def placed(source):
+                target = QImage(size[0], size[1], QImage.Format_RGB32)
+                target.fill(Qt.black)
                 painter = QPainter(target)
                 painter.drawImage(area[0] // factor, area[1] // factor, source)
                 painter.end()
-    if session.get("channel", "BaseColor") != "BaseColor":  # canal de données : gris, comme l'envoi normal
-        color = color.convertToFormat(QImage.Format_Grayscale8)
-    return color, mask.convertToFormat(QImage.Format_Grayscale8)
+                return target
+
+            color, mask = placed(sent[0]), placed(sent[1])
+            layers = [(blend, placed(part), placed(alpha)) for blend, part, alpha in sent[2]]
+    # Canal de données : gris, comme l'envoi normal.
+    kind = QImage.Format_RGB32 if session.get("channel", "BaseColor") == "BaseColor" else QImage.Format_Grayscale8
+    gray = QImage.Format_Grayscale8
+    return (color.convertToFormat(kind), mask.convertToFormat(gray),
+            [(blend, part.convertToFormat(kind), alpha.convertToFormat(gray)) for blend, part, alpha in layers])
 
 
 def _save_preview(image, path):
@@ -515,26 +575,32 @@ def _save_preview(image, path):
 
 
 def _remove_old_previews(session_dir):
-    names = sorted(n for n in os.listdir(session_dir) if n.startswith("krita_live_") and n.endswith(".png"))
-    for name in names[:-2 * LIVE_KEPT_PREVIEWS]:  # deux fichiers par aperçu : couleur et masque
+    names = [n for n in os.listdir(session_dir) if n.startswith("krita_live_") and n.endswith(".png")]
+    stamps = {n: n[:-4].split("_")[2] for n in names}  # plusieurs fichiers par aperçu
+    kept = sorted(set(stamps.values()))[-LIVE_KEPT_PREVIEWS:]
+    for name in (n for n in names if stamps[n] not in kept):
         try:
             os.remove(os.path.join(session_dir, name))
         except OSError:
             pass  # encore ouvert : il partira au prochain envoi
 
 
-def _post_live(session, session_dir, color, mask, capture_ms):
+def _post_live(session, session_dir, images, capture_ms):
     """Écrit les images et les envoie à Painter. Appelé dans un thread : ne touche pas à l'API Krita."""
     start = time.perf_counter()
+    color, mask, layers = images
     stamp = int(time.time() * 1000)
     paths = [os.path.join(session_dir, "krita_live_{}{}.png".format(stamp, suffix)) for suffix in ("", "_mask")]
     for image, path in zip((color, mask), paths):
         _save_preview(image, path)
+    message = {"action": "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
+               "image": paths[0], "mask": paths[1]}
+    if layers:
+        message["layers"] = _write_layers(layers, os.path.join(session_dir, "krita_live_{}".format(stamp)),
+                                          _save_preview)
     written = time.perf_counter()
     try:
-        send_message(session["port"], {
-            "action": "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
-            "image": paths[0], "mask": paths[1]}, LIVE_TIMEOUT_S)
+        send_message(session["port"], message, LIVE_TIMEOUT_S)
     except OSError as exc:
         raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
                              "enabled?").format(session["port"], exc))
@@ -639,7 +705,7 @@ class LiveSender(QObject):
         finally:
             doc.unlock()
         previous = self._last.get(session_id)
-        if images == previous or (previous is None and _is_black(images[1])):
+        if images == previous or (previous is None and _is_zero(images[1])):
             return False
         self._last[session_id] = images
         self._previews.add(session_id)
@@ -721,7 +787,7 @@ class LiveSender(QObject):
         self._waiting_since = None
         capture_ms = self._capture_ms = (time.perf_counter() - start) * 1000
         previous = self._last.get(session_id)
-        if images == previous or (previous is None and _is_black(images[1])):
+        if images == previous or (previous is None and _is_zero(images[1])):
             return
         self._last[session_id] = images
         self._previews.add(session_id)
@@ -731,7 +797,7 @@ class LiveSender(QObject):
         def work():
             elapsed, error = 0.0, ""
             try:
-                elapsed = _post_live(session, session_dir, images[0], images[1], capture_ms)
+                elapsed = _post_live(session, session_dir, images, capture_ms)
             except Exception as exc:  # pylint: disable=broad-except
                 error = str(exc) or type(exc).__name__
             self._finished.emit(job, session_id, elapsed, error)
@@ -758,13 +824,6 @@ class LiveSender(QObject):
     def _fail(self, session_id, error):
         self.stop(send_final=False)
         _set_status(session_id, tr("Live stopped"), COLOR_WARNING, error, error=True)
-
-
-def _is_black(image):
-    """Image en niveaux de gris entièrement noire (masque vide)."""
-    ptr = image.constBits()
-    ptr.setsize(image.byteCount())
-    return not any(bytes(ptr))
 
 
 _live_senders = []

@@ -104,6 +104,11 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.painter_mode("linear light"), "LinearLight")
         self.assertIsNone(blend_modes.painter_mode("erase"))
 
+    def test_unsupported_modes(self):
+        self.assertEqual(blend_modes.unsupported(["normal", "multiply", "color"]), [])
+        self.assertEqual(blend_modes.unsupported(["normal", "multiply", "color"], gray=True), ["color"])
+        self.assertEqual(blend_modes.unsupported(["erase", "multiply", "dissolve", "erase"]), ["dissolve", "erase"])
+
     def test_layers_to_delete_keeps_order(self):
         self.assertEqual(blend_modes.layers_to_delete([0, 1], [0, 1]), set())
         self.assertEqual(blend_modes.layers_to_delete([0], [0, 1]), set())        # ajout en haut

@@ -56,6 +56,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Log : `'…' stays at … for the capture` | Painter a refusé d'agrandir ce texture set (4K maximum) : la capture est faite à sa résolution actuelle. |
 | Log : `The viewport did not change after switching to high resolution` | Rien n'a bougé en 12 s : la capture est prise telle quelle (texture déjà nette, ou viewport masqué). |
 | `Mode de fusion sans équivalent dans Painter, appliqué en Normal` | Painter n'a pas ce mode (ex. *Erase*, *Dissolve*). Choisis un mode courant : Color, Multiply, Screen, Overlay... |
+| `Painter ne peut pas appliquer ce mode de fusion` | UV : Painter n'a pas ce mode (ou c'est un mode de couleur en Roughness), il a donc reçu la peinture mélangée à la texture sur laquelle elle a été peinte. Pour qu'elle suive tes changements dans Painter, choisis un mode courant : Multiply, Screen, Overlay... |
 | `Liste de calques invalide` | Plus de 64 calques avec mode de fusion : fusionnes-en dans Krita. |
 | `Une capture est déjà en cours.` | Attends la fin de la capture précédente (statut « Texture en haute résolution… »). |
 | Log : `The exported OBJ does not match the scene bounding box` | Les axes de l'OBJ et de la scène diffèrent : la projection risque d'être décalée. Signale-le avec le log. |

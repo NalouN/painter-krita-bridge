@@ -55,7 +55,9 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
    un masque :
    - calques tous en mode Normal : la peinture seule, prolongée de 7 pixels autour des traits (`_spread_color`), et son
      alpha. Painter fait le mélange : les bords adoucis suivent la texture si elle change ensuite ;
-   - sinon (mode de fusion, calque de filtre, alpha hérité, style de calque, calque sous l'image de départ :
+   - avec des modes de fusion : en plus, une couleur et un masque par calque (les Normal qui se suivent sont réunis), dans
+     `layers`. Painter crée un fill layer par image, avec le mode équivalent ;
+   - sinon, et comme image complète de secours (calque de filtre, alpha hérité, style de calque, calque sous l'image de départ :
      `_separable_units`) : l'image vue à l'écran, image de départ comprise, et un masque blanc là où un calque est peint.
 7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
    crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
@@ -154,6 +156,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `basecolor.png` ou `roughness.png` | Painter (UV) | canal exporté |
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
+| `krita_return_<ms>_<n>.png`, `krita_return_<ms>_mask_<n>.png` (et `krita_live_...`) | Krita | UV : calques ayant un mode de fusion |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (alpha de la peinture, ou blanc là où l'utilisateur a peint) |
 | `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live (les 20 derniers) |
