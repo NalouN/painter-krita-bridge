@@ -2,7 +2,7 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.3.3 - 2026-12-22
 
 ### Changed
 - UV and *Live*: each layer with a blending mode (Multiply, Color...) becomes its own fill layer in Painter, with the
