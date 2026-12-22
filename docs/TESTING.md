@@ -50,7 +50,10 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 
 ### Fermeture et reprise
 - [ ] Après une mise à jour, les anciens documents sont déplacés dans `%LOCALAPPDATA%\KritaBridge\sessions` et se rouvrent.
-- [ ] Réglages > Ouvrir le dossier : l'Explorateur s'ouvre au bon endroit, la taille est affichée.
+- [ ] Réglages > Ouvrir : l'Explorateur s'ouvre au bon endroit, la taille est affichée.
+- [ ] Réglages > Nettoyer, fichiers de travail : les calques Painter ne changent pas, même après avoir enregistré, relancé
+      Painter et rouvert le projet ; les documents se rouvrent.
+- [ ] Nettoyer, vieux documents : ils sont dans la Corbeille ; ceux des calques du projet sont gardés.
 - [ ] Live, un trait, puis fermer Krita : pas de question, le document est enregistré et Painter reçoit la pleine résolution.
 - [ ] Idem avec « Sauvegarder automatiquement en quittant » décochée : Painter reçoit la pleine résolution, Krita demande.
 - [ ] Live décoché, un trait, puis fermer Krita : Krita demande s'il faut enregistrer.

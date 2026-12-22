@@ -4,6 +4,7 @@ import ctypes
 import json
 import math
 import os
+import re
 import secrets
 import tempfile
 import time
@@ -337,16 +338,7 @@ def _krita_window(session_dir):
         return 0
 
 
-def _last_sent(session_dir):
-    """(couleur, masque) du dernier envoi de Krita, pleine résolution ou aperçu, ou None."""
-    pairs = [(os.path.join(session_dir, name), os.path.join(session_dir, name[:-4] + "_mask.png"))
-             for name in os.listdir(session_dir)
-             if name.startswith(("krita_return_", "krita_live_")) and name.endswith(".png")]
-    pairs = [pair for pair in pairs if all(map(os.path.isfile, pair))]
-    return max(pairs, key=lambda pair: os.path.getmtime(pair[0]), default=None)
-
-
-def _is_open(session_id, session_dir):
+def is_open(session_id, session_dir):
     """Fenêtre de Krita (0 si inconnue) si le document y est ouvert ou en train de s'ouvrir, sinon None."""
     window = _krita_window(session_dir)
     if window is not None:
@@ -391,7 +383,7 @@ def existing_document(channel_id):
         # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
         paths = [os.path.join(session_dir, n) for n in os.listdir(session_dir)
                  if n.endswith((".ora", ".kra")) and not n.startswith(".")]
-        window = _is_open(key, session_dir)
+        window = is_open(key, session_dir)
         if not paths or (window is None and not has_layer):
             continue
         path = max(paths, key=os.path.getmtime)
@@ -400,7 +392,7 @@ def existing_document(channel_id):
         base_path = os.path.join(session_dir, CHANNELS[channel_id].export + ".png")
         sent = None
         if window is None and (saved is None or outdated) and os.path.isfile(base_path):
-            sent = _last_sent(session_dir)
+            sent = storage.last_sent(session_dir)
         if window is None and saved is None and sent is None:
             return None  # le rouvrir montrerait un calque vide
         return {"session": session, "path": path, "window": window, "saved": saved, "outdated": outdated,
@@ -428,7 +420,7 @@ def reopen_document(found, krita_path, port):
     # Le port et l'identifiant du projet peuvent changer quand on relance Painter. Le projet est le bon : c'est
     # lui qui contient le calque de cette session.
     session.update(port=port, project_uuid=str(sp.project.get_uuid()))
-    window = _is_open(session["session_id"], os.path.dirname(path))  # a pu changer pendant la question
+    window = is_open(session["session_id"], os.path.dirname(path))  # a pu changer pendant la question
     if window is None:
         open_in_krita(session, path, krita_path)
         return path
@@ -553,6 +545,22 @@ def _stored_layers():
 
 def layer_exists(layer_key):
     return _find_node(_stored_layers().get(layer_key, {}).get("layer")) is not None
+
+
+def linked_sessions():
+    """Sessions qui ont encore un calque dans le projet ouvert. BridgeError si Painter ne peut pas répondre : ne pas
+    croire alors qu'il n'y en a aucune."""
+    if not sp.project.is_open():
+        return set()
+    if sp.project.is_busy() or not sp.project.is_in_edition_state():
+        raise BridgeError(tr("Painter is busy. Try again in a moment."))
+    layers = sp.project.Metadata(METADATA_CONTEXT).get("layers") or {}  # une erreur doit arrêter le nettoyage
+    return {session_of_layer(key) for key in layers if layer_exists(key)}
+
+
+def session_of_layer(layer_key):
+    """Identifiant de session au début d'une clé de calque (« <session> » en UV, « <session>/... » en vue 3D)."""
+    return re.split(r"[^0-9a-zA-Z-]", layer_key, maxsplit=1)[0]
 
 
 def delete_layers(layer_keys):

@@ -2,6 +2,12 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- Painter panel settings: *Clean up...* deletes old previews and images already sent, and can move old Krita documents to
+  the Recycle Bin.
+
 ## 0.3.0 - 2026-12-22
 
 ### Added

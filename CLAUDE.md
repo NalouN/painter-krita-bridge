@@ -18,7 +18,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
 - `painter_plugin/krita_bridge/` : plugin Painter (PySide6, `substance_painter`). `__init__.py` (panneau,
   routage), `bridge_server.py` (TCP), `uv_paintover.py` (mode UV + code partagé : sessions, contrôles des
   messages, `apply_texture`), `view_paintover.py` (mode vue 3D). Modules purs : `obj_uv.py`, `ora.py`, `blend_modes.py`,
-  `storage.py`, `texts.py`, `version.py`, `orbit.py` (caméra), `reproject.py` (numpy). `updates.py` : recherche d'une nouvelle release GitHub.
+  `storage.py`, `texts.py`, `version.py`, `orbit.py` (caméra), `reproject.py` (numpy). `cleanup.py` : fenêtre « Nettoyer ». `updates.py` : recherche d'une nouvelle release GitHub.
 - `krita_plugin/krita_bridge/` : docker Krita (PyQt5, `krita`) qui renvoie tous les calques visibles sauf les
   références (`reference_layers` de `session.json`). `live_area.py`, `fast_png.py` : modules purs du mode Live (`LiveSender`).
   `view_docker.py` + `window_capture.py` : panneau « Vue Painter » (image de la vue 3D).

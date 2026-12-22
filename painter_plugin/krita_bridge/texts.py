@@ -107,12 +107,42 @@ FRENCH = {
         "Peinture retrouvée",
     "Documents":
         "Documents",
-    "Your Krita documents, one folder per paint-over, named by date.\n"
-    "To free some space, delete the folders you no longer need.":
-        "Tes documents Krita : un dossier par paint over, nommé par sa date.\n"
-        "Pour libérer de la place, supprime les dossiers dont tu n'as plus besoin.",
-    "Open the folder ({} GB)":
-        "Ouvrir le dossier ({} Go)",
+    "Opens the folder of your Krita documents: one folder per paint-over, named by date.":
+        "Ouvre le dossier de tes documents Krita : un dossier par paint over, nommé par sa date.",
+    "Open ({} GB)":
+        "Ouvrir ({} Go)",
+    "Clean up...":
+        "Nettoyer...",
+    "Frees the space used by old paint-overs. You choose what to delete.":
+        "Libère la place prise par les anciens paint overs. Tu choisis quoi supprimer.",
+    "Working files ({} GB)":
+        "Fichiers de travail ({} Go)",
+    "Previews and images already sent to Painter, and Krita's backup copies (.ora~). Your Krita documents stay intact, "
+    "and so do files less than 10 minutes old.":
+        "Aperçus et images déjà envoyés à Painter, et copies de secours de Krita (.ora~). Tes documents Krita restent "
+        "intacts, et les fichiers de moins de 10 minutes aussi.",
+    "Painter is busy. Try again in a moment.":
+        "Painter est occupé. Réessaie dans un instant.",
+    "{} Krita document(s) ({} GB)":
+        "{} document(s) Krita ({} Go)",
+    "over 7 days old":
+        "de plus de 7 jours",
+    "over 30 days old":
+        "de plus de 30 jours",
+    "over 90 days old":
+        "de plus de 90 jours",
+    "of any age":
+        "de tout âge",
+    "Moved to the Recycle Bin, so you can restore them. Documents open in Krita, or used by a layer of the open "
+    "Painter project, are always kept. Those of your other projects are not: they could no longer be reopened.":
+        "Déplacés dans la Corbeille, donc récupérables. Les documents ouverts dans Krita, ou liés à un calque du projet "
+        "Painter ouvert, sont toujours gardés. Pas ceux de tes autres projets : ils ne pourraient plus être rouverts.",
+    "Clean up":
+        "Nettoyer",
+    "{} GB freed, {} document(s) in the Recycle Bin":
+        "{} Go libérés, {} document(s) dans la Corbeille",
+    "{} item(s) could not be deleted. Close Krita and try again.":
+        "{} élément(s) n'ont pas pu être supprimés. Ferme Krita et recommence.",
     "Cancel":
         "Annuler",
     "Show Krita":

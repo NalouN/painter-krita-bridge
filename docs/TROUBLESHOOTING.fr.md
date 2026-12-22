@@ -92,9 +92,15 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 ## Nettoyer
 
 Chaque paint over a son dossier, nommé par sa date, dans `%LOCALAPPDATA%\KritaBridge\sessions`. Il peut peser 100 Mo ou plus en 8K
-et n'est jamais supprimé tout seul. Clique sur **Ouvrir le dossier** dans les réglages du panneau Painter et supprime
-ceux dont tu n'as plus besoin : tes projets Painter ne changent pas, mais ces documents Krita ne pourront plus être
-rouverts. Ou, avec Python et le code source, toutes celles de plus de 7 jours :
+et n'est jamais supprimé tout seul. Clique sur **Nettoyer...** dans les réglages du panneau Painter :
+
+- **Fichiers de travail** : aperçus, images déjà envoyées et copies de secours de Krita. Tes documents peuvent toujours
+  être rouverts.
+- **Documents Krita** : dossiers entiers, déplacés dans la Corbeille. Tes projets Painter ne changent pas, mais ces
+  documents ne pourront plus être rouverts, sauf si tu les restaures. Ceux liés à un calque du projet ouvert sont gardés.
+
+Si `élément(s) n'ont pas pu être supprimés` s'affiche, ferme Krita et recommence. Si `Painter est occupé` s'affiche,
+attends la fin du calcul en cours. Autrement, avec Python et le code source, toutes celles de plus de 7 jours :
 
 ```powershell
 python tools/bridge_doctor.py --clean-older 7

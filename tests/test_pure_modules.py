@@ -272,7 +272,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(storage.list_sessions(), ["2026-a", "2026-b"])
         self.assertEqual(storage.session_dir("2026-b"), os.path.join(storage.SESSIONS_ROOT, "2026-b"))
         self.assertEqual(os.listdir(storage.OLD_SESSIONS_ROOT), ["autre"])
-        self.assertEqual(storage.total_size(), 7)
+        self.assertEqual(storage.folder_size(storage.SESSIONS_ROOT), 7)
 
     def test_never_overwrites(self):
         old = self._create(storage.OLD_SESSIONS_ROOT, "2026-a", "ancien")
@@ -281,6 +281,27 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(os.path.isdir(old))
         with open(os.path.join(new, "session.json"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "nouveau")
+
+    def test_work_files_keep_documents_and_last_sent(self):
+        folder = self._create(storage.SESSIONS_ROOT, "2026-a")
+        old = ["krita_live_100.png", "krita_live_100_mask.png", "krita_return_200.png", "krita_return_200_mask.png",
+               "return_color_TS_1.png", "return_mask_TS_1.png", "projected_TS_1.png", "a.ora~"]
+        kept = ["krita_live_300.png", "krita_live_300_mask.png", "krita_return_400.png",  # 400 : envoi incomplet
+                "a.ora", "b.ora~", "basecolor.png", "mesh.obj", "krita_open.txt"]
+        for index, name in enumerate(old + kept):
+            path = os.path.join(folder, name)
+            with open(path, "w", encoding="ascii"):
+                pass
+            if name == "a.ora":
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("mimetype", "image/openraster")
+            os.utime(path, (1000 + index, 1000 + index))
+        self.assertEqual({os.path.basename(path) for path in storage.work_files(folder)}, set(old))
+        with open(os.path.join(folder, "a.ora"), "w", encoding="ascii") as f:
+            f.write("incomplet")  # Krita a planté en enregistrant : la copie de secours est la seule bonne
+        self.assertNotIn("a.ora~", {os.path.basename(path) for path in storage.work_files(folder)})
+        self.assertEqual([os.path.basename(path) for path in storage.last_sent(folder)],
+                         ["krita_live_300.png", "krita_live_300_mask.png"])
 
     @unittest.skipUnless(os.name == "nt", "verrouillage de fichiers Windows")
     def test_open_document_stays_usable(self):

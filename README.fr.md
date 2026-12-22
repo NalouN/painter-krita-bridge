@@ -81,7 +81,7 @@ cadrer. La caméra bouge aussi dans Painter.
 **Reprendre plus tard :** si le texture set a déjà un calque *Krita Paint Over*, **UV Paint Over → Krita** propose de
 rouvrir son document Krita, avec tes calques. Si tu as fermé Krita sans enregistrer, il peut retrouver tes traits,
 réunis dans un seul calque. Les documents ne sont jamais supprimés tout seuls : pour libérer de la
-place, clique sur **Ouvrir le dossier** dans les réglages du panneau Painter et supprime ceux dont tu n'as plus besoin.
+place, clique sur **Nettoyer...** dans les réglages du panneau Painter.
 
 **Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
 Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur ton autre écran.
@@ -122,7 +122,7 @@ Tu peux bouger la caméra de Painter après la capture : la caméra d'origine es
 | 6 | **Échelle** (vue 3D) | Taille du document Krita par rapport au viewport. À 2x ou plus, tu peins plus fin que l'écran |
 | 7 | **Texture (capture)** | Passe les texture sets plus petits en 4K le temps de la capture, pour une image plus nette. *Actuelle* n'y touche pas |
 | 8 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
-| 9 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille |
+| 9 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille. **Nettoyer...** libère de la place |
 | 10 | **État** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons |
 | 11 | **Version** | Affiche un **(!)** orange quand une mise à jour est disponible. Clique dessus pour la télécharger |
 

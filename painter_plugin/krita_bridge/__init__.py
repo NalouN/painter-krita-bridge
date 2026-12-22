@@ -10,12 +10,12 @@ import time
 import traceback
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
-from . import brush_cursor, storage, uv_paintover, view_paintover
+from . import brush_cursor, cleanup, storage, uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
@@ -208,11 +208,16 @@ class BridgeWidget(QWidget):
         grid.addLayout(path_row, row, 1)
 
         self.documents = QPushButton()
-        self.documents.setToolTip(tr("Your Krita documents, one folder per paint-over, named by date.\n"
-                                     "To free some space, delete the folders you no longer need."))
+        self.documents.setToolTip(tr("Opens the folder of your Krita documents: one folder per paint-over, named by date."))
         self.documents.clicked.connect(self._open_documents)
         grid.addWidget(QLabel(tr("Documents")), row + 1, 0)
-        grid.addWidget(self.documents, row + 1, 1)
+        self.clean = QPushButton(tr("Clean up..."))
+        self.clean.setToolTip(tr("Frees the space used by old paint-overs. You choose what to delete."))
+        self.clean.clicked.connect(self._clean_documents)
+        documents_row = QHBoxLayout()
+        documents_row.addWidget(self.documents, 1)
+        documents_row.addWidget(self.clean)
+        grid.addLayout(documents_row, row + 1, 1)
         return box
 
     @staticmethod
@@ -249,7 +254,33 @@ class BridgeWidget(QWidget):
             self._show_documents_size()
 
     def _show_documents_size(self):
-        self.documents.setText(tr("Open the folder ({} GB)").format(round(storage.total_size() / 1e9, 1)))
+        self.documents.setText(tr("Open ({} GB)").format(
+            round(storage.folder_size(storage.SESSIONS_ROOT) / 1e9, 1)))
+
+    def _clean_documents(self):
+        dialog = None
+        try:
+            dialog = cleanup.CleanupDialog(self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            freed, recycled, failed = dialog.run()
+        except uv_paintover.BridgeError as exc:
+            self.set_status(tr("Failed"), COLOR_WARNING, str(exc))
+            return
+        except Exception as exc:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Cleanup failed: {}".format(traceback.format_exc()))
+            self.set_status(tr("Failed"), COLOR_WARNING, tr("Error: {}").format(exc))
+            return
+        finally:
+            if dialog is not None:
+                dialog.deleteLater()
+        self._show_documents_size()
+        done = tr("{} GB freed, {} document(s) in the Recycle Bin").format(round(freed / 1e9, 1), recycled)
+        if failed:
+            self.set_status(done, COLOR_WARNING, tr("{} item(s) could not be deleted. Close Krita and try again.").format(
+                failed))
+        else:
+            self.set_status(done)
 
     def _open_documents(self):
         try:

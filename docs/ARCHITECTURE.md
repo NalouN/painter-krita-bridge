@@ -111,6 +111,12 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 - `_CloseWatcher` (Krita) reçoit la fermeture avant Krita : `_finish_previews()` enregistre le document si Live et `save_on_close` sont
   cochés, et envoie la pleine résolution si Painter n'a qu'un aperçu. Sans Live, Krita pose sa question habituelle.
 
+## Nettoyage
+
+`cleanup.py` (fenêtre) et `storage.work_files()` (choix des fichiers). Jamais touchés : les sessions ouvertes dans Krita ou
+utilisées depuis moins de 10 minutes, le dernier envoi de chaque session (il sert à `recover_document()`), et une copie
+`.ora~` dont le `.ora` est illisible. Les documents vont à la Corbeille, sauf ceux liés à un calque du projet ouvert.
+
 ## Panneau « Vue Painter » (Krita, expérimental)
 
 Caché à chaque démarrage de Krita, même s'il était ouvert à la fermeture (`_wanted`) : il s'ouvre avec le bouton ou le
