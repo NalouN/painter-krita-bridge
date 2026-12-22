@@ -178,8 +178,14 @@ FRENCH = {
         "Erreur : {}",
     "Message too long":
         "Message trop long",
-    "No free port between {} and {}":
-        "Aucun port libre entre {} et {}",
+    "No free port: {}":
+        "Aucun port libre : {}",
+    "This plugin needs Substance 3D Painter {} or later (installed: {}).":
+        "Ce plugin a besoin de Substance 3D Painter {} ou plus récent (installé : {}).",
+    "Each new send makes the Painter project file bigger. When your paint is final, use File > Remove unused "
+    "resources in Painter, then save.":
+        "Chaque nouvel envoi alourdit le fichier du projet Painter. Quand ta peinture est terminée, fais Fichier > "
+        "Supprimer les ressources inutilisées dans Painter, puis enregistre.",
     "JSON object expected":
         "objet JSON attendu",
     "Invalid message: {}":

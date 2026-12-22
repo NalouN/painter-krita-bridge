@@ -19,6 +19,8 @@ from . import obj_uv, ora, storage
 from .texts import tr
 
 METADATA_CONTEXT = "krita_bridge"
+MIN_PAINTER = 11  # TextureSet.name est une propriété depuis cette version
+SENDS_BETWEEN_HINTS = 10  # rappel sur la taille du projet
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
 OPEN_MARKER = "krita_open.txt"  # gardé ouvert par le plugin Krita tant que le document l'est
@@ -43,6 +45,9 @@ _mesh_cache = {}
 # Dernier envoi UV reçu pendant que Painter était occupé (complet ou aperçu Live) : {session_id: fonction}.
 # Chaque envoi contient tout le paint over, donc le plus récent remplace les précédents.
 _pending = {}
+
+# Non vide si des images ont été ajoutées au projet depuis le dernier ``size_hint``.
+_new_images = []
 
 # Documents que Krita est en train d'ouvrir : {session_id: heure de l'ouverture}
 _opening = {}
@@ -78,6 +83,10 @@ def safe_name(name):
 
 
 def check_ready(krita_path):
+    installed = sp.application.version_info()
+    if installed[0] < MIN_PAINTER:
+        raise BridgeError(tr("This plugin needs Substance 3D Painter {} or later (installed: {}).").format(
+            MIN_PAINTER, ".".join(map(str, installed))))
     if not sp.project.is_open():
         raise BridgeError(tr("No project is open."))
     if not krita_path or not os.path.isfile(krita_path):
@@ -520,6 +529,39 @@ def _stored_layers():
         return {}
 
 
+def _already_applied(layer_key, digest, channel_id):
+    """Vrai si le calque affiche déjà ces images : les réimporter alourdirait le projet pour rien.
+
+    Les images du calque sont relues, car une annulation dans Painter ne change pas les métadonnées."""
+    entry = _stored_layers().get(layer_key, {})
+    layer, mask_fill = _find_node(entry.get("layer")), _find_node(entry.get("mask_fill"))
+    if layer is None or mask_fill is None or entry.get("digest") != digest:
+        return False
+    try:
+        sources = (layer.get_source(getattr(sp.textureset.ChannelType, channel_id)), mask_fill.get_source(None))
+        return [source.resource_id.url() for source in sources] == entry.get("images")
+    except Exception:  # pylint: disable=broad-except
+        return False  # calque modifié à la main : tout réappliquer
+
+
+def size_hint():
+    """Rappel affiché dans Krita de temps en temps : Painter garde les images des envois précédents, et son API ne
+    permet pas de les supprimer."""
+    if not _new_images:
+        return ""
+    _new_images.clear()
+    metadata = sp.project.Metadata(METADATA_CONTEXT)
+    try:
+        sends = int(metadata.get("sends") or 0) + 1
+        metadata.set("sends", sends % SENDS_BETWEEN_HINTS)
+        if sends < SENDS_BETWEEN_HINTS:
+            return ""
+    except Exception:  # pylint: disable=broad-except
+        return ""  # simple rappel : ne pas faire échouer l'envoi
+    return " " + tr("Each new send makes the Painter project file bigger. When your paint is final, use File > "
+                    "Remove unused resources in Painter, then save.")
+
+
 def layer_exists(layer_key):
     return _find_node(_stored_layers().get(layer_key, {}).get("layer")) is not None
 
@@ -559,6 +601,9 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
     ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images
     de plusieurs calques envoyés dans la même seconde.
     """
+    digest = storage.digest(filter(None, (image_path, mask_path)), width, height, blend_mode, channel_id)
+    if _already_applied(layer_key, digest, channel_id):
+        return
     session_dir = storage.session_dir(session_id)
     stamp = time.strftime("%H%M%S") + file_suffix
     color, mask = _split_color_and_mask(image_path, width, height, mask_path)
@@ -575,7 +620,9 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
         color_path, sp.resource.Usage.TEXTURE, base_name + "_color_" + stamp, "krita_bridge")
     mask_res = sp.resource.import_project_resource(
         mask_path, sp.resource.Usage.TEXTURE, base_name + "_mask_" + stamp, "krita_bridge")
-    _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode, channel_id)
+    _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode, channel_id,
+               digest)
+    _new_images.append(True)
 
 
 def _use_raw_values(source):
@@ -590,8 +637,9 @@ def _use_raw_values(source):
 
 
 def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode="Normal",
-               channel_id=DEFAULT_CHANNEL):
-    """Crée ou met à jour le fill layer ``layer_key`` avec ces deux ressources."""
+               channel_id=DEFAULT_CHANNEL, digest=None):
+    """Crée ou met à jour le fill layer ``layer_key`` avec ces deux ressources. ``digest`` : voir
+    ``_already_applied`` ; None pour un aperçu."""
     layers = _stored_layers()
     entry = layers.get(layer_key, {})
     layer = _find_node(entry.get("layer"))
@@ -618,10 +666,12 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
         source = layer.set_source(channel, color_res.identifier())
         if CHANNELS[channel_id].gray:
             _use_raw_values(source)
-        mask_fill.set_source(None, mask_res.identifier())
+        mask_source = mask_fill.set_source(None, mask_res.identifier())
 
     layers[layer_key] = {"layer": int(layer.uid()), "mask_fill": int(mask_fill.uid()),
                          "blend": blend_mode}
+    if digest is not None:
+        layers[layer_key].update(digest=digest, images=[s.resource_id.url() for s in (source, mask_source)])
     sp.project.Metadata(METADATA_CONTEXT).set("layers", layers)
 
 
@@ -630,7 +680,7 @@ def handle_return(message):
     session = session_for_message(message, "uv")
     image_path = checked_image(message.get("image"), session)
     mask_path = checked_image(message["mask"], session) if message.get("mask") else None
-    return _apply_or_defer(session, lambda: _apply(session, image_path, mask_path))
+    return _apply_or_defer(session, lambda: _apply(session, image_path, mask_path)) + size_hint()
 
 
 def _apply_or_defer(session, apply):

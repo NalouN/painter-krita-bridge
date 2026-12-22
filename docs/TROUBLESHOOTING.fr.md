@@ -27,6 +27,11 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Panneau invisible dans Painter | *Window > Views > Krita Bridge*. |
 | Docker absent dans Krita | *Python Plugin Manager* > cocher *Krita Bridge*, **redémarrer Krita**, puis *Settings > Dockers*. |
 | « Ce dossier existe déjà et n'a pas été installé par ce programme » | Un dossier `krita_bridge` a été copié à la main : supprime-le, puis relance `Install.bat`. |
+| `Substance 3D Painter … est trop ancien` / `Ce plugin a besoin de Substance 3D Painter 11 ou plus récent` | Mets Painter à jour. Le plugin est testé sur la 12.2. |
+| `Krita … n'est pas encore géré` / `Ce plugin a besoin de Krita 5` | Krita 6 utilise une autre version de Qt. Installe Krita 5.3 depuis krita.org, puis choisis son `krita.exe` dans le panneau de Painter si besoin. |
+| `Krita … n'a pas été testé` | Simple avertissement. Passe à Krita 5.3 si quelque chose ne marche pas. |
+| `Le Krita du Microsoft Store n'est pas géré` | Il range ses réglages et ses plugins dans un dossier à part. Installe la version gratuite de krita.org, puis relance `Install.bat`. |
+| `Aucun port libre` dans le log de Painter, et pas de panneau | Windows a refusé toutes les connexions locales. Redémarre l'ordinateur, puis vérifie ton pare-feu ou ton antivirus. |
 | Code modifié sans effet | Painter et Krita gardent le code en mémoire : redémarre-les. |
 
 ## Côté Painter (statut du panneau)
@@ -74,6 +79,8 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Mouvement de caméra invalide` | Les deux plugins n'ont pas la même version : relance `Install.bat`, puis redémarre Painter et Krita. |
 | `Action inconnue : locate_view` ou `move_view` | Painter utilise encore l'ancienne version du plugin : redémarre Painter. |
 | `Ce message ne correspond pas au mode de la session` | `session.json` a été modifié ou copié d'une autre session. Relance une session. |
+| `Le format .ora ne peut pas garder ces calques ou masques` | Choisis *Oui* : le document est enregistré en `.kra` à côté du `.ora`, avec tous tes calques. Avec *Non*, les masques et calques de filtre ont disparu à la réouverture, et les calques de remplissage, vectoriels ou clones deviennent des calques de peinture. |
+| `Chaque nouvel envoi alourdit le fichier du projet Painter` | Painter garde les images des envois précédents. Quand ta peinture est terminée, fais *Fichier > Supprimer les ressources inutilisées* dans Painter, puis enregistre. C'est irréversible, et cela retire aussi tes propres ressources inutilisées. |
 | `Impossible d'écrire …` | Disque plein, ou `%LOCALAPPDATA%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
 | `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |
 | `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |

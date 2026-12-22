@@ -76,7 +76,12 @@ def send_message(port, message, timeout=10.0):
 
 def find_bridge_port(timeout=1.0):
     """Renvoie (port, réponse) du premier port qui répond au ping, ou (None, None)."""
-    for port in range(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE):
+    ports = list(range(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE))
+    try:
+        ports.append(int(load_session()[0]["port"]))  # port choisi par Windows si toute la plage est réservée
+    except (SystemExit, OSError, ValueError, KeyError, TypeError):
+        pass
+    for port in dict.fromkeys(ports):
         try:
             reply = send_message(port, {"action": "ping"}, timeout=timeout)
         except OSError:

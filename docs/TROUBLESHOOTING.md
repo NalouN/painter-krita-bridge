@@ -20,6 +20,11 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | No panel in Painter | *Window > Views > Krita Bridge*. |
 | No panel in Krita | *Python Plugin Manager* > check *Krita Bridge*, **restart Krita**, then *Settings > Dockers*. |
 | "This folder already exists and was not created by this installer" | A `krita_bridge` folder was copied by hand: delete it, then run `Install.bat` again. |
+| `Substance 3D Painter … is too old` / `This plugin needs Substance 3D Painter 11 or later` | Update Painter. The plugin is tested on 12.2. |
+| `Krita … is not supported yet` / `This plugin needs Krita 5` | Krita 6 uses another version of Qt. Install Krita 5.3 from krita.org; then choose its `krita.exe` in the Painter panel if needed. |
+| `Krita … is untested` | Only a warning. Update to Krita 5.3 if something does not work. |
+| `Krita from the Microsoft Store is not supported` | It keeps its settings and plugins in a separate folder. Install the free version from krita.org, then run `Install.bat` again. |
+| `No free port` in the Painter log, and no panel | Windows refused every local connection. Restart the computer, then check your firewall or antivirus. |
 | Code changes have no effect | Painter and Krita keep the code in memory: restart them. |
 
 ## In Painter (panel status)
@@ -68,6 +73,8 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Invalid camera movement` | The two plugins have different versions: run `Install.bat` again, then restart Painter and Krita. |
 | `Unknown action: locate_view` or `move_view` | Painter still runs the old version of the plugin: restart Painter. |
 | `This message does not match the session mode` | `session.json` was changed or copied from another session. Start a new session. |
+| `The .ora format cannot keep these layers or masks` | Choose *Yes*: the document is saved as `.kra` next to the `.ora`, with all your layers. With *No*, masks and filter layers are missing when you reopen it, and fill, vector or clone layers become paint layers. |
+| `Each new send makes the Painter project file bigger` | Painter keeps the images of previous sends. When your paint is final, use *File > Remove unused resources* in Painter, then save. This can't be undone, and also removes your own unused resources. |
 | `Could not write …` | The disk is full, or `%LOCALAPPDATA%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |
 | `This session's Painter project is no longer open` | Open the same project in Painter, then send again. |

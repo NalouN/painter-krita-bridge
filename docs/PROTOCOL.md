@@ -1,7 +1,7 @@
 # Protocole Krita → Painter
 
-Transport : TCP sur `127.0.0.1`. Painter écoute sur le premier port libre entre **52817 et 52836** et l'écrit
-dans `session.json` (`port`).
+Transport : TCP sur `127.0.0.1`. Painter écoute sur le premier port libre entre **52817 et 52836**, ou sur un port
+choisi par Windows si toute la plage est prise ou réservée (Hyper-V, WSL, Docker), et l'écrit dans `session.json` (`port`).
 
 Une connexion = **une requête**. Le client envoie un objet JSON en UTF-8, sur une seule ligne terminée par `\n`.
 Painter répond par une ligne `{"ok": bool, "message": str}\n`, puis ferme la connexion. Tout ce qui suit la première

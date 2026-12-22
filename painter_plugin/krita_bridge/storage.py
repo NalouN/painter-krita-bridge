@@ -2,6 +2,7 @@
 
 Jusqu'à la 0.2.0, elles étaient dans le dossier temporaire, que Windows peut nettoyer.
 """
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,17 @@ def move_old_sessions():
         except OSError:
             left += 1
     return moved, left
+
+
+def digest(paths, *details):
+    """Empreinte d'un envoi : contenu des images et réglages qui changent le résultat."""
+    result = hashlib.blake2b(repr(details).encode("utf-8"), digest_size=16)
+    for path in paths:
+        with open(path, "rb") as f:
+            while chunk := f.read(1 << 20):
+                result.update(chunk)
+        result.update(b"|")
+    return result.hexdigest()
 
 
 def folder_size(folder):

@@ -170,11 +170,18 @@ en UV, l'ordre compte : le guide, puis l'image de départ).
 Krita retrouve la session grâce au `session.json` placé à côté du document ouvert. Il faut donc enregistrer
 dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
 
+Le .ora ne garde ni les masques ni certains calques (`NOT_KEPT_IN_ORA` dans `docker.py`). `_offer_kra()` propose alors un
+`.kra` dans le même dossier, après un enregistrement ou à la fermeture ; la fermeture avec Live le fait sans
+question. Le `.ora` reste, et `latest_document()` rouvre le plus récent des deux.
+
 ## Persistance côté Painter
 
-- Métadonnées du projet, contexte `krita_bridge`, clé `layers` : `{clé: {layer: uid, mask_fill: uid, blend: mode}}`.
+- Métadonnées du projet, contexte `krita_bridge`, clé `layers` : `{clé: {layer: uid, mask_fill: uid, blend: mode,
+  digest, images}}`. `digest` et `images` (absents après un aperçu Live) évitent de réimporter un envoi identique au précédent.
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
+- Même contexte, clé `sends` : envois importés depuis le dernier rappel sur la taille du projet (`size_hint()`). L'API de
+  Painter ne permet pas de supprimer les anciennes images.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
   - réglages du panneau : `krita_path`, `uv_channel`, `uv_resolution`, `view_scale`, `capture_resolution`,
     `settings_open` (section Réglages dépliée) ;

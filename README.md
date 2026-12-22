@@ -33,7 +33,8 @@ layer. No more exporting, reimporting and realigning textures by hand.
 
 ## Install
 
-You need Windows 10/11, Substance 3D Painter **12.2** and Krita **5.3**. Other versions are untested.
+You need Windows 10/11, Substance 3D Painter **12.2** and Krita **5.3** from [krita.org](https://krita.org/en/download/).
+Painter 11 may work but is untested. Painter 10 and older, Krita 6 and the Microsoft Store version of Krita are not supported.
 
 1. **[Download krita-bridge.zip](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** (about 13 MB)
    and extract it (right-click > *Extract All*).
@@ -85,6 +86,9 @@ its own Krita document and comes back as its own fill layer, so you can keep bot
 reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
 into one layer. Documents are never deleted automatically: to free some space, click
 **Clean up...** in the Painter panel settings.
+
+**Masks, filter, fill or vector layers:** the document opens as `.ora`, a format that cannot keep them. When you use one, the
+plugin offers to save the document as `.kra`: accept, and everything is kept. Ctrl+S still sends your paint to Painter.
 
 **Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
 window when you start a session. Move it to your other screen.
@@ -150,6 +154,8 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 - UV: Base Color and Roughness only. 3D view: Base Color only. No UDIM.
 - The Krita document must stay in 8-bit RGBA.
 - Windows only.
+- The Painter project file grows with each new send, because Painter keeps the previous images. When your paint is final,
+  use *File > Remove unused resources* in Painter, then save. This removes every unused resource, including your own.
 - Krita documents can take 100 MB or more each in 8K, and are never deleted automatically.
 
 Ideas for later: other channels (height, metallic...), UDIM, macOS and Linux.

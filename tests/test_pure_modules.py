@@ -334,6 +334,18 @@ class StorageTests(unittest.TestCase):
         self.assertFalse(last_sent_removed({"sent": 1300}))
         self.assertFalse(last_sent_removed({"sent": 1105}, ora_time=None))
 
+    def test_digest_depends_on_content_and_details(self):
+        paths = []
+        for name, content in (("a.png", b"1"), ("b.png", b"1"), ("c.png", b"2")):
+            paths.append(os.path.join(os.path.dirname(storage.SESSIONS_ROOT), name))
+            with open(paths[-1], "wb") as f:
+                f.write(content)
+        first, same, other = paths
+        self.assertEqual(storage.digest([first], 1024, "Normal"), storage.digest([same], 1024, "Normal"))
+        self.assertNotEqual(storage.digest([first], 1024, "Normal"), storage.digest([other], 1024, "Normal"))
+        self.assertNotEqual(storage.digest([first], 1024, "Normal"), storage.digest([first], 1024, "Multiply"))
+        self.assertNotEqual(storage.digest([first, other]), storage.digest([other, first]))
+
     def test_unused_documents(self):
         self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990}, saved=False)))
         self.assertFalse(storage.is_unused(self._session({})))

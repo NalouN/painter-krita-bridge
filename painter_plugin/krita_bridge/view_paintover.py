@@ -20,7 +20,7 @@ from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
 from .uv_paintover import (BridgeError, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
                            _png_bytes, apply_texture, check_ready, checked_image, delete_layers, layer_exists,
-                           new_session, open_in_krita, safe_name, save_png, session_for_message)
+                           new_session, open_in_krita, safe_name, save_png, session_for_message, size_hint)
 
 LAYER_NAME = "Krita View Paint Over"
 CHECK_COLOR = QColor(255, 60, 200)
@@ -921,4 +921,4 @@ def handle_return(message):
                 sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
         sp.project.execute_when_not_busy(deferred)
         return tr("Painter is busy: the projection will run as soon as possible.")
-    return _apply(session, layers)
+    return _apply(session, layers) + size_hint()

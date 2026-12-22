@@ -34,7 +34,10 @@ class BridgeServer(QObject):
         for port in range(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE):
             if self._server.listen(QHostAddress(QHostAddress.SpecialAddress.LocalHost), port):
                 return port
-        raise RuntimeError(tr("No free port between {} and {}").format(DEFAULT_PORT, DEFAULT_PORT + PORT_RANGE - 1))
+        # Hyper-V, WSL ou Docker peuvent réserver toute la plage : Windows choisit alors un port libre.
+        if self._server.listen(QHostAddress(QHostAddress.SpecialAddress.LocalHost), 0):
+            return self._server.serverPort()
+        raise RuntimeError(tr("No free port: {}").format(self._server.errorString()))
 
     def stop(self):
         self._server.close()

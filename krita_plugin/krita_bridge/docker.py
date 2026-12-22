@@ -34,6 +34,11 @@ LIVE_KEPT_PREVIEWS = 20  # aperçus gardés sur le disque ; les plus anciens son
 LIVE_SIZES = [("1K", 1024), ("2K", 2048)]  # l'envoi normal (Ctrl+S) garde la pleine résolution
 DEFAULT_LIVE_SIZE = 2048
 
+# Vérifié sur Krita 5.3.1 : en .ora, masques et calques de filtre disparaissent ; les calques de remplissage, vectoriels
+# et clones deviennent de simples calques de peinture.
+NOT_KEPT_IN_ORA = ("transparencymask", "filtermask", "transformmask", "colorizemask", "filterlayer", "filllayer",
+                   "vectorlayer", "clonelayer", "filelayer")
+
 _dockers = []
 _last_status = {}  # session_id -> dernier état affiché, retrouvé en revenant sur le document
 
@@ -668,6 +673,7 @@ def _is_black(image):
 
 _live_senders = []
 _finishing = []  # non vide pendant l'enregistrement et l'envoi final faits à la fermeture
+_ora_accepted = set()  # identifiants des calques que l'utilisateur accepte de perdre en .ora
 _save_failed = set()  # sessions dont l'enregistrement à la fermeture a échoué
 _open_markers = {}  # dossier de session -> fichier gardé ouvert
 
@@ -723,6 +729,71 @@ def _send(doc, saved=False, timeout=TIMEOUT_S):
         _report(doc, tr("Sent at {}").format(time.strftime("%H:%M")), message=reply)
 
 
+def _lost_in_ora(doc):
+    """Calques et masques que l'enregistrement en .ora ne garderait pas, sauf ceux que l'utilisateur accepte de
+    perdre. Vide pour un .kra."""
+    if not doc.fileName().lower().endswith(".ora"):
+        return []
+    return [node for node, _ in _walk(doc.topLevelNodes())
+            if node.type() in NOT_KEPT_IN_ORA and node.uniqueId().toString() not in _ora_accepted]
+
+
+def _save_as_kra(doc):
+    """Enregistre en .kra à côté du .ora, qui reste intact ; Krita continue ensuite avec le .kra."""
+    ora_path = doc.fileName()
+    base, number = os.path.splitext(ora_path)[0], 1
+    path = base + ".kra"
+    while os.path.exists(path):  # une version plus ancienne, peut-être avec d'autres calques
+        number += 1
+        path = "{}_{}.kra".format(base, number)
+    batchmode = doc.batchmode()
+    doc.setBatchmode(True)
+    _finishing.append(True)  # pas d'envoi automatique : l'appelant s'en charge si besoin
+    saved = False
+    try:
+        for _ in range(2):  # le premier essai peut échouer si un calque vient d'être recalculé
+            doc.waitForDone()
+            saved = doc.saveAs(path) and os.path.isfile(path)
+            if saved:
+                break
+    finally:
+        _finishing.pop()
+        doc.setBatchmode(batchmode)
+        if not saved:
+            doc.setFileName(ora_path)
+    return saved
+
+
+def _offer_kra(doc):
+    """Propose le .kra si le .ora perdrait des calques. Vrai si le document est maintenant enregistré en .kra.
+
+    Après un refus, ne redemande que pour de nouveaux calques."""
+    lost = _lost_in_ora(doc) if session_for(doc)[0] is not None else []
+    if not lost:
+        return False
+    names = ", ".join(node.name() for node in lost[:5]) + ("..." if len(lost) > 5 else "")
+    answer = QMessageBox.question(None, "Krita Bridge", tr(
+        "The .ora format cannot keep these layers or masks: {}. They would be missing or merged when you reopen "
+        "the document.\n\nSave it as .kra to keep everything? Ctrl+S will still send your paint to Painter.").format(
+            names), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+    if answer != QMessageBox.Yes:
+        _ora_accepted.update(node.uniqueId().toString() for node in lost)
+        return False
+    if _save_as_kra(doc):
+        return True
+    QMessageBox.warning(None, "Krita Bridge", tr(
+        "Krita could not save the document. Save it under another name to keep your layers."))
+    return False
+
+
+def _offer_kra_for(target):
+    """Comme ``_offer_kra``, pour le document enregistré sous ``target`` s'il est encore ouvert."""
+    for doc in Krita.instance().documents():
+        if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
+            _offer_kra(doc)
+            return
+
+
 def _save_on_close(doc, session_id):
     """Enregistre ``doc`` sans question ni nouvel envoi. Faux en cas d'échec : Krita posera alors sa question."""
     if session_id in _save_failed:
@@ -730,7 +801,10 @@ def _save_on_close(doc, session_id):
     batchmode = doc.batchmode()
     doc.setBatchmode(True)
     try:
-        saved = doc.save() and not doc.modified()
+        if _lost_in_ora(doc):
+            saved = _save_as_kra(doc) and not doc.modified()
+        else:
+            saved = doc.save() and not doc.modified()
     finally:
         doc.setBatchmode(batchmode)
     if not saved:
@@ -740,19 +814,37 @@ def _save_on_close(doc, session_id):
     return saved
 
 
+def _send_closing(doc, session):
+    """Envoi automatique d'un document que le plugin vient d'enregistrer à la fermeture, comme après un Ctrl+S."""
+    if not _auto_send_enabled():
+        return
+    _send(doc, saved=True, timeout=CLOSING_TIMEOUT_S)
+    message, error = _last_status[session["session_id"]][2:]
+    if error:
+        QMessageBox.warning(None, "Krita Bridge", message)
+
+
 def _finish_previews(documents):
     """Ces documents se ferment. Avec Live, les enregistre si l'option est cochée. Si Painter n'en a qu'un aperçu,
     envoie la pleine résolution."""
     live = _live()
     for doc in documents:
         session, _ = session_for(doc)
-        if session is None or session.get("mode") != "uv":
+        if session is None:
+            continue
+        if session.get("mode") != "uv":
+            if doc.modified() and _offer_kra(doc):
+                _send_closing(doc, session)
             continue
         session_id = session["session_id"]
         needs_final = live.needs_final(doc, session)  # avant d'enregistrer : dépend de doc.modified()
         saved = not doc.modified()
         if live.enabled and _save_on_close_enabled() and not saved:
             saved = _save_on_close(doc, session_id)
+        elif not saved:
+            saved = _offer_kra(doc)  # sinon Krita enregistrerait en .ora
+            if saved and not needs_final:
+                _send_closing(doc, session)
         if not needs_final:
             continue
         _send(doc, saved=saved, timeout=CLOSING_TIMEOUT_S)
@@ -840,13 +932,15 @@ class KritaBridgeExtension(Extension):
         action.triggered.connect(_send_active_document)
 
     def _on_image_saved(self, filename):
-        if _finishing or not _auto_send_enabled():
+        if _finishing:
             return
         target = os.path.normcase(os.path.abspath(filename))
         for doc in Krita.instance().documents():
             if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
                 if session_for(doc)[0] is not None:
-                    _send(doc, saved=True)
+                    if _auto_send_enabled():
+                        _send(doc, saved=True)
+                    QTimer.singleShot(0, lambda: _offer_kra_for(target))  # une fois l'enregistrement terminé
                 return
 
 

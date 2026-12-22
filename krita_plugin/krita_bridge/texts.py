@@ -54,6 +54,12 @@ FRENCH = {
         "Live arrêté",
     "Krita could not save the document. Save it under another name to keep your layers.":
         "Krita n'a pas pu enregistrer le document. Enregistre-le sous un autre nom pour garder tes calques.",
+    "The .ora format cannot keep these layers or masks: {}. They would be missing or merged when you reopen "
+    "the document.\n\nSave it as .kra to keep everything? Ctrl+S will still send your paint to Painter.":
+        "Le format .ora ne peut pas garder ces calques ou masques : {}. Ils auraient disparu ou seraient fusionnés à "
+        "la réouverture.\n\nEnregistrer en .kra pour tout garder ? Ctrl+S enverra toujours ta peinture à Painter.",
+    "This plugin needs Krita 5 (PyQt5). It does not work with Krita 6 yet.":
+        "Ce plugin a besoin de Krita 5 (PyQt5). Il ne marche pas encore avec Krita 6.",
     "Painter only has a preview of your painting, but the Krita document is saved. To send it later, "
     "click UV Paint Over in Painter, reopen the document and press Ctrl+S.":
         "Painter n'a qu'un aperçu de ta peinture, mais le document Krita est enregistré. Pour l'envoyer plus tard, "

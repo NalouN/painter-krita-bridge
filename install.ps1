@@ -16,6 +16,7 @@ param(
     [string]$PainterDocsDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Adobe\Adobe Substance 3D Painter'),
     [string]$PykritaDir = (Join-Path $env:APPDATA 'krita\pykrita'),
     [string]$KritaRc = (Join-Path $env:LOCALAPPDATA 'kritarc'),
+    [string]$PackagesDir = (Join-Path $env:LOCALAPPDATA 'Packages'),
     [string]$PainterKey = 'HKCU:\Software\Adobe\Adobe Substance 3D Painter\python_plugins\krita_bridge',
     [string]$SettingsKey = 'HKCU:\Software\KritaBridge\SubstancePainter'
 )
@@ -23,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $marker = '.installed_by_krita_bridge'
 $numpyVersion = '2.2.6'
+$minPainter = 11  # comme MIN_PAINTER dans uv_paintover.py
+$maxKrita = 5     # Krita 6 utilise PyQt6
 
 if (-not $Link -and -not $Copy) { $Link = Test-Path -LiteralPath (Join-Path $root '.git') }
 
@@ -90,6 +93,46 @@ function Find-PainterDir {
     }
     $found = $paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     if ($found) { Split-Path $found }
+}
+
+function Get-Version($exe) {
+    $info = (Get-Item -LiteralPath $exe).VersionInfo
+    New-Object Version $info.FileMajorPart, $info.FileMinorPart
+}
+
+function Test-StoreKrita {
+    # La version du Microsoft Store range ses reglages et ses plugins dans son propre dossier.
+    [bool](Get-ChildItem -LiteralPath $PackagesDir -Directory -Filter '49800Krita_*' -ErrorAction SilentlyContinue)
+}
+
+# Previent si une version ne convient pas. Renvoie $true si le plugin ne peut pas marcher avec elle.
+function Test-Versions($painterDir, $krita) {
+    $blocked = $false
+    # Version 0.0 : illisible, ne rien affirmer.
+    if ($painterDir) {
+        $version = Get-Version (Join-Path $painterDir 'Adobe Substance 3D Painter.exe')
+        if ($version.Major -gt 0 -and $version.Major -lt $minPainter) {
+            $blocked = $true
+            Write-Note (T "Substance 3D Painter $version is too old: this plugin needs version $minPainter or later (tested on 12.2)." `
+                "Substance 3D Painter $version est trop ancien : ce plugin a besoin de la version $minPainter ou plus (teste sur 12.2).")
+        }
+    }
+    if ($krita) {
+        $version = Get-Version $krita
+        if ($version.Major -gt $maxKrita) {
+            $blocked = $true
+            Write-Note (T "Krita $version is not supported yet: install Krita 5.3 from krita.org." `
+                "Krita $version n'est pas encore gere : installe Krita 5.3 depuis krita.org.")
+        } elseif ($version.Major -gt 0 -and $version -lt [Version]'5.3') {
+            Write-Note (T "Krita $version is untested: update to Krita 5.3 if something does not work." `
+                "Krita $version n'a pas ete teste : passe a Krita 5.3 si quelque chose ne marche pas.")
+        }
+    } elseif (Test-StoreKrita) {
+        $blocked = $true
+        Write-Note (T 'Krita from the Microsoft Store is not supported: it keeps its settings elsewhere. Install the free version from krita.org, then run this again.' `
+            'Le Krita du Microsoft Store n''est pas gere : il range ses reglages ailleurs. Installe la version gratuite de krita.org, puis relance.')
+    }
+    return $blocked
 }
 
 # --------------------------------------------------------------------------- fichiers
@@ -190,7 +233,14 @@ function Invoke-Install {
     }
     Wait-AppsClosed
     $painterDir = Find-PainterDir
-    $krita = Find-Krita
+    # Le chemin deja choisi dans Painter passe avant : c'est ce Krita que Painter ouvre.
+    $krita = (Get-ItemProperty -LiteralPath $SettingsKey -ErrorAction SilentlyContinue).krita_path
+    if (-not $krita -or $krita -match '\\WindowsApps\\' -or -not (Test-Path -LiteralPath $krita) -or
+        (Get-Version $krita).Major -gt $maxKrita) {
+        $found = Find-Krita
+        if ($found) { $krita = $found }
+        elseif ($krita -match '\\WindowsApps\\' -or -not $krita -or -not (Test-Path -LiteralPath $krita)) { $krita = $null }
+    }
 
     Install-Folder $painterDest (Join-Path $root 'painter_plugin\krita_bridge')
     Set-RegValue $PainterKey 'launch_at_start' 'on'  # equivaut a cocher krita_bridge dans le menu Python
@@ -206,15 +256,20 @@ function Invoke-Install {
         'numpy non installe : le mode UV marche, pas la vue 3D. Verifie ta connexion, puis relance.') }
 
     if ($krita) {
-        $saved = (Get-ItemProperty -LiteralPath $SettingsKey -ErrorAction SilentlyContinue).krita_path
-        if (-not $saved -or -not (Test-Path -LiteralPath $saved)) { Set-RegValue $SettingsKey 'krita_path' $krita }
+        Set-RegValue $SettingsKey 'krita_path' $krita
         Write-Ok (T "Krita found: $krita" "Krita trouve : $krita")
     } else { Write-Note (T 'Krita not found. Install it (krita.org) or set the path to krita.exe in the Painter panel.' `
         'Krita introuvable. Installe-le (krita.org) ou indique krita.exe dans le panneau de Painter.') }
     if (-not $painterDir) { Write-Note (T 'Substance 3D Painter not found in its usual location. The plugin was installed anyway.' `
         'Substance 3D Painter introuvable a son emplacement habituel. Le plugin est installe quand meme.') }
+    $blocked = Test-Versions $painterDir $krita
 
     Write-Host ''
+    if ($blocked) {
+        Write-Host (T 'Installed, but it will not work until you fix the point marked [!] above.' `
+            'Installe, mais il ne marchera pas tant que le point marque [!] ci-dessus n''est pas regle.') -ForegroundColor Yellow
+        return
+    }
     Write-Host (T 'All set! Open a project in Painter: the Krita Bridge panel is there.' `
         'C''est pret ! Ouvre un projet dans Painter : le panneau Krita Bridge est la.') -ForegroundColor Cyan
     Write-Host (T '(Panel hidden? Window > Views > Krita Bridge)' '(Panneau cache ? Window > Views > Krita Bridge)')

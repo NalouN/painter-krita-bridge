@@ -63,6 +63,18 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
       trait garde les anciens dans Painter.
 - [ ] Idem après avoir relancé Painter, et avec le document déjà ouvert dans Krita (Krita passe devant, pas de doublon).
 
+### Masques et .kra
+- [ ] Masque de transparence, puis Ctrl+S : la peinture part, puis Krita propose le `.kra`. Oui : l'onglet passe en `.kra`,
+      et le Ctrl+S suivant envoie sans reposer la question.
+- [ ] Fermer Krita, puis UV Paint Over > rouvrir : c'est le `.kra`, avec le masque.
+- [ ] Non : la question ne revient pas pour ce document.
+- [ ] Calque de remplissage ou vectoriel, puis Ctrl+S : Krita propose aussi le `.kra`.
+- [ ] Live et masque, puis fermer Krita : enregistré en `.kra` sans question.
+
+### Taille du projet
+- [ ] Deux Ctrl+S sans rien changer : une seule paire d'images dans les ressources du projet.
+- [ ] Au 10e envoi différent, Krita affiche le rappel. *Supprimer les ressources inutilisées* ne change pas le calque.
+
 ### Panneau Vue Painter
 - [ ] « Afficher la vue de Painter » ouvre le panneau ; seule la vue 3D est montrée, sans les barres de Painter.
 - [ ] Fermer Krita avec le panneau ouvert, puis le relancer : le panneau reste caché, y compris en ouvrant un document.
@@ -92,6 +104,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 
 ### Installation
 - [ ] `Install.bat` depuis le zip décompressé : plugin actif dans les deux logiciels, sans rien cocher.
+- [ ] Krita du Microsoft Store seul, ou Krita 6 : l'installeur prévient et n'affiche pas « C'est prêt ».
 - [ ] `Uninstall.bat` retire tout ; les projets Painter s'ouvrent toujours.
 
 ### Panneau Painter

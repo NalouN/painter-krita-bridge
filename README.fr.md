@@ -31,7 +31,8 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 
 ## Installation
 
-Il faut Windows 10/11, Substance 3D Painter **12.2** et Krita **5.3**. Les autres versions n'ont pas été testées.
+Il faut Windows 10/11, Substance 3D Painter **12.2** et Krita **5.3** depuis [krita.org](https://krita.org/fr/download/).
+Painter 11 peut marcher, mais n'a pas été testé. Painter 10 et plus anciens, Krita 6 et le Krita du Microsoft Store ne sont pas gérés.
 
 1. **[Télécharge krita-bridge.zip](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** (environ 13 Mo)
    et décompresse-le (clic droit > *Extraire tout*).
@@ -86,6 +87,10 @@ canal ouvre son propre document Krita et revient dans son propre fill layer : tu
 rouvrir son document Krita, avec tes calques. Si tu as fermé Krita sans enregistrer, il peut retrouver tes traits,
 réunis dans un seul calque. Les documents ne sont jamais supprimés tout seuls : pour libérer de la
 place, clique sur **Nettoyer...** dans les réglages du panneau Painter.
+
+**Masques, calques de filtre, de remplissage ou vectoriels :** le document s'ouvre en `.ora`, un format qui ne peut pas les
+garder. Quand tu en utilises, le plugin propose d'enregistrer en `.kra` : accepte, et tout est gardé. Ctrl+S envoie
+toujours ta peinture à Painter.
 
 **Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
 Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur ton autre écran.
@@ -152,6 +157,9 @@ Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fer
 - UV : Base Color et Roughness uniquement. Vue 3D : Base Color uniquement. Pas d'UDIM.
 - Le document Krita doit rester en RGBA 8 bits.
 - Windows uniquement.
+- Le fichier du projet Painter grossit à chaque nouvel envoi, car Painter garde les images précédentes. Quand ta peinture
+  est terminée, fais *Fichier > Supprimer les ressources inutilisées* dans Painter, puis enregistre. Cela retire toutes
+  les ressources inutilisées, y compris les tiennes.
 - Un document Krita peut peser 100 Mo ou plus en 8K, et n'est jamais supprimé tout seul.
 
 Pistes pour la suite : autres canaux (height, metallic...), UDIM, macOS et Linux.
