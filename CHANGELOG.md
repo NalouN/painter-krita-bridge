@@ -15,6 +15,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Images are written much faster in both programs. They are identical, in slightly larger files.
 
 ### Fixed
+- Painter could fail to save the project, then crash, while a Krita window opened from Painter was still open: Krita was
+  keeping the project file locked.
 - UV and *Live*: layers with blending modes now look the same in Painter as in Krita. The two programs mix colors
   differently (soft edges, *Saturation*, *Color*...), so one or two *match Krita* layers are added on top when needed. They
   are based on the texture the Krita document was opened with.

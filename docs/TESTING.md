@@ -57,6 +57,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Relever `live_timings.csv` (dossier de session) et les lignes « Live preview » du log Painter.
 
 ### Fermeture et reprise
+- [ ] Krita ouvert depuis Painter, enregistrer le projet Painter (Ctrl+S) : pas d'erreur ni de plantage.
 - [ ] Après une mise à jour, les anciens documents sont déplacés dans `%LOCALAPPDATA%\KritaBridge\sessions` et se rouvrent.
 - [ ] Réglages > Ouvrir : l'Explorateur s'ouvre au bon endroit, la taille est affichée.
 - [ ] Réglages > Nettoyer, fichiers de travail : les calques Painter ne changent pas, même après avoir enregistré, relancé

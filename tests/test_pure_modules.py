@@ -19,6 +19,7 @@ import _common  # noqa: E402
 
 _common.use_pure_modules()
 import blend_modes  # noqa: E402
+import launch  # noqa: E402
 import obj_uv  # noqa: E402
 import ora  # noqa: E402
 import orbit  # noqa: E402
@@ -609,6 +610,27 @@ class ReprojectTests(unittest.TestCase):
         self.assertAlmostEqual(scale, 0.5)
         self.assertEqual(offset, [9.5, 9.0, 9.5])
         self.assertAlmostEqual(mismatch, 0.0)
+
+
+class LaunchTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_launched_program_does_not_lock_open_files(self):
+        """Painter doit pouvoir renommer son projet pendant que Krita est ouvert."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "project.spp")
+            with open(path, "wb") as project:
+                os.set_inheritable(project.fileno(), True)
+                process = launch.start_detached(sys.executable, ["-c", "import time; time.sleep(30)"])
+            try:
+                os.rename(path, path + ".old")
+                self.assertIsNone(process.poll())  # sinon le test ne prouve rien
+            finally:
+                process.kill()
+                process.wait()
+
+    def test_missing_program(self):
+        with self.assertRaises(OSError):
+            launch.start_detached(os.path.join(ROOT, "missing.exe"), [])
 
 
 if __name__ == "__main__":

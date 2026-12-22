@@ -7,7 +7,7 @@ Krita Bridge, ce sont deux plugins indépendants qui ne partagent aucun code. Il
 Substance 3D Painter (PySide6)                         Krita (PyQt5)
 ┌──────────────────────────────┐   .ora + session.json   ┌───────────────────────────┐
 │ __init__.py  panneau, routage│ ──────────────────────► │ docker.py                  │
-│ uv_paintover.py   mode UV    │   (QProcess lance       │  - docker "Krita Bridge"   │
+│ uv_paintover.py   mode UV    │   (launch.py lance      │  - docker "Krita Bridge"   │
 │ view_paintover.py mode vue 3D│    krita.exe <ora>)     │  - envoi auto sur Ctrl+S   │
 │ bridge_server.py  QTcpServer │ ◄────────────────────── │  - export en PNG de tous   │
 │ obj_uv / ora / reproject /   │  JSON 127.0.0.1:52817   │    les calques visibles,   │

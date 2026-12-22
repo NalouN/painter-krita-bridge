@@ -12,12 +12,12 @@ import tempfile
 import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, QProcess, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 import substance_painter as sp
 
-from . import background, blend_modes, obj_uv, ora, storage
+from . import background, blend_modes, launch, obj_uv, ora, storage
 from .texts import tr
 
 METADATA_CONTEXT = "krita_bridge"
@@ -132,8 +132,10 @@ def open_in_krita(session, ora_path, krita_path):
     """Écrit session.json à côté du .ora, puis ouvre celui-ci dans Krita."""
     session.setdefault("ora_time", os.path.getmtime(ora_path))
     _write_session(session, os.path.join(os.path.dirname(ora_path), "session.json"))
-    if not QProcess.startDetached(krita_path, [ora_path]):
-        raise BridgeError(tr("Could not start Krita: {}").format(krita_path))
+    try:
+        launch.start_detached(krita_path, [ora_path])
+    except OSError as exc:
+        raise BridgeError(tr("Could not start Krita: {}").format(krita_path)) from exc
     _opening[session["session_id"]] = time.monotonic()
     sp.logging.info("[Krita Bridge] Session {} ({}) opened in Krita.".format(
         session["session_id"], session["mode"]))

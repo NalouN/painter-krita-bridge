@@ -52,6 +52,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Le plugin Krita Bridge a été arrêté dans Painter` | Le plugin a été désactivé ou rechargé pendant l'envoi. Réactive-le dans le menu *Python* de Painter, puis renvoie. |
 | `Remplacé par un envoi plus récent` | Ce n'est pas une erreur : tu as renvoyé avant que Painter ait fini, et il utilise la peinture la plus récente. |
 | `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec UV Paint Over et fais Ctrl+S. |
+| Painter n'arrive pas à enregistrer le projet (`can't move project file` dans son log), ou plante en enregistrant | Avec la version 0.3.3 ou plus ancienne, Krita bloque le fichier du projet quand il a été ouvert depuis Painter : mets le plugin à jour, ou ferme Krita avant d'enregistrer. Après un plantage, cherche à côté du projet `<projet>.spp.tmpsave` et les fichiers `_autosave_` : copie le plus récent, et renomme la copie pour qu'elle finisse par `.spp`. |
 | `Krita n'a pas pu enregistrer le document` | Disque plein ou dossier supprimé. Fais *Fichier > Enregistrer sous* dans Krita avant de fermer. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
 | Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture (capture) »). Remets sa taille dans *Texture Set Settings > Size*. |

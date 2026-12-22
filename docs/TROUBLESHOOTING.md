@@ -44,6 +44,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `The Krita Bridge plugin was stopped in Painter` | The plugin was turned off or reloaded during the send. Turn it on again in Painter's *Python* menu, then send again. |
 | `Replaced by a more recent send` | Not an error: you sent again before Painter had finished, and it uses the latest paint. |
 | `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with UV Paint Over and press Ctrl+S. |
+| Painter cannot save the project (`can't move project file` in its log), or crashes while saving | With version 0.3.3 or older, Krita keeps the project file locked when it was opened from Painter: update the plugin, or close Krita before saving. After a crash, look next to the project for `<project>.spp.tmpsave` and the `_autosave_` files: copy the most recent one, and rename the copy so that it ends in `.spp`. |
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
