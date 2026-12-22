@@ -48,9 +48,10 @@ L'action dépend de `session.json:mode` (`uv` → `apply_uv_paintover`, `view` �
 
 `image` : PNG RGBA non prémultiplié, à la taille du document (sinon il est redimensionné). L'alpha devient le masque.
 
-`mask` (facultatif, mode UV) : PNG niveaux de gris du même dossier de session, blanc là où l'utilisateur a peint.
-Quand il est présent, `image` est la couleur pleine (opaque) vue dans Krita, image de départ comprise, et son alpha
-est ignoré : cela évite le liseré sombre qu'un fond noir transparent produirait une fois l'image redimensionnée.
+`mask` (facultatif, mode UV) : PNG niveaux de gris du même dossier de session, l'opacité de la peinture.
+Quand il est présent, `image` est une couleur pleine (opaque) et son alpha est ignoré. Calques tous en mode Normal : couleur
+de la peinture seule, prolongée autour des traits. Sinon : image vue dans Krita, image de départ comprise, avec un masque
+blanc partout où un calque est peint. La couleur pleine évite le liseré sombre qu'un fond noir transparent produirait une fois l'image redimensionnée.
 Il est soumis au même contrôle de chemin que `image`.
 
 `layers` (facultatif, mode vue 3D) : `[{"image": "<chemin>", "blend": "color"}, ...]`, de bas en haut, 64 au maximum.

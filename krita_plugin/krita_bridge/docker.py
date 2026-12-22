@@ -32,6 +32,9 @@ LIVE_SHORT_DELAY_MS = 60  # pause après le trait quand la lecture du document e
 LIVE_QUICK_CAPTURE_MS = 60
 LIVE_TILE = 512  # côté des carrés lus pour trouver la peinture du calque actif
 LIVE_KEPT_PREVIEWS = 20  # aperçus gardés sur le disque ; les plus anciens sont supprimés
+# Couleur prolongée autour des traits (somme des pas, en pixels), à partir des pixels au moins aussi opaques.
+SPREAD_STEPS = (1, 2, 4)
+SPREAD_MIN_ALPHA = 16
 LIVE_SIZES = [("1K", 1024), ("2K", 2048)]  # l'envoi normal (Ctrl+S) garde la pleine résolution
 DEFAULT_LIVE_SIZE = 2048
 
@@ -156,6 +159,21 @@ def _bgra_image(raw, width, height):
     return QImage(data, width, height, width * 4, QImage.Format_ARGB32).copy()
 
 
+def _alpha_mask(image, threshold=None):
+    """Alpha de l'image en niveaux de gris. Avec ``threshold`` : blanc à partir de cette valeur, noir en dessous."""
+    alpha = image.convertToFormat(QImage.Format_Alpha8)
+    ptr = alpha.constBits()
+    ptr.setsize(alpha.byteCount())
+    bits = bytes(ptr)
+    size = alpha.width(), alpha.height(), alpha.bytesPerLine()
+    if threshold is None:
+        return QImage(bits, *size, QImage.Format_Grayscale8).copy()
+    # Table de couleurs = seuillage fait en C++, rapide même en 8K.
+    index = QImage(bits, *size, QImage.Format_Indexed8)
+    index.setColorTable([0xFF000000] * threshold + [0xFFFFFFFF] * (256 - threshold))
+    return index.convertToFormat(QImage.Format_Grayscale8)
+
+
 def _coverage_mask(layers, x, y, width, height):
     """Masque (niveaux de gris) blanc là où au moins un des calques a un pixel, noir ailleurs.
     None si tous ces calques sont vides dans la zone.
@@ -172,17 +190,7 @@ def _coverage_mask(layers, x, y, width, height):
         painter.drawImage(0, 0, QImage(raw, width, height, width * 4, QImage.Format_ARGB32))
         del raw
     painter.end()
-    alpha = acc.convertToFormat(QImage.Format_Alpha8)
-    del acc
-    ptr = alpha.constBits()
-    ptr.setsize(alpha.byteCount())
-    bits = bytes(ptr)
-    if not any(bits):
-        return None
-    # Seuil : alpha > 0 -> opaque. Table de couleurs = seuillage fait en C++, rapide même en 8K.
-    index = QImage(bits, width, height, alpha.bytesPerLine(), QImage.Format_Indexed8)
-    index.setColorTable([0xFF000000] + [0xFFFFFFFF] * 255)
-    return index.convertToFormat(QImage.Format_Grayscale8)
+    return None if _is_empty(acc) else _alpha_mask(acc, 1)
 
 
 def _is_empty(image):
@@ -205,6 +213,93 @@ def _units(nodes, is_reference, opacity=1.0):
             yield from _units(node.childNodes(), is_reference, own)
         else:
             yield node, node.blendingMode(), own
+
+
+def _separable_units(doc, references):
+    """Calques à fusionner sans l'image de départ, ou None si leur rendu dépend de ce qu'il y a dessous
+    (mode de fusion, calque de filtre, alpha hérité), s'ils ont un style, ou si l'un est sous l'image de départ."""
+    def is_base(node):
+        return _is_reference(node.name(), references[1:2])
+
+    painted = False
+    for node, visible in _walk(doc.topLevelNodes()):
+        if visible and is_base(node) and painted:
+            return None
+        painted = painted or (visible and node.type() != "grouplayer" and not _is_reference(node.name(), references))
+    units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n.name(), references)))
+    for node, mode, _ in units:
+        if mode != "normal" or node.type() == "filterlayer" or node.inheritAlpha() or node.layerStyleToAsl():
+            return None
+    return units
+
+
+def _flat_paint(units, x, y, width, height):
+    """Peinture seule, sur fond transparent. None si un calque n'est pas en RGBA 8 bits."""
+    paint = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    paint.fill(Qt.transparent)
+    painter = QPainter(paint)
+    try:
+        for node, _, opacity in units:
+            raw = bytes(node.projectionPixelData(x, y, width, height))
+            if len(raw) != width * height * 4:
+                return None
+            painter.setOpacity(opacity)
+            painter.drawImage(0, 0, QImage(raw, width, height, width * 4, QImage.Format_ARGB32))
+    finally:
+        painter.end()
+    return paint
+
+
+def _spread_color(paint, background):
+    """Couleur opaque de la peinture, prolongée de quelques pixels autour des traits, puis ``background``.
+
+    Painter lisse la couleur et le masque séparément : sans ce débord, le fond reviendrait en liseré."""
+    straight = paint.convertToFormat(QImage.Format_ARGB32)
+    opaque = straight.convertToFormat(QImage.Format_RGB32)
+    # Presque transparent, un pixel n'a plus de couleur fiable : il prend celle de ses voisins s'il en a.
+    solid = opaque.convertToFormat(QImage.Format_ARGB32)
+    solid.setAlphaChannel(_alpha_mask(paint, SPREAD_MIN_ALPHA))
+    result = solid.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    del solid
+    for step in SPREAD_STEPS:
+        for dx, dy in ((step, 0), (0, step)):
+            source = result.copy()
+            painter = QPainter(result)
+            painter.setCompositionMode(QPainter.CompositionMode_DestinationOver)
+            painter.drawImage(dx, dy, source)
+            painter.drawImage(-dx, -dy, source)
+            painter.end()
+    opaque = opaque.convertToFormat(QImage.Format_ARGB32)
+    opaque.setAlphaChannel(_alpha_mask(paint, 1))
+    painter = QPainter(result)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationOver)
+    painter.drawImage(0, 0, opaque)
+    painter.drawImage(0, 0, background)
+    painter.end()
+    return result.convertToFormat(QImage.Format_RGB32)
+
+
+def _uv_images(doc, view, user, references, area, size):
+    """(couleur opaque, masque) de la zone ``area`` du document, à la taille ``size``. None si rien n'est peint.
+
+    ``view`` : l'image vue dans Krita (image de départ comprise) dans cette zone.
+    - Calques Normal : la peinture seule et son alpha. Painter fait le mélange, donc les bords adoucis suivent
+      la texture si elle change ensuite.
+    - Sinon : ``view``, avec un masque plein là où un calque est peint, pour garder l'effet vu dans Krita."""
+    def scaled(image):
+        if (image.width(), image.height()) == tuple(size):
+            return image
+        return image.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+    units = _separable_units(doc, references)
+    paint = _flat_paint(units, *area) if units is not None else None
+    if paint is None:
+        mask = _coverage_mask(user, *area)
+        return None if mask is None else (scaled(view), scaled(mask))
+    if _is_empty(paint):
+        return None
+    paint = scaled(paint)
+    return _spread_color(paint, scaled(view)), _alpha_mask(paint)
 
 
 def _blend_passes(units, width, height):
@@ -238,9 +333,9 @@ def _export_images(doc, session, width, height, allow_empty=False):
     """(images, masque, remarque) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
     masque = None en vue 3D (l'alpha de chaque image sert de masque).
 
-    - Mode UV : ce que tu vois dans Krita (image de départ + tes calques, avec leurs modes
-      de fusion), guides masqués, limité à la zone couverte par tes calques. Un calque en mode
-      Color recolore donc bien la texture.
+    - Mode UV : tes calques seuls s'ils sont tous en mode Normal ; sinon ce que tu vois dans Krita
+      (image de départ comprise), limité à la zone peinte : un calque en mode Color recolore donc bien
+      la texture. Voir ``_uv_images``.
     - Mode vue 3D : tes calques seuls sur fond transparent (la capture contient l'éclairage du
       viewport, elle ne doit pas partir dans la texture). Les calques ayant un mode de fusion
       partent séparément : Painter l'applique lui-même sur sa Base Color.
@@ -288,13 +383,15 @@ def _export_images(doc, session, width, height, allow_empty=False):
     if mode == "uv":
         # Couleur pleine (pas de noir hors des traits, sinon il déborde quand Painter
         # redimensionne : liseré sombre) + masque séparé.
-        mask = _coverage_mask(user, 0, 0, width, height)
-        if mask is None:
+        image = image.convertToFormat(QImage.Format_RGB32)
+        sent = _uv_images(doc, image, user, references, (0, 0, width, height), (width, height))
+        if sent is None:
             if not allow_empty:
                 raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
             mask = QImage(width, height, QImage.Format_Grayscale8)
             mask.fill(0)
-        return [("normal", image.convertToFormat(QImage.Format_RGB32))], mask, note
+            sent = image, mask
+        return [("normal", sent[0])], sent[1], note
     if _is_empty(image):
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
     return [("normal", image)], None, note
@@ -390,14 +487,12 @@ def _live_images(doc, session, limit):
             bounds.append(node.bounds().getRect())  # immédiat tant que le calque ne change pas
     area = live_area.painted_area(bounds, width, height, factor)
     if area is not None:
-        coverage = _coverage_mask(user, *area)
-        if coverage is not None:
-            pixels = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
-            part = live_area.reduced_size(area[2], area[3], factor)
-            for target, source in ((color, pixels), (mask, coverage)):
+        view = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
+        sent = _uv_images(doc, view, user, references, area, live_area.reduced_size(area[2], area[3], factor))
+        if sent is not None:
+            for target, source in zip((color, mask), sent):
                 painter = QPainter(target)
-                painter.drawImage(area[0] // factor, area[1] // factor, source.scaled(
-                    part[0], part[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+                painter.drawImage(area[0] // factor, area[1] // factor, source)
                 painter.end()
     if session.get("channel", "BaseColor") != "BaseColor":  # canal de données : gris, comme l'envoi normal
         color = color.convertToFormat(QImage.Format_Grayscale8)

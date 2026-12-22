@@ -2,6 +2,13 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+- UV and *Live*: soft brush edges no longer keep a thin outline of the old texture when you change the layers below in
+  Painter. Painter now blends the edges itself, so very soft strokes can look slightly different from Krita. Documents
+  using blending modes, filter layers, layer styles or inherited alpha are still sent as seen in Krita, old texture included.
+
 ## 0.3.2 - 2026-12-22
 
 ### Added

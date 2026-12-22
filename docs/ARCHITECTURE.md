@@ -51,8 +51,12 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
 4. Écriture de `uv_paintover_<texture set>.ora` : groupe `PaintOver` › `Paint 1`, `UV Guide` (masqué), `Base Color (Painter)`
    (ou `Roughness (Painter)`, avec `_Roughness` à la fin du nom du fichier).
 5. `session.json` est écrit, puis Krita est lancé sur le `.ora`.
-6. Dans Krita, `_export_images()` masque le guide UV et exporte l'image vue à l'écran (image de départ comprise, donc avec
-   les modes de fusion), plus un masque blanc là où un calque de l'utilisateur est peint.
+6. Dans Krita, `_export_images()` masque le guide UV, puis `_uv_images()` (partagé avec le Live) prépare une couleur opaque et
+   un masque :
+   - calques tous en mode Normal : la peinture seule, prolongée de 7 pixels autour des traits (`_spread_color`), et son
+     alpha. Painter fait le mélange : les bords adoucis suivent la texture si elle change ensuite ;
+   - sinon (mode de fusion, calque de filtre, alpha hérité, style de calque, calque sous l'image de départ :
+     `_separable_units`) : l'image vue à l'écran, image de départ comprise, et un masque blanc là où un calque est peint.
 7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
    crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
    en gris et lue en données brutes (`_use_raw_values`), dans **Krita Paint Over (Roughness)**.
@@ -151,7 +155,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
-| `krita_return_<ms>_mask.png` | Krita | UV : masque (blanc là où l'utilisateur a peint) |
+| `krita_return_<ms>_mask.png` | Krita | UV : masque (alpha de la peinture, ou blanc là où l'utilisateur a peint) |
 | `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live (les 20 derniers) |
 | `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
 | `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
