@@ -18,6 +18,9 @@ layer. No more exporting, reimporting and realigning textures by hand.
 - **Paint on the texture or on the model.** Blending modes such as Color and Multiply are supported.
 - **One-click install, no account, nothing online.** Free, including for commercial work.
 
+> **Need to select an object in Krita?** Try [Object Select](https://github.com/NalouN/krita-object-select), by the same author: draw a rough
+> selection, and it fits the object in one click.
+
 <!-- Add a screenshot or GIF here: Painter on the left, Krita on the right, then the layer showing up. -->
 
 | Mode | What it does | Status |

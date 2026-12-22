@@ -18,6 +18,9 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 - **Peins sur la texture ou sur le modèle.** Les modes de fusion comme Color ou Multiply sont pris en charge.
 - **Installation en un clic, sans compte ni service en ligne.** Gratuit, y compris pour un usage commercial.
 
+> **Besoin de sélectionner un objet dans Krita ?** Essaie [Object Select](https://github.com/NalouN/krita-object-select), du même auteur : trace
+> une sélection grossière, et elle épouse l'objet en un clic.
+
 | Mode | Ce que ça fait | État |
 |---|---|---|
 | **UV Paint Over** | Ouvre la Base Color ou la Roughness et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (sans UDIM). La Roughness est nouvelle |
