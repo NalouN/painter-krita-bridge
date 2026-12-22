@@ -13,6 +13,9 @@ import zipfile
 
 import _common as c
 
+c.use_pure_modules()
+from version import VERSION  # noqa: E402
+
 ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "README.md", "README.fr.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "docs"]
 FILES_ITEMS = ["install.ps1", "painter_plugin", "krita_plugin"]
 SKIP_DIRS = {"__pycache__", "_vendor"}
@@ -61,6 +64,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("version", help="ex. 0.1.0")
     args = ap.parse_args()
+    if args.version != VERSION:
+        raise SystemExit("VERSION vaut {} dans painter_plugin/krita_bridge/version.py : mets {} avant de "
+                         "construire le zip.".format(VERSION, args.version))
 
     top = "krita-bridge-{}".format(args.version)
     out_dir = os.path.join(c.ROOT, "dist")

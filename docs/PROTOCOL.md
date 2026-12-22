@@ -40,7 +40,16 @@ Une image RGBA par calque ayant un mode de fusion ; les calques Normal qui se su
 l'identifiant Krita, traduit par `blend_modes.py`. Quand `layers` est présent, `image` est ignorée ; sinon `image`
 est appliquée en Normal. Chaque chemin est soumis au même contrôle que `image`.
 
-Réponses : `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et
+### `live_uv_paintover`
+Désactivé dans la 0.2.0 (`LIVE_AVAILABLE` dans `docker.py`, action non routée dans `__init__.py` de Painter) : à tester avant activation.
+
+Mêmes champs que `apply_uv_paintover`, mais `mask` est obligatoire. Aperçu envoyé après chaque trait (mode Live, UV
+uniquement) : `image` (RGB) et `mask` (niveaux de gris) sont réduits à 1K ou 2K et importés tels quels, comme
+ressources de **session**. Un masque vide est accepté (tout a été effacé). Si Painter est occupé, seul le dernier
+aperçu est appliqué ; un `apply_uv_paintover` annule l'aperçu en attente.
+
+### Réponses
+`ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et
 l'application est différée (le résultat est alors écrit dans le log Painter).
 
 ## Contrôles de sécurité (côté Painter)

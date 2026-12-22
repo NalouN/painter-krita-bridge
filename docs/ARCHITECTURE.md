@@ -23,14 +23,17 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/bridge_server.py` | Serveur TCP local, une ligne JSON par connexion | PySide6 |
 | `painter_plugin/krita_bridge/uv_paintover.py` | Mode UV, et code partagé avec la vue 3D : sessions, contrôles des messages, `apply_texture()` (fill layer + masque) | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/view_paintover.py` | Mode vue 3D : capture, caméra, alignement du mesh, reprojection | PySide6, `substance_painter`, numpy |
+| `painter_plugin/krita_bridge/updates.py` | Recherche d'une nouvelle release sur GitHub (une fois par jour au plus) | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/version.py` | `VERSION` du plugin, comparaison de versions | aucune |
 | `*/krita_bridge/texts.py` (un par plugin) | Traductions de l'interface (`tr`) | aucune |
 | `painter_plugin/krita_bridge/blend_modes.py` | Modes de fusion Krita → Painter, ordre des calques d'une session | aucune |
 | `painter_plugin/krita_bridge/obj_uv.py` | Lecture d'OBJ (arêtes UV, mesh triangulé) | aucune |
 | `painter_plugin/krita_bridge/ora.py` | Écriture d'OpenRaster multi-calques | aucune |
 | `painter_plugin/krita_bridge/reproject.py` | Caméra, rastérisation, z-buffer, projection écran → UV | numpy |
+| `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zone à lire | aucune |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
-Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
+Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
 (`tests/`, `tools/`).
 
 ## Mode UV
@@ -47,6 +50,21 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`)
 7. Retour : `handle_return()` → `apply_texture()` importe la couleur et le masque comme ressources du projet, puis
    crée ou met à jour le fill layer **Krita Paint Over**.
 
+### Live (expérimental)
+
+Désactivé dans la 0.2.0 (`LIVE_AVAILABLE` dans `docker.py`, action non routée dans `__init__.py` de Painter) : à tester avant activation.
+
+`LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après 150 ms de pause :
+
+1. le guide UV est masqué, puis le document est verrouillé avec `tryBarrierLock()` (si Krita travaille encore, nouvel
+   essai plus tard ; `waitForDone()` validerait une transformation en cours) ;
+2. `_live_images()` lit seulement la zone peinte (`live_area.py`) et la réduit à 1K ou 2K ;
+3. si l'image a changé, un thread écrit les PNG et envoie `live_uv_paintover`. Un seul envoi à la fois : les traits
+   posés entre-temps partent ensemble ensuite ;
+4. Painter importe les images comme ressources de session (`_apply_live`), pour ne pas alourdir le projet.
+
+Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une erreur arrête le Live.
+
 ## Mode vue 3D
 
 1. `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
@@ -60,7 +78,8 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `texts`)
 5. Le mesh exporté est aligné sur la scène (`reproject.scene_alignment`) : gardé tel quel si l'échelle est la même,
    sinon mis à l'échelle et recentré. Au-delà de 2 % d'écart de proportions, un avertissement va dans le log.
 6. Chaque texture set (sans UDIM) est associé à ses matériaux OBJ (`_texture_targets`).
-7. Le `.ora` contient `PaintOver` › `Paint 1`, puis les références : maillage visible, contrôle d'alignement, capture.
+7. Le `.ora` contient `PaintOver` › `Paint 1`, puis les références : maillage visible, contrôle d'alignement
+   (masqué par défaut), capture. Le panneau Krita les affiche ou les masque (`GUIDES` suit l'ordre de `reference_layers`).
 8. Dans Krita, les calques de l'utilisateur partent seuls, sur fond transparent. Si l'un d'eux a un mode de fusion,
    `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis).
 9. Retour (`_apply`) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
@@ -83,6 +102,8 @@ Dossier : `%TEMP%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (blanc là où l'utilisateur a peint) |
+| `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live |
+| `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
 | `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
 
@@ -104,6 +125,8 @@ dans ce même dossier (Ctrl+S, pas « Enregistrer sous » ailleurs).
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
-  - réglages du panneau : `krita_path`, `uv_resolution`, `view_scale`, `capture_resolution` ;
+  - réglages du panneau : `krita_path`, `uv_resolution`, `view_scale`, `capture_resolution`,
+    `settings_open` (section Réglages dépliée) ;
+  - mise à jour : `latest_version` (dernière release connue), `update_checked` (heure de la dernière vérification) ;
   - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.
-- Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`.
+- Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`, `live_size`.

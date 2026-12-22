@@ -43,6 +43,7 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 - **Windows affiche un avertissement bleu ?** Le fichier n'est pas signé. Clique sur *Informations complémentaires >
   Exécuter quand même*. Le script est lisible : [install.ps1](https://github.com/NalouN/painter-krita-bridge/blob/main/install.ps1).
 - **Mettre à jour :** télécharge la [dernière version](https://github.com/NalouN/painter-krita-bridge/releases/latest) et relance `Install.bat`.
+  Le panneau de Painter affiche ta version, et un **(!)** orange quand une nouvelle est disponible.
 - **Désinstaller :** double-clique sur `Uninstall.bat`. Tes projets Painter ne sont pas modifiés.
 
 ## Utilisation
@@ -62,7 +63,8 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 1. Dans Painter, passe en **vue 3D seule** (pas de split 2D/3D), cadre ton modèle, puis clique sur
    **3D View Paint Over → Krita**. Les petits texture sets passent quelques secondes en 4K pour une capture plus
    nette, puis reviennent à leur résolution d'origine.
-2. Dans Krita, vérifie que le contour rose du calque `Contrôle alignement` tombe pile sur ton modèle. Sinon, voir la
+2. Dans le panneau de Krita, coche **Afficher le contrôle d'alignement** : le contour rose doit tomber pile sur ton
+   modèle. Sinon, voir la
    [calibration de la caméra](docs/CAMERA_CALIBRATION.md).
 3. Peins, puis fais **Ctrl+S**. Painter crée un calque **Krita View Paint Over** sur chaque texture set peint. Les
    zones cachées et les faces de dos ne reçoivent rien, et les angles rasants sont atténués.
@@ -89,7 +91,8 @@ Pistes pour la suite : autres canaux (roughness, normal...), UDIM, macOS et Linu
 
 Painter exporte la texture (ou capture la vue 3D), prépare un fichier OpenRaster multi-calques et l'ouvre dans Krita.
 À chaque enregistrement, le plugin Krita renvoie tes calques par une connexion locale (127.0.0.1, protégée par un
-jeton de session). Tes images restent sur ton ordinateur : aucun service en ligne.
+jeton de session). Tes images restent sur ton ordinateur. La seule requête en ligne vérifie s'il existe une
+nouvelle version sur GitHub, au plus une fois par jour.
 
 ## Aide et documentation
 

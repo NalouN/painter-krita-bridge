@@ -2,6 +2,7 @@
 
 Pur Python (aucune dépendance Qt / Painter) pour pouvoir être testé hors de Painter.
 """
+import math
 
 
 def _vt_index(token, vt_count):
@@ -21,7 +22,9 @@ def read_uv_edges(obj_path, materials=None):
     """Lit un OBJ et renvoie ``(uvs, edges, found_materials)``.
 
     - ``uvs`` : liste de tuples ``(u, v)``.
-    - ``edges`` : ensemble de paires d'index ``(a, b)`` avec ``a < b``, sans doublons.
+    - ``edges`` : ensemble de ``(a, b, du, dv)`` sans doublons : index avec ``a < b``, et décalage entier
+      à soustraire aux UV pour ramener la face dans la tuile [0, 1]. Il est calculé par face, pour ne pas
+      couper un îlot posé pile sur un bord.
     - ``found_materials`` : ensemble des noms ``usemtl`` rencontrés.
 
     Si ``materials`` est fourni (ensemble de noms), seules les faces de ces matériaux
@@ -57,10 +60,12 @@ def read_uv_edges(obj_path, materials=None):
     for m in selected:
         for face in faces_by_mat[m]:
             n = len(face)
+            du = math.floor(sum(uvs[i][0] for i in face) / n)
+            dv = math.floor(sum(uvs[i][1] for i in face) / n)
             for i in range(n):
                 a, b = face[i], face[(i + 1) % n]
                 if a != b:
-                    edges.add((a, b) if a < b else (b, a))
+                    edges.add((min(a, b), max(a, b), du, dv))
     return uvs, edges, found
 
 

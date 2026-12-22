@@ -21,9 +21,13 @@ LAYER_NAME = "Krita Paint Over"
 
 UV_LINE_COLOR = QColor(0, 229, 255)
 UV_LINE_OPACITY = 0.7
+PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse de compression (l'image reste identique)
 
 # Cache du mesh exporté : clé (uuid projet, chemin mesh, mtime mesh) -> chemin OBJ
 _mesh_cache = {}
+
+# Mode Live : dernier aperçu reçu pendant que Painter était occupé, {session_id: (session, image, masque)}
+_pending_live = {}
 
 
 class BridgeError(Exception):
@@ -33,10 +37,11 @@ class BridgeError(Exception):
 # --------------------------------------------------------------------------- utilitaires Qt
 
 def _png_bytes(image):
+    """PNG sans perte, peu compressé : environ 3 fois plus rapide en 8K, pour un fichier un peu plus lourd."""
     data = QByteArray()
     buf = QBuffer(data)
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buf, "PNG")
+    image.save(buf, "PNG", PNG_QUALITY)
     buf.close()
     return bytes(data.data())
 
@@ -210,13 +215,11 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
     pen.setWidthF(max(1.0, width / 2048.0))
     painter.setPen(pen)
     lines = []
-    for a, b in edges:
+    for a, b, du, dv in edges:
         (u0, v0), (u1, v1) = uvs[a], uvs[b]
-        # Tuile 1001 uniquement : on replie dans [0, 1] (v inversé pour l'image).
-        u0, v0, u1, v1 = u0 % 1.0, v0 % 1.0, u1 % 1.0, v1 % 1.0
-        if abs(u0 - u1) > 0.5 or abs(v0 - v1) > 0.5:
-            continue  # arête qui traverse une frontière de tuile après repli
-        lines.append(QLineF(u0 * width, (1.0 - v0) * height, u1 * width, (1.0 - v1) * height))
+        # Face ramenée dans la tuile [0, 1] ; v inversé pour l'image.
+        lines.append(QLineF((u0 - du) * width, (1.0 - v0 + dv) * height,
+                            (u1 - du) * width, (1.0 - v1 + dv) * height))
         if len(lines) >= 20000:
             painter.drawLines(lines)
             lines = []
@@ -261,17 +264,18 @@ def start_uv_paintover(krita_path, port, size=None):
     # Calque vide en 1x1 : Krita le crée vide (presque aucune mémoire) au lieu de stocker 8K
     # pixels transparents ; il s'agrandit tout seul quand on peint.
     empty_png = _png_bytes(_empty_image(1, 1))
+    base_png = _png_bytes(base_img)  # sert deux fois : calque de référence et aperçu du .ora
     tree = [
         {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
             {"type": "layer", "name": "Paint 1", "png": empty_png, "selected": True},
         ]},
         {"type": "layer", "name": "UV Guide", "png": _png_bytes(uv_img), "opacity": UV_LINE_OPACITY},
-        {"type": "layer", "name": "Base Color (Painter)", "png": _png_bytes(base_img)},
+        {"type": "layer", "name": "Base Color (Painter)", "png": base_png},
     ]
     thumb = base_img.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.SmoothTransformation)
     ora_path = os.path.join(session_dir, "uv_paintover_{}.ora".format(safe_name(str(texture_set.name))))
-    ora.write_ora(ora_path, width, height, tree, _png_bytes(base_img), _png_bytes(thumb))
+    ora.write_ora(ora_path, width, height, tree, base_png, _png_bytes(thumb))
 
     session.update({
         "texture_set": str(texture_set.name),
@@ -385,7 +389,11 @@ def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, he
         color_path, sp.resource.Usage.TEXTURE, base_name + "_color_" + stamp, "krita_bridge")
     mask_res = sp.resource.import_project_resource(
         mask_path, sp.resource.Usage.TEXTURE, base_name + "_mask_" + stamp, "krita_bridge")
+    _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode)
 
+
+def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode="Normal"):
+    """Crée ou met à jour le fill layer ``layer_key`` avec ces deux ressources."""
     layers = _stored_layers()
     entry = layers.get(layer_key, {})
     layer = _find_node(entry.get("layer"))
@@ -422,6 +430,7 @@ def handle_return(message):
     session = session_for_message(message, "uv")
     image_path = checked_image(message.get("image"), session)
     mask_path = checked_image(message["mask"], session) if message.get("mask") else None
+    _pending_live.pop(session["session_id"], None)  # cet envoi remplace l'aperçu en attente
 
     if sp.project.is_busy():
         sp.project.execute_when_not_busy(lambda: _apply_logged(session, image_path, mask_path))
@@ -436,3 +445,44 @@ def _apply_logged(session, image_path, mask_path=None):
         sp.logging.info("[Krita Bridge] Paint-over applied (deferred).")
     except Exception as exc:  # pylint: disable=broad-except
         sp.logging.error("[Krita Bridge] Deferred paint-over failed: {}".format(exc))
+
+
+# --------------------------------------------------------------------------- mode Live
+
+def handle_live(message):
+    """Callback du serveur TCP pour ``action == "live_uv_paintover"`` : aperçu réduit, après chaque trait."""
+    session = session_for_message(message, "uv")
+    images = checked_image(message.get("image"), session), checked_image(message.get("mask"), session)
+    session_id = session["session_id"]
+    if sp.project.is_busy():
+        # Seul le dernier aperçu compte : une seule application en attente par session.
+        if session_id not in _pending_live:
+            sp.project.execute_when_not_busy(lambda: _apply_pending_live(session_id))
+        _pending_live[session_id] = (session, *images)
+        return tr("Painter is busy: the paint-over will be applied as soon as possible.")
+    _pending_live.pop(session_id, None)
+    _apply_live(session, *images)
+    return tr("Paint-over applied to '{}'.").format(session["texture_set"])
+
+
+def _apply_pending_live(session_id):
+    pending = _pending_live.pop(session_id, None)
+    if pending is None:
+        return
+    try:
+        _apply_live(*pending)
+    except Exception as exc:  # pylint: disable=broad-except
+        sp.logging.error("[Krita Bridge] Deferred live preview failed: {}".format(exc))
+
+
+def _apply_live(session, image_path, mask_path):
+    """Importe les images telles quelles, comme ressources de session : elles n'alourdissent pas le
+    projet. L'envoi normal (Ctrl+S ou fin du Live) les remplace par des ressources du projet."""
+    start = time.perf_counter()
+    name = os.path.splitext(os.path.basename(image_path))[0]
+    resources = [sp.resource.import_session_resource(path, sp.resource.Usage.TEXTURE, name + suffix, "krita_bridge")
+                 for path, suffix in ((image_path, "_color"), (mask_path, "_mask"))]
+    imported = time.perf_counter()
+    _set_layer(session["session_id"], session["texture_set"], session.get("stack", ""), LAYER_NAME, *resources)
+    sp.logging.info("[Krita Bridge] Live preview: import {:.0f} ms, layer {:.0f} ms.".format(
+        (imported - start) * 1000, (time.perf_counter() - imported) * 1000))

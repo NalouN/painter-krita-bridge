@@ -4,6 +4,27 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-22
+
+### Added
+- The Painter panel shows the plugin version, and an orange **(!)** with a download link when an update is available
+  (checked on GitHub at most once a day).
+- If Krita is not found, the Painter panel asks for `krita.exe` right away.
+- Krita panel: checkboxes show or hide the UV guide, or the mesh and the alignment check in 3D view.
+
+### Changed
+- Simpler Painter panel: the settings are grouped in a collapsible *Settings* section, with the status and version on
+  one line at the bottom. Errors are shown in full below the buttons.
+- Clearer Krita panel: it shows which texture set the document is linked to, when it was last sent, and errors in
+  orange. Documents that do not come from Painter get a short explanation instead of a disabled button.
+- 3D view: the alignment check is hidden by default. Tick it in the Krita panel when you need it.
+
+### Fixed
+- 3D view: paint is no longer lost on parts that share the same UVs (symmetry, duplicated pieces). The visible, painted
+  side now wins.
+- UV: the UV guide no longer misses lines when an island touches the edge of the 0-1 square.
+- UV: opening an 8K document in Krita is several seconds faster.
+
 ## 0.1.0 - 2026-12-21
 
 First release.

@@ -48,6 +48,24 @@ FRENCH = {
         "Passe les texture sets plus petits à cette résolution le temps de la capture,\n"
         "puis remet leur résolution d'origine. Le viewport se recalcule sous tes yeux\n"
         "pendant quelques secondes.",
+    "Settings":
+        "Réglages",
+    "Krita was not found. Show where it is installed.":
+        "Krita est introuvable. Indique où il est installé.",
+    "Setup needed":
+        "À configurer",
+    "Ready":
+        "Prêt",
+    "Failed":
+        "Échec",
+    "v{} available":
+        "v{} disponible",
+    "Installed version: v{}":
+        "Version installée : v{}",
+    "Click to open the download page. Then close Painter and Krita\n"
+    "and run Install.bat from the new version.":
+        "Clique pour ouvrir la page de téléchargement. Ferme ensuite Painter et Krita,\n"
+        "puis lance Install.bat de la nouvelle version.",
     "Choose krita.exe":
         "Choisir krita.exe",
     "Krita (krita.exe);;Executables (*.exe)":
@@ -56,24 +74,24 @@ FRENCH = {
         "Préparation de la session...",
     "Unknown action: {}":
         "Action inconnue : {}",
-    "UV resolution:":
-        "Résolution UV :",
-    "3D view scale:":
-        "Échelle vue 3D :",
+    "Resolution":
+        "Résolution",
+    "3D view":
+        "Vue 3D",
+    "Scale":
+        "Échelle",
+    "Location":
+        "Emplacement",
     "Current":
         "Actuelle",
-    "Texture during capture:":
-        "Texture pendant la capture :",
-    "Krita:":
-        "Krita :",
+    "Texture (capture)":
+        "Texture (capture)",
     "Switching textures to high resolution for the capture...":
         "Texture en haute résolution le temps de la capture...",
     "Painter error: {}":
         "Erreur Painter : {}",
-    "Opened in Krita:\n"
-    "{}":
-        "Ouvert dans Krita :\n"
-        "{}",
+    "Opened in Krita":
+        "Ouvert dans Krita",
     "Error: {}":
         "Erreur : {}",
     "Message too long":

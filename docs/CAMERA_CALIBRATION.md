@@ -14,7 +14,7 @@ main droite). L'origine écran est en haut à gauche.
 ## Vérifier dans Painter
 
 1. Cadre le modèle avec une caméra **inclinée sur deux axes** (pas de vue de face) et lance **3D View Paint Over**.
-2. Dans Krita, regarde le calque `Contrôle alignement` (rose) : il doit suivre exactement le contour du modèle
+2. Dans le panneau de Krita, coche « Afficher le contrôle d'alignement » (calque rose, masqué par défaut) : il doit suivre exactement le contour du modèle
    dans `Vue 3D (Painter)`.
 3. Si ce n'est pas le cas, note ce qui cloche (rotation, échelle, décalage) et teste hors de Painter (ci-dessous).
 

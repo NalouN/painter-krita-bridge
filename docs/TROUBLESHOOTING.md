@@ -26,7 +26,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 
 | Message | Cause / fix |
 |---|---|
-| `Invalid path to Krita` | Choose `krita.exe` in the panel (`...` button). |
+| `Krita was not found` / `Invalid path to Krita` | Click *Choose krita.exe* in the panel (or *Settings > Location*, `...` button). |
 | `UDIMs are not supported by the UV paint-over yet` | Known limit. |
 | `Texture set … has no Base Color channel` | Add the Base Color channel (*Texture Set Settings*). |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
@@ -36,7 +36,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Invalid layer list` | More than 64 layers with a blending mode: merge some in Krita. |
 | Log: `Texture set … not found in the OBJ` | The material name differs from the texture set, so all UVs are drawn. Sending back still works. |
 | Log: `Could not restore '…' to …` | The texture set kept the capture resolution. Set its size back in *Texture Set Settings > Size*. |
-| Log: `The viewport is still changing after 45s` | The 4K update is slow, or something moves in the viewport (brush cursor, animation). The capture was taken anyway. Keep the mouse out of the viewport, or set "Texture during capture" to "Current". |
+| Log: `The viewport is still changing after 45s` | The 4K update is slow, or something moves in the viewport (brush cursor, animation). The capture was taken anyway. Keep the mouse out of the viewport, or set *Settings > Texture (capture)* to "Current". |
 | Log: `'…' stays at … for the capture` | Painter refused to enlarge this texture set (4K at most): captured at its current resolution. |
 | Log: `The viewport did not change after switching to high resolution` | Nothing moved for 12 s, so the capture was taken as is. |
 | Log: `The exported OBJ does not match the scene bounding box` | The projection may be shifted. Please report it with the log. |
@@ -45,6 +45,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 
 | Message | Cause / fix |
 |---|---|
+| `This document does not come from Painter` | Start from Painter with a *Paint Over* button. For a session document, don't move it away from its `session.json`. |
 | `This document was not opened from Substance Painter` | The document is no longer next to its `session.json`. Don't use *Save As* to another folder. |
 | `The document must stay in 8-bit RGBA` | *Image > Convert Image Color Space* > RGB/Alpha, 8-bit integer. |
 | `No visible layer to send` | Only the reference layers are visible: paint on another layer. |

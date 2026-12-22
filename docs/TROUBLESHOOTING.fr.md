@@ -33,13 +33,13 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 | Message | Cause / solution |
 |---|---|
-| `Chemin de Krita invalide` | Indique `krita.exe` dans le panneau (bouton `...`). |
+| `Krita est introuvable` / `Chemin de Krita invalide` | Clique sur *Choisir krita.exe* dans le panneau (ou *Réglages > Emplacement*, bouton `...`). |
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
 | `Le texture set … n'a pas de canal Base Color` | Ajoute le canal Base Color au texture set (*Texture Set Settings*). |
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
-| Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture pendant la capture »). Remets sa taille dans *Texture Set Settings > Size*. |
+| Log : `Could not restore '…' to …` | Le texture set est resté à la résolution de capture (réglage « Texture (capture) »). Remets sa taille dans *Texture Set Settings > Size*. |
 | Log : `The viewport is still changing after 45s` | Le recalcul en 4K est long, ou quelque chose bouge dans le viewport (curseur du pinceau, animation) : la capture a été faite quand même. Garde la souris hors du viewport pendant la capture, ou choisis « Actuelle ». |
 | Log : `'…' stays at … for the capture` | Painter a refusé d'agrandir ce texture set (4K maximum) : la capture est faite à sa résolution actuelle. |
 | Log : `The viewport did not change after switching to high resolution` | Rien n'a bougé en 12 s : la capture est prise telle quelle (texture déjà nette, ou viewport masqué). |
@@ -52,6 +52,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 | Message | Cause / solution |
 |---|---|
+| `Ce document ne vient pas de Painter` | Pars de Painter avec un bouton *Paint Over*. Si c'est un document de session, laisse-le à côté de son `session.json`. |
 | `Ce document n'a pas été ouvert depuis Substance Painter` | Le document n'est pas à côté de son `session.json`. N'utilise pas « Enregistrer sous » ailleurs. |
 | `Le document doit rester en RGBA 8 bits` | *Image > Convert Image Color Space* > RGB/Alpha, 8 bits entiers. |
 | `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |

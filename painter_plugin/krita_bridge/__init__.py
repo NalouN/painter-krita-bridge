@@ -4,18 +4,21 @@ Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
   - UV Paint Over : ouvre la Base Color + les UV dans Krita, et la renvoie en fill layer.
   - 3D View Paint Over : capture la vue 3D, et reprojette le paint over dans les UV.
 """
+import html
 import os
 import traceback
 
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
 from . import uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
+from .updates import DOWNLOAD_PAGE, UpdateChecker
+from .version import VERSION
 
 KRITA_CANDIDATES = [
     r"C:\Program Files\Krita (x64)\bin\krita.exe",
@@ -26,6 +29,9 @@ KRITA_CANDIDATES = [
 UV_RESOLUTIONS = [("Texture set", 0), ("2K", 2048), ("4K", 4096), ("8K", 8192)]
 DEFAULT_UV_RESOLUTION = 8192
 
+# Couleurs lisibles sur le thème sombre de Painter.
+COLOR_OK, COLOR_WARNING, COLOR_MUTED = "#5fd3c7", "#ffa033", "#a5a5a5"
+
 _state = {"dock": None, "widget": None, "server": None}
 
 
@@ -35,12 +41,12 @@ def _settings():
 
 def _default_krita_path():
     saved = _settings().value("krita_path", "")
-    if saved:
+    if saved and os.path.isfile(saved):
         return saved
     for path in KRITA_CANDIDATES:
         if os.path.isfile(path):
             return path
-    return ""
+    return saved or ""
 
 
 def _handle_message(message):
@@ -83,46 +89,145 @@ class BridgeWidget(QWidget):
                                        "The paint-over is projected onto every visible texture set."))
         self.view_button.clicked.connect(self._on_view)
 
-        self.krita_edit = QLineEdit(_default_krita_path())
-        self.krita_edit.setPlaceholderText(tr("Path to krita.exe"))
-        self.krita_edit.editingFinished.connect(self._save_path)
-        browse = QToolButton()
-        browse.setText("...")
-        browse.clicked.connect(self._browse)
-        path_row = QHBoxLayout()
-        path_row.addWidget(self.krita_edit)
-        path_row.addWidget(browse)
+        # Message long (erreur) : affiché en entier sous les boutons, caché le reste du temps.
+        self.message = QLabel()
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setWordWrap(True)
+        self.message.setStyleSheet("color: {};".format(COLOR_WARNING))
+        self.message.hide()
 
-        self.status = QLabel("Port {}".format(port))
+        self.krita_missing = self._build_krita_missing()
+        self.settings_box = self._build_settings()
+        # Style explicite : Painter encadre les boutons et agrandit les flèches de Qt.
+        self.settings_toggle = QPushButton()
+        self.settings_toggle.setStyleSheet(
+            "QPushButton {{ background: transparent; border: none; padding: 4px 0; text-align: left; color: {}; }}"
+            "QPushButton:hover, QPushButton:focus {{ color: white; }}".format(COLOR_MUTED))
+        self.settings_toggle.clicked.connect(lambda: self._show_settings(self.settings_box.isHidden()))
+
+        self.status = QLabel()
         self.status.setWordWrap(True)
+        self.version = QLabel("v" + VERSION)
+        self.version.setStyleSheet("color: {};".format(COLOR_MUTED))
+        self.version.setOpenExternalLinks(True)
+        footer = QHBoxLayout()
+        footer.addWidget(self.status, 1)
+        footer.addWidget(self.version)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.uv_button)
         layout.addWidget(self.view_button)
+        layout.addWidget(self.message)
+        layout.addWidget(self.krita_missing)
+        layout.addWidget(self.settings_toggle)
+        layout.addWidget(self.settings_box)
+        layout.addStretch(1)
+        layout.addWidget(self._separator())
+        layout.addLayout(footer)
+
+        self._show_settings(_settings().value("settings_open", False, type=bool))
+        self._check_krita()
+        self._updates = UpdateChecker(_settings(), self._show_update, self)
+        self._updates.start()
+
+    def _build_krita_missing(self):
+        """Affiché seulement si krita.exe est introuvable, pour ne pas avoir à ouvrir les réglages."""
+        box = self._container()
+        label = QLabel(tr("Krita was not found. Show where it is installed."))
+        label.setWordWrap(True)
+        label.setStyleSheet("color: {};".format(COLOR_WARNING))
+        choose = QPushButton(tr("Choose krita.exe"))
+        choose.clicked.connect(self._browse)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label)
+        layout.addWidget(choose)
+        return box
+
+    def _build_settings(self):
+        box = self._container()
+        grid = QGridLayout(box)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setColumnStretch(1, 1)
+
+        self._add_section(grid, "UV")
         self.uv_res = self._add_choice(
-            layout, tr("UV resolution:"), "uv_resolution", UV_RESOLUTIONS, DEFAULT_UV_RESOLUTION,
+            grid, tr("Resolution"), "uv_resolution", UV_RESOLUTIONS, DEFAULT_UV_RESOLUTION,
             tr("Size of the Krita document for UV paint-overs.\n"
                "Painter then scales the layer down to the texture set resolution."))
+
+        self._add_section(grid, tr("3D view"))
         self.view_scale = self._add_choice(
-            layout, tr("3D view scale:"), "view_scale", view_paintover.VIEW_SCALES,
-            view_paintover.DEFAULT_VIEW_SCALE,
+            grid, tr("Scale"), "view_scale", view_paintover.VIEW_SCALES, view_paintover.DEFAULT_VIEW_SCALE,
             tr("Size of the Krita document compared to the viewport.\n"
                "2x or more: you can paint finer than the screen (8K at most)."))
         # Résolution des texture sets pendant la capture (remise comme avant ensuite) : 0 = actuelle.
         size = view_paintover.MAX_TEXTURE_SET_SIZE
         self.capture_res = self._add_choice(
-            layout, tr("Texture during capture:"), "capture_resolution", [(tr("Current"), 0), ("4K", size)], size,
+            grid, tr("Texture (capture)"), "capture_resolution", [(tr("Current"), 0), ("4K", size)], size,
             tr("Switches smaller texture sets to this resolution during the capture,\n"
                "then restores their original resolution. You will see the viewport\n"
                "update for a few seconds."))
 
-        layout.addWidget(QLabel(tr("Krita:")))
-        layout.addLayout(path_row)
-        layout.addWidget(self.status)
-        layout.addStretch(1)
+        self._add_section(grid, "Krita")
+        self.krita_edit = QLineEdit(_default_krita_path())
+        self.krita_edit.setPlaceholderText(tr("Path to krita.exe"))
+        self.krita_edit.editingFinished.connect(self._save_path)
+        browse = QToolButton()
+        browse.setText("...")
+        browse.setToolTip(tr("Choose krita.exe"))
+        browse.clicked.connect(self._browse)
+        path_row = QHBoxLayout()
+        path_row.addWidget(self.krita_edit, 1)
+        path_row.addWidget(browse)
+        row = grid.rowCount()
+        grid.addWidget(QLabel(tr("Location")), row, 0)
+        grid.addLayout(path_row, row, 1)
+        return box
 
     @staticmethod
-    def _add_choice(layout, label, key, choices, default, tooltip):
+    def _container():
+        """Widget sans fond : par défaut, Painter peint les conteneurs en gris clair."""
+        box = QWidget()
+        box.setObjectName("KritaBridgeBox")
+        box.setStyleSheet("#KritaBridgeBox { background: transparent; }")
+        return box
+
+    @staticmethod
+    def _separator():
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background-color: rgba(255, 255, 255, 30);")
+        return line
+
+    def _add_section(self, grid, title):
+        """Titre suivi d'un trait sur la même ligne."""
+        label = QLabel(title)
+        label.setStyleSheet("color: {};".format(COLOR_MUTED))
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 6, 0, 0)
+        header.setSpacing(8)
+        header.addWidget(label)
+        header.addWidget(self._separator(), 1)
+        grid.addLayout(header, grid.rowCount(), 0, 1, 2)
+
+    def _show_settings(self, visible):
+        self.settings_box.setVisible(visible)
+        self.settings_toggle.setText("{}  {}".format("\u25be" if visible else "\u25b8", tr("Settings")))
+        _settings().setValue("settings_open", bool(visible))
+
+    def _show_update(self, latest):
+        self.version.setText('<a href="{}" style="color:{}"><b>(!)</b> {}</a>'.format(
+            DOWNLOAD_PAGE, COLOR_WARNING, tr("v{} available").format(latest)))
+        self.version.setToolTip(tr("Installed version: v{}").format(VERSION) + "\n" +
+                                tr("Click to open the download page. Then close Painter and Krita\n"
+                                   "and run Install.bat from the new version."))
+
+    def stop_updates(self):
+        self._updates.stop()
+
+    @staticmethod
+    def _add_choice(grid, label, key, choices, default, tooltip):
         """Ligne « libellé + liste » dont la valeur est mémorisée dans QSettings sous ``key``."""
         combo = QComboBox()
         for text, value in choices:
@@ -134,14 +239,27 @@ class BridgeWidget(QWidget):
         combo.setCurrentIndex(index if index >= 0 else combo.findData(default))
         combo.setToolTip(tooltip)
         combo.currentIndexChanged.connect(lambda _: _settings().setValue(key, combo.currentData()))
-        row = QHBoxLayout()
-        row.addWidget(QLabel(label))
-        row.addWidget(combo, 1)
-        layout.addLayout(row)
+        row = grid.rowCount()
+        grid.addWidget(QLabel(label), row, 0)
+        grid.addWidget(combo, row, 1)
         return combo
 
     def _save_path(self):
         _settings().setValue("krita_path", self.krita_edit.text().strip())
+        self._check_krita()
+
+    def _check_krita(self):
+        """Affiche ou retire la demande de krita.exe. Renvoie True si Krita est trouvé."""
+        path = self.krita_edit.text().strip()
+        self.krita_edit.setToolTip(path)
+        found = os.path.isfile(path)
+        was_missing = not self.krita_missing.isHidden()
+        self.krita_missing.setVisible(not found)
+        if not found:
+            self.set_status(tr("Setup needed"), COLOR_WARNING)
+        elif was_missing or not self.status.text():
+            self.set_status(tr("Ready"))
+        return found
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("Choose krita.exe"), self.krita_edit.text(),
@@ -150,8 +268,12 @@ class BridgeWidget(QWidget):
             self.krita_edit.setText(path)
             self._save_path()
 
-    def set_status(self, text):
-        self.status.setText(text)
+    def set_status(self, text, color=COLOR_OK, message="", detail=""):
+        """``text`` : état court en bas du panneau. ``message`` : texte long sous les boutons."""
+        self.status.setText('<span style="color:{}">\u25cf</span> {}'.format(color, html.escape(text)))
+        self.status.setToolTip("\n".join(filter(None, [detail, "Port {}".format(self._port)])))
+        self.message.setText(message)
+        self.message.setVisible(bool(message))
 
     def _on_uv(self):
         size = self.uv_res.currentData() or None
@@ -169,20 +291,23 @@ class BridgeWidget(QWidget):
         """``start(krita, port, done)`` renvoie le chemin du .ora, ou None si la session sera prête
         plus tard (capture différée) : ``done(ora_path, erreur)`` est alors appelé à la fin."""
         self._save_path()
-        self.set_status(tr("Preparing the session..."))
+        if not self._check_krita():
+            self._browse()
+            if not self._check_krita():
+                return
+        self.set_status(tr("Preparing the session..."), COLOR_WARNING)
         button.setEnabled(False)
         QApplication.processEvents()  # affiche le statut avant les calculs longs
 
         def done(ora_path, exc):
             try:
                 if exc is None:
-                    self.set_status(tr("Opened in Krita:\n"
-                                       "{}").format(os.path.basename(ora_path)))
+                    self.set_status(tr("Opened in Krita"), detail=os.path.basename(ora_path))
                 elif isinstance(exc, uv_paintover.BridgeError):
-                    self.set_status(str(exc))
+                    self.set_status(tr("Failed"), COLOR_WARNING, str(exc))
                     sp.logging.warning("[Krita Bridge] {}".format(exc))
                 else:
-                    self.set_status(tr("Error: {}").format(exc))
+                    self.set_status(tr("Failed"), COLOR_WARNING, tr("Error: {}").format(exc))
                     sp.logging.error("[Krita Bridge] Unexpected error: {}".format("".join(
                         traceback.format_exception(type(exc), exc, exc.__traceback__))))
                 button.setEnabled(True)
@@ -195,7 +320,7 @@ class BridgeWidget(QWidget):
             done(None, exc)
             return
         if ora_path is None:
-            self.set_status(tr("Switching textures to high resolution for the capture..."))
+            self.set_status(tr("Switching textures to high resolution for the capture..."), COLOR_WARNING)
             return
         done(ora_path, None)
 
@@ -214,6 +339,8 @@ def close_plugin():
     view_paintover.cancel_pending_capture()
     if _state["server"] is not None:
         _state["server"].stop()
+    if _state["widget"] is not None:
+        _state["widget"].stop_updates()
     if _state["dock"] is not None:
         sp.ui.delete_ui_element(_state["dock"])
     _state.update({"dock": None, "widget": None, "server": None})

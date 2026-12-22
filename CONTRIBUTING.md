@@ -44,7 +44,7 @@ python tools/make_release.py 0.1.0        # builds the zip to distribute (dist/)
 
 - **Painter = PySide6**, **Krita = PyQt5**: never mix them. With PySide6, use qualified enums
   (`QImage.Format.Format_ARGB32`).
-- `obj_uv.py`, `ora.py`, `reproject.py` and `blend_modes.py` stay pure (no Qt, no app API) and are tested in `tests/`.
+- `obj_uv.py`, `ora.py`, `reproject.py`, `version.py` and `blend_modes.py` stay pure (no Qt, no app API) and are tested in `tests/`.
 - Call the Painter API from the main thread. If the project is busy, use `sp.project.execute_when_not_busy`.
 - UI text: write `tr("English text")` and add the French version to `FRENCH` in that plugin's `texts.py` (a test checks
   this). `KRITA_BRIDGE_LANG=en` or `fr` forces a language. Logs are in English, with the `[Krita Bridge]` prefix.

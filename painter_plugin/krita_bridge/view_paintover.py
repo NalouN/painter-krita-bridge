@@ -564,7 +564,8 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
              "selected": True},
         ]},
         {"type": "layer", "name": tr("Mesh (visible edges)"), "png": _png_bytes(wire), "opacity": 0.45},
-        {"type": "layer", "name": tr("Alignment check"), "png": _png_bytes(check), "opacity": 0.6},
+        {"type": "layer", "name": tr("Alignment check"), "png": _png_bytes(check), "opacity": 0.6,
+         "visible": False},  # à afficher depuis le panneau Krita
         {"type": "layer", "name": tr("3D View (Painter)"), "png": capture_png},
     ]
     thumb = capture.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,

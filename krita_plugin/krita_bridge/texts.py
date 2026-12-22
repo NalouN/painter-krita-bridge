@@ -32,8 +32,36 @@ FRENCH = {
         "Envoyer vers Substance Painter",
     "Send to Painter":
         "Envoyer vers Painter",
-    "Send automatically on every save (Ctrl+S)":
-        "Envoi auto à chaque sauvegarde (Ctrl+S)",
+    "Send automatically with Ctrl+S":
+        "Envoi auto avec Ctrl+S",
+    "Live (experimental)":
+        "Live (expérimental)",
+    "Updates Painter after each stroke, at a reduced size.\n"
+    "The UV guide is hidden meanwhile. Untick to send at full resolution.":
+        "Met Painter à jour après chaque trait, en taille réduite.\n"
+        "Le guide UV est masqué pendant ce temps. Décoche pour envoyer en pleine résolution.",
+    "Size of the live preview: smaller is faster.":
+        "Taille de l'aperçu live : plus petit = plus rapide.",
+    "Live: sent in {} ms":
+        "Live : envoyé en {} ms",
+    "Live stopped":
+        "Live arrêté",
+    "Show the UV guide":
+        "Afficher le guide UV",
+    "Show the mesh":
+        "Afficher le maillage",
+    "Show the alignment check":
+        "Afficher le contrôle d'alignement",
+    "This document does not come from Painter. To start, click a Paint Over button in Painter.":
+        "Ce document ne vient pas de Painter. Pour commencer, clique sur un bouton Paint Over dans Painter.",
+    "Ready":
+        "Prêt",
+    "No session":
+        "Pas de session",
+    "Sent at {}":
+        "Envoyé à {}",
+    "Failed at {}":
+        "Échec à {}",
     "Paint on any layer: everything is sent except the reference layers.":
         "Peins sur n'importe quel calque : tout est envoyé sauf les calques de référence.",
     "Unknown error in Painter.":
@@ -46,16 +74,14 @@ FRENCH = {
         "Aucun calque visible à envoyer : peins sur un calque autre que les calques de référence ({}).",
     "The document must stay in 8-bit RGBA (currently: {} {}).":
         "Le document doit rester en RGBA 8 bits (actuel : {} {}).",
-    "Save detected, sending to Painter...":
-        "Sauvegarde détectée, envoi vers Painter...",
-    "Painter session: 3D view":
-        "Session Painter : vue 3D",
+    "3D view":
+        "Vue 3D",
     "Could not write {}":
         "Impossible d'écrire {}",
+    "Could not reach Painter on port {}. Is Painter open with the plugin enabled?":
+        "Impossible de joindre Painter sur le port {}. Painter est-il ouvert avec le plugin ?",
     "Could not reach Painter on port {} ({}). Is Painter open with the plugin enabled?":
         "Impossible de joindre Painter sur le port {} ({}). Painter est-il ouvert avec le plugin ?",
-    "Painter session: UVs of '{}'":
-        "Session Painter : UV de '{}'",
 }
 
 _FRENCH_UI = _is_french()

@@ -45,6 +45,7 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 - **Windows shows a blue warning?** The file is not signed. Click *More info > Run anyway*. The script is readable:
   [install.ps1](https://github.com/NalouN/painter-krita-bridge/blob/main/install.ps1).
 - **Update:** download the [latest version](https://github.com/NalouN/painter-krita-bridge/releases/latest) and run `Install.bat` again.
+  The Painter panel shows your version, and an orange **(!)** when a new one is available.
 - **Uninstall:** double-click `Uninstall.bat`. Your Painter projects are not changed.
 
 ## How to use it
@@ -64,7 +65,7 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 1. In Painter, switch to the **3D view only** (no 2D/3D split), frame your model and click
    **3D View Paint Over → Krita**. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
    go back to their original resolution.
-2. In Krita, check that the pink outline in the `Alignment check` layer matches your model.
+2. In the Krita panel, tick **Show the alignment check**: the pink outline should match your model.
    If it doesn't, see [camera calibration](docs/CAMERA_CALIBRATION.md) (in French).
 3. Paint, then press **Ctrl+S**. Painter creates a **Krita View Paint Over** layer on each texture set you painted.
    Hidden and back-facing areas receive nothing, and grazing angles fade out.
@@ -91,7 +92,7 @@ Ideas for later: other channels (roughness, normal...), UDIM, macOS and Linux.
 
 Painter exports the texture (or captures the 3D view), builds a layered OpenRaster file and opens it in Krita. When
 you save, the Krita plugin sends your layers back over a local connection (127.0.0.1, protected by a session token).
-Your images stay on your computer: no online service is involved.
+Your images stay on your computer. The only online request is a check for a new version on GitHub, at most once a day.
 
 ## Help and documentation
 

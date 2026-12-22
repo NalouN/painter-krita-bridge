@@ -31,7 +31,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] La capture correspond au viewport (pas de barre d'outils, bonne taille).
 - [ ] Le calque `Contrôle alignement` colle à la silhouette, en perspective **et** en orthographique.
 - [ ] Une caméra inclinée sur deux axes donne aussi une silhouette juste (ordre d'Euler).
-- [ ] « Texture pendant la capture » en 4K : la capture est nette et les texture sets retrouvent leur résolution.
+- [ ] « Texture (capture) » en 4K : la capture est nette et les texture sets retrouvent leur résolution.
 - [ ] Un calque en mode Multiply devient un second fill layer dans ce mode ; le supprimer dans Krita le supprime
       dans Painter à l'envoi suivant.
 - [ ] Le retour crée un **Krita View Paint Over** par texture set touché.
@@ -40,6 +40,24 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 ### Installation
 - [ ] `Install.bat` depuis le zip décompressé : plugin actif dans les deux logiciels, sans rien cocher.
 - [ ] `Uninstall.bat` retire tout ; les projets Painter s'ouvrent toujours.
+
+### Panneau Painter
+- [ ] « Réglages » s'ouvre et se ferme, et garde son état après un redémarrage de Painter.
+- [ ] Avec un chemin de Krita faux, la demande de `krita.exe` apparaît ; elle disparaît une fois Krita choisi.
+- [ ] Une erreur (ex. aucun projet ouvert) s'affiche en entier sous les boutons, puis disparaît à l'envoi suivant.
+
+### Panneau Krita
+- [ ] Le panneau indique le texture set (ou « Vue 3D »), puis « Envoyé à … » avec la réponse de Painter après Ctrl+S.
+- [ ] Pendant l'envoi, « Envoi vers Painter... » s'affiche avant que Krita ne se bloque.
+- [ ] Les cases (guide UV ; maillage et contrôle d'alignement en vue 3D) masquent et réaffichent leur calque ; la
+      peinture reste intacte. À l'ouverture d'une vue 3D, seul le contrôle d'alignement est décoché.
+- [ ] En passant d'un document à l'autre, chacun retrouve son dernier état ; un document ordinaire affiche
+      « Pas de session ».
+
+### Mise à jour
+- [ ] Le bas du panneau Painter affiche la version, sans (!) si elle est à jour.
+- [ ] Avec `VERSION = "0.0.1"` dans `version.py`, le (!) orange apparaît et ouvre la page de téléchargement.
+- [ ] Sans connexion, Painter démarre normalement et aucun message d'erreur ne s'affiche.
 
 ### Robustesse
 - [ ] Painter fermé : Krita affiche « Impossible de joindre Painter ».

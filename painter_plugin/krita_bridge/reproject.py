@@ -370,6 +370,7 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
 
     Seuls les triangles situés sous la zone peinte sont traités. Chaque texel moyenne les pixels
     écran qu'il couvre (mipmaps), ce qui évite le crénelage quand un texel couvre plusieurs pixels.
+    Si des UV se superposent, chaque texel garde la face visible la plus peinte.
     Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
     """
     result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
@@ -416,73 +417,66 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     if x1 <= x0 or y1 <= y0:
         return result
     ww, wh = x1 - x0, y1 - y0
-    tid = np.full((wh, ww), -1, dtype=np.int32)
-    bary = np.zeros((wh, ww, 2), dtype=np.float32)
-    for t, px, py, w0, w1, _ in rasterize(us - x0, vs - y0, ww, wh):
-        tid[py, px] = t
-        bary[py, px, 0] = w0
-        bary[py, px, 1] = w1
-
-    ty, tx = np.nonzero(tid >= 0)
-    if ty.size == 0:
-        return result
-    local = tid[ty, tx]
-    tri = sel[local]
-    b0 = bary[ty, tx, 0].astype(np.float64)
-    b1 = bary[ty, tx, 1].astype(np.float64)
-    b2 = 1.0 - b0 - b1
-    vtx = mesh.tri_pos[tri]
-    p = (pc[vtx[:, 0]] * b0[:, None] + pc[vtx[:, 1]] * b1[:, None] + pc[vtx[:, 2]] * b2[:, None])
-
-    # Normale (lissée si l'OBJ en a, sinon normale du triangle), en espace caméra.
-    e1 = pc[vtx[:, 1]] - pc[vtx[:, 0]]
-    e2 = pc[vtx[:, 2]] - pc[vtx[:, 0]]
-    n = np.cross(e1, e2)
-    if mesh.normals.size:
-        tn = mesh.tri_nrm[tri]
-        okn = (tn >= 0).all(axis=1)
-        if okn.any():
-            nw = (mesh.normals[tn[okn, 0]] * b0[okn, None] + mesh.normals[tn[okn, 1]] * b1[okn, None]
-                  + mesh.normals[tn[okn, 2]] * b2[okn, None])
-            smooth = nw @ cam.rotation  # rotation seule : l'échelle uniforme ne change pas la direction
-            # On garde l'orientation de la face géométrique pour éviter les inversions.
-            sign = np.sign(np.einsum("ij,ij->i", smooth, n[okn]))
-            n[okn] = smooth * np.where(sign == 0, 1, sign)[:, None]
-    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-20)[:, None]
-    view = -p if cam.perspective else np.tile([0.0, 0.0, 1.0], (len(p), 1))
-    view /= np.maximum(np.linalg.norm(view, axis=1), 1e-20)[:, None]
-    cos = np.einsum("ij,ij->i", n, view)
-    weight = np.clip((cos - FADE_COS_START) / (FADE_COS_FULL - FADE_COS_START), 0.0, 1.0)
-
-    sx, sy, depth = cam.project_camera(p)
-    in_frame = (sx >= 0) & (sx < cam.width) & (sy >= 0) & (sy < cam.height) & (depth > 0)
     # Le z-buffer peut avoir été calculé à une autre résolution (même caméra, même cadrage).
     zc = zbuf_cam or cam
-    zx, zy, _ = zc.project_camera(p)
-    ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, zc.width - 1)
-    iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, zc.height - 1)
-    # Surface visible la plus éloignée sur un voisinage 3x3 (le fond est ignoré) :
-    # tolère l'imprécision d'un pixel aux bords des triangles.
     zfg = np.where(np.isfinite(zbuf), zbuf, np.inf)
-    zb = np.full(len(p), np.inf)
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            zb = np.minimum(zb, zfg[np.clip(iy + dy, 0, zc.height - 1),
-                                    np.clip(ix + dx, 0, zc.width - 1)])
-    zb = np.where(np.isfinite(zb), zb, zc.closeness(depth))
-    visible_depth = zc.depth_from_closeness(zb)
-    tan_a = np.sqrt(np.maximum(1.0 - cos * cos, 0.0)) / np.maximum(cos, 0.05)
-    bias = 2e-3 * scene_radius + zc.pixel_size(depth) * (1.5 + 2.0 * tan_a)
-    visible = depth <= visible_depth + bias
-
-    keep = in_frame & visible & (weight > 0)
     out = np.zeros((wh, ww, 4), dtype=np.float32)
-    if keep.any():
+    for local, tx, ty, b0, b1, b2 in rasterize(us - x0, vs - y0, ww, wh):
+        tri = sel[local]
+        vtx = mesh.tri_pos[tri]
+        p = (pc[vtx[:, 0]] * b0[:, None] + pc[vtx[:, 1]] * b1[:, None] + pc[vtx[:, 2]] * b2[:, None])
+
+        # Normale (lissée si l'OBJ en a, sinon normale du triangle), en espace caméra.
+        e1 = pc[vtx[:, 1]] - pc[vtx[:, 0]]
+        e2 = pc[vtx[:, 2]] - pc[vtx[:, 0]]
+        n = np.cross(e1, e2)
+        if mesh.normals.size:
+            tn = mesh.tri_nrm[tri]
+            okn = (tn >= 0).all(axis=1)
+            if okn.any():
+                nw = (mesh.normals[tn[okn, 0]] * b0[okn, None] + mesh.normals[tn[okn, 1]] * b1[okn, None]
+                      + mesh.normals[tn[okn, 2]] * b2[okn, None])
+                smooth = nw @ cam.rotation  # rotation seule : l'échelle uniforme ne change pas la direction
+                # On garde l'orientation de la face géométrique pour éviter les inversions.
+                sign = np.sign(np.einsum("ij,ij->i", smooth, n[okn]))
+                n[okn] = smooth * np.where(sign == 0, 1, sign)[:, None]
+        n /= np.maximum(np.linalg.norm(n, axis=1), 1e-20)[:, None]
+        view = -p if cam.perspective else np.tile([0.0, 0.0, 1.0], (len(p), 1))
+        view /= np.maximum(np.linalg.norm(view, axis=1), 1e-20)[:, None]
+        cos = np.einsum("ij,ij->i", n, view)
+        weight = np.clip((cos - FADE_COS_START) / (FADE_COS_FULL - FADE_COS_START), 0.0, 1.0)
+
+        sx, sy, depth = cam.project_camera(p)
+        in_frame = (sx >= 0) & (sx < cam.width) & (sy >= 0) & (sy < cam.height) & (depth > 0)
+        zx, zy, _ = zc.project_camera(p)
+        ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, zc.width - 1)
+        iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, zc.height - 1)
+        # Surface visible la plus éloignée sur un voisinage 3x3 (le fond est ignoré) :
+        # tolère l'imprécision d'un pixel aux bords des triangles.
+        zb = np.full(len(p), np.inf)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                zb = np.minimum(zb, zfg[np.clip(iy + dy, 0, zc.height - 1),
+                                        np.clip(ix + dx, 0, zc.width - 1)])
+        zb = np.where(np.isfinite(zb), zb, zc.closeness(depth))
+        visible_depth = zc.depth_from_closeness(zb)
+        tan_a = np.sqrt(np.maximum(1.0 - cos * cos, 0.0)) / np.maximum(cos, 0.05)
+        bias = 2e-3 * scene_radius + zc.pixel_size(depth) * (1.5 + 2.0 * tan_a)
+        visible = depth <= visible_depth + bias
+
+        keep = np.nonzero(in_frame & visible & (weight > 0))[0]
+        if keep.size == 0:
+            continue
         col = _sample_trilinear(levels, sx[keep], sy[keep], tri_lod[local[keep]])
         a = col[:, 3] * weight[keep]
-        rgb = col[:, :3] / np.maximum(col[:, 3:4], 1e-8)
-        out[ty[keep], tx[keep], :3] = rgb
-        out[ty[keep], tx[keep], 3] = a
+        # UV superposées (symétrie, pièces dupliquées) : plusieurs triangles visent le même texel.
+        # On garde celui qui reçoit le plus de peinture, jamais une face cachée ou non peinte.
+        better = a > out[ty[keep], tx[keep], 3]
+        order = np.nonzero(better)[0]
+        order = order[np.argsort(a[order], kind="stable")]  # texel en double : le dernier écrit gagne
+        rows, cols = ty[keep[order]], tx[keep[order]]
+        out[rows, cols, :3] = col[order, :3] / np.maximum(col[order, 3:4], 1e-8)
+        out[rows, cols, 3] = a[order]
     filled = out[..., 3] > 0
     _spread(out, filled, padding, 4)  # padding des îlots
     # Couleur seule, alpha nul : sans elle, le noir voisin assombrit les bords quand Painter

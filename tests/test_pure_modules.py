@@ -20,6 +20,7 @@ _common.use_pure_modules()
 import blend_modes  # noqa: E402
 import obj_uv  # noqa: E402
 import ora  # noqa: E402
+import version  # noqa: E402
 
 try:
     import numpy as np
@@ -69,11 +70,21 @@ class ObjUvTests(unittest.TestCase):
         uvs, edges, found = obj_uv.read_uv_edges(self.path, {"MatA"})
         self.assertEqual(found, {"MatA", "MatB"})
         self.assertEqual(len(uvs), 4)
-        self.assertEqual(edges, {(0, 1), (1, 2), (2, 3), (0, 3)})
+        self.assertEqual(edges, {(0, 1, 0, 0), (1, 2, 0, 0), (2, 3, 0, 0), (0, 3, 0, 0)})
 
     def test_unknown_material_falls_back_to_all(self):
         _, edges, _ = obj_uv.read_uv_edges(self.path, {"Nope"})
-        self.assertIn((0, 2), edges)  # arête du triangle MatB
+        self.assertIn((0, 2, 0, 0), edges)  # arête du triangle MatB
+
+    def test_edges_outside_unit_tile_are_shifted_per_face(self):
+        path = _write_tmp("vt 1 -1\nvt 2 -1\nvt 2 0\nvt 1 0\nf 1/1 2/2 3/3 4/4\n")
+        try:
+            uvs, edges, _ = obj_uv.read_uv_edges(path)
+        finally:
+            os.remove(path)
+        self.assertEqual(len(edges), 4)
+        self.assertEqual({(uvs[i][0] - du, uvs[i][1] - dv) for a, b, du, dv in edges for i in (a, b)},
+                         {(0, 0), (1, 0), (1, 1), (0, 1)})
 
     def test_read_mesh_fan_triangulation(self):
         mesh = obj_uv.read_mesh(self.path)
@@ -95,6 +106,51 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.layers_to_delete([0], [0, 1]), set())        # ajout en haut
         self.assertEqual(blend_modes.layers_to_delete([0, 1, 2], [0]), {1, 2})    # calques retirés
         self.assertEqual(blend_modes.layers_to_delete([0, 2], [0, 1, 2]), {2})    # inséré au milieu
+
+
+class VersionTests(unittest.TestCase):
+    def test_current_version_is_valid(self):
+        self.assertIsNotNone(version.parse(version.VERSION))
+
+    def test_is_newer(self):
+        self.assertTrue(version.is_newer("v0.2.0", "0.1.0"))
+        self.assertTrue(version.is_newer("0.10.0", "0.9.0"))
+        self.assertFalse(version.is_newer("v0.1.0", "0.1.0"))
+        self.assertFalse(version.is_newer("0.1.0", "0.2.0"))
+        for bad in ("", None, "latest", "0.2", "0.2.0<b>"):
+            self.assertFalse(version.is_newer(bad, "0.1.0"))
+
+    def test_latest_from_reply(self):
+        self.assertEqual(version.latest_from_reply(b'{"tag_name": "v0.2.0"}'), "0.2.0")
+        for bad in (b"", b"<html>", b"[]", b"{}", b'{"tag_name": null}', b"\xff\xfe\xfa"):
+            with self.assertRaises(ValueError):
+                version.latest_from_reply(bad)
+
+
+class LiveAreaTests(unittest.TestCase):
+    """Zone lue dans Krita par le mode Live."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "live_area", os.path.join(ROOT, "krita_plugin", "krita_bridge", "live_area.py"))
+        cls.live_area = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.live_area)
+
+    def test_reduction(self):
+        self.assertEqual(self.live_area.reduction(8192, 4096, 2048), 4)
+        self.assertEqual(self.live_area.reduction(1024, 1024, 2048), 1)
+        self.assertEqual(self.live_area.reduction(5000, 5000, 2048), 3)
+        self.assertEqual(self.live_area.reduced_size(5000, 3000, 3), (1667, 1000))
+
+    def test_painted_area(self):
+        area = self.live_area.painted_area
+        self.assertIsNone(area([], 8192, 8192, 4))
+        self.assertIsNone(area([(0, 0, 0, 0), (9000, 0, 50, 50)], 8192, 8192, 4))
+        x, y, w, h = area([(1001, 2003, 10, 10), (3000, 2500, 7, 5)], 8192, 8192, 4)
+        self.assertEqual((x % 4, y % 4, w % 4, h % 4), (0, 0, 0, 0))
+        self.assertTrue(x <= 1001 - 32 and y <= 2003 - 32 and x + w >= 3007 + 32 and y + h >= 2505 + 32)
+        self.assertEqual(area([(-50, -50, 9999, 9999)], 5000, 3000, 3), (0, 0, 5000, 3000))
 
 
 class TextsTests(unittest.TestCase):
@@ -220,6 +276,34 @@ class ReprojectTests(unittest.TestCase):
         bleed = ~painted & (tex[..., 0] > 0)
         self.assertTrue(painted.any() and bleed.any())
         self.assertTrue((tex[painted | bleed][:, 0] >= 254).all())
+
+    def _overlapped(self, quads, paint):
+        """Alpha projeté pour des carrés ``(x, z)`` face caméra qui partagent tous les mêmes UV."""
+        positions, tris = [], []
+        for x, z in quads:
+            base = len(positions)
+            positions += [(x - 1, -1, z), (x + 1, -1, z), (x + 1, 1, z), (x - 1, 1, z)]
+            for a, b in ((1, 2), (2, 3)):
+                tris.append((base, base + a, base + b, 0, a, b, -1, -1, -1))
+        mesh = reproject.Mesh({"positions": positions, "uvs": [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)],
+                               "normals": [], "tris": tris, "tri_material": [0] * len(tris), "materials": [""]})
+        cam = reproject.CameraModel((0, 0, 10), (0, 0, 0), 45, 2, True, 128, 128)
+        zbuf, pc = reproject.build_zbuffer(mesh, cam)
+        return reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, {0}, 64, 64, scene_radius=2.0)[..., 3]
+
+    def test_overlapping_uvs_keep_the_visible_face(self):
+        paint = np.full((128, 128, 4), 255, dtype=np.uint8)
+        alone = self._overlapped([(0, 1)], paint)
+        self.assertGreater((alone > 0).mean(), 0.6)
+        for quads in ([(0, 1), (0, -1)], [(0, -1), (0, 1)]):  # la face cachée est devant ou derrière dans l'OBJ
+            np.testing.assert_array_equal(self._overlapped(quads, paint), alone)
+
+    def test_overlapping_uvs_keep_the_painted_face(self):
+        paint = np.zeros((128, 128, 4), dtype=np.uint8)
+        paint[:, :64] = 255  # seul le carré de gauche est peint, les deux sont visibles
+        paint[0, 127] = 255  # point hors du mesh : la zone peinte englobe aussi le carré de droite
+        for quads in ([(-1.5, 0), (1.5, 0)], [(1.5, 0), (-1.5, 0)]):
+            self.assertGreater((self._overlapped(quads, paint) > 0).mean(), 0.6)
 
     def test_uv_outside_unit_tile_wraps(self):
         shifted = _cube_mesh()

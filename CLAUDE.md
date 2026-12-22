@@ -18,9 +18,9 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
 - `painter_plugin/krita_bridge/` : plugin Painter (PySide6, `substance_painter`). `__init__.py` (panneau,
   routage), `bridge_server.py` (TCP), `uv_paintover.py` (mode UV + code partagé : sessions, contrôles des
   messages, `apply_texture`), `view_paintover.py` (mode vue 3D). Modules purs : `obj_uv.py`, `ora.py`, `blend_modes.py`,
-  `texts.py`, `reproject.py` (numpy).
+  `texts.py`, `version.py`, `reproject.py` (numpy). `updates.py` : recherche d'une nouvelle release GitHub.
 - `krita_plugin/krita_bridge/` : docker Krita (PyQt5, `krita`) qui renvoie tous les calques visibles sauf les
-  références (`reference_layers` de `session.json`).
+  références (`reference_layers` de `session.json`). `live_area.py` : module pur du mode Live (`LiveSender`).
 - `Install.bat` / `Uninstall.bat` : lancent `install.ps1` (activation dans les deux logiciels, numpy dans `_vendor/`,
   chemin de Krita). `install.ps1` reste en ASCII ; messages anglais/français via `T`.
 - `install.ps1` : en clone git (ou `-Link`), jonctions vers les dossiers de plugins, et redémarrer les logiciels
@@ -34,6 +34,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
   (`--logs N`, `--clean-older JOURS`).
 - `python tools/fake_krita.py ping|send` : simule le retour Krita vers Painter (mire, `--image`, `--bad-token`,
   `--session`). Attention : `send` modifie le projet Painter ouvert.
+- `python tools/fake_krita.py live --count 10` : mesure le mode Live côté Painter (modifie aussi le projet ouvert).
 - `python tools/inspect_ora.py [fichier.ora] [--extract DOSSIER]` : valide un .ora (y compris réenregistré par
   Krita, calques rognés avec décalage x/y) et liste ses calques.
 - `python tools/reproject_preview.py --session <id> --out test.png [--paint capture.png] [--euler-order ZYX]
@@ -59,7 +60,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
 - Tout changement de protocole ou de `session.json` met à jour docs/PROTOCOL.md et docs/ARCHITECTURE.md.
 - Tout changement visible par l'utilisateur ajoute une ligne à CHANGELOG.md (section « Unreleased »).
 - Nouvelle logique testable hors logiciel : la mettre dans un module pur et ajouter un test dans `tests/`.
-- Release : `make_release.py <version>`, puis `gh release create v<version>` avec le zip renommé `krita-bridge.zip`
+- Release : changer `VERSION` dans `painter_plugin/krita_bridge/version.py`, `make_release.py <version>`, puis `gh release create v<version>` avec le zip renommé `krita-bridge.zip`
   (les README pointent vers `releases/latest/download/krita-bridge.zip`) ; déplacer « Unreleased » dans le CHANGELOG.
 - Diffusion : dépôt GitHub public `NalouN/painter-krita-bridge` + le même zip sur Gumroad à prix libre
   (https://naloun.gumroad.com/). Auteur : Jeremy Roman (Nosense Studio), licence MIT.
