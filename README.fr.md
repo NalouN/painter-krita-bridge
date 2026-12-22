@@ -24,6 +24,8 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 > **Besoin de sélectionner un objet dans Krita ?** Essaie [Object Select](https://github.com/NalouN/krita-object-select), du même auteur : trace
 > une sélection grossière, et elle épouse l'objet en un clic.
 
+![Illustration animée du mode Live : les traits peints sur une texture dans Krita apparaissent sur un vase dans Substance 3D Painter, dans un nouveau calque](docs/images/demo.fr.gif)
+
 | Mode | Ce que ça fait | État |
 |---|---|---|
 | **UV Paint Over** | Ouvre la Base Color ou la Roughness et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (sans UDIM). La Roughness est nouvelle |

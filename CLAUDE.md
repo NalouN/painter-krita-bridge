@@ -46,6 +46,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
   `QT_QPA_PLATFORM=offscreen` et un faux module `substance_painter` (MagicMock).
 - `python tools/render_panels.py` : redessine `docs/images/panel-*.png` (README) avec les vrais widgets des deux
   plugins, sans ouvrir les logiciels. À relancer après un changement des panneaux ou de version.
+- `python tools/make_demo_gif.py` : redessine `docs/images/demo.gif` et `demo.fr.gif` (README), une illustration animée du mode Live.
 - `python tools/make_release.py <version>` : zip distribuable dans `dist/` (plugins, installeur, numpy, README,
   LICENSE, CHANGELOG, docs ; sans tools/tests). Télécharge numpy dans `vendor/` la première fois.
 
