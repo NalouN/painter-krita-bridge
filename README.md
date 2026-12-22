@@ -4,7 +4,7 @@
 
 ![Krita Bridge: your model, paint over it in Krita, get it back as a layer in Substance 3D Painter](docs/images/cover.png)
 
-**[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Install](#install) · [How to use it](#how-to-use-it) ·
+**[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Gumroad (pay what you want)](https://naloun.gumroad.com/l/kritabridge) · [Install](#install) · [How to use it](#how-to-use-it) ·
 [The panels](#the-panels) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 **Paint in Krita and see each stroke on your model in Substance 3D Painter.**
@@ -185,7 +185,7 @@ In English: [troubleshooting](docs/TROUBLESHOOTING.md), [contributing and dev to
 Made by **Jeremy Roman**, 3D artist at **Nosense Studio**: [naloun.com](https://www.naloun.com/) ·
 [Gumroad](https://naloun.gumroad.com/)
 
-Find it useful? A star on GitHub, a tip on Gumroad or some feedback (bugs, ideas, tests on other versions) all help.
+Find it useful? A star on GitHub, a tip on [Gumroad](https://naloun.gumroad.com/l/kritabridge) or some feedback (bugs, ideas, tests on other versions) all help.
 
 ## License
 

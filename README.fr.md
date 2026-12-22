@@ -4,7 +4,7 @@
 
 ![Krita Bridge : ton modèle, tu peins par-dessus dans Krita, la peinture revient en calque dans Substance 3D Painter](docs/images/cover.fr.png)
 
-**[⬇ Télécharger pour Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Installation](#installation) ·
+**[⬇ Télécharger pour Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Gumroad (prix libre)](https://naloun.gumroad.com/l/kritabridge) · [Installation](#installation) ·
 [Utilisation](#utilisation) · [Les panneaux](#les-panneaux) · [Dépannage](docs/TROUBLESHOOTING.fr.md)
 
 **Peins dans Krita et vois chaque trait sur ton modèle dans Substance 3D Painter.**
@@ -192,7 +192,7 @@ Aussi : [calibration caméra](docs/CAMERA_CALIBRATION.md), [architecture](docs/A
 Créé par **Jeremy Roman**, artiste 3D chez **Nosense Studio** : [naloun.com](https://www.naloun.com/) ·
 [Gumroad](https://naloun.gumroad.com/)
 
-Le plugin t'est utile ? Une étoile sur GitHub, un don sur Gumroad ou un retour (bug, idée, test sur une autre version)
+Le plugin t'est utile ? Une étoile sur GitHub, un don sur [Gumroad](https://naloun.gumroad.com/l/kritabridge) ou un retour (bug, idée, test sur une autre version)
 aident beaucoup.
 
 [MIT](LICENSE) © Jeremy Roman. Gratuit, y compris pour un usage commercial.
