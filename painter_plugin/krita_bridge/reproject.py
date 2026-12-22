@@ -365,13 +365,14 @@ def required_scale(mesh, cam, pc, paint_rgba, material_indices, tex_width, tex_h
 
 
 def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width, tex_height,
-                    scene_radius, padding=2, zbuf_cam=None):
+                    scene_radius, padding=2, zbuf_cam=None, check=None):
     """Projette ``paint_rgba`` (H, W, 4) uint8 ou float [0..1] sur les UV des matériaux donnés.
 
     Seuls les triangles situés sous la zone peinte sont traités. Chaque texel moyenne les pixels
     écran qu'il couvre (mipmaps), ce qui évite le crénelage quand un texel couvre plusieurs pixels.
     Si des UV se superposent, chaque texel garde la face visible la plus peinte.
     Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
+    ``check`` : appelée régulièrement ; une exception de sa part interrompt le calcul.
     """
     result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
     paint_rgba = np.asarray(paint_rgba)
@@ -422,6 +423,8 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     zfg = np.where(np.isfinite(zbuf), zbuf, np.inf)
     out = np.zeros((wh, ww, 4), dtype=np.float32)
     for local, tx, ty, b0, b1, b2 in rasterize(us - x0, vs - y0, ww, wh):
+        if check is not None:
+            check()
         tri = sel[local]
         vtx = mesh.tri_pos[tri]
         p = (pc[vtx[:, 0]] * b0[:, None] + pc[vtx[:, 1]] * b1[:, None] + pc[vtx[:, 2]] * b2[:, None])

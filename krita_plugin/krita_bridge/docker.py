@@ -1275,12 +1275,14 @@ class KritaBridgeExtension(Extension):
         action.triggered.connect(_send_active_document)
 
     def _on_image_saved(self, filename):
-        if _finishing:
-            return
         target = os.path.normcase(os.path.abspath(filename))
         for doc in Krita.instance().documents():
             if doc.fileName() and os.path.normcase(os.path.abspath(doc.fileName())) == target:
-                if session_for(doc)[0] is not None:
+                session, _ = session_for(doc)
+                if session is not None:
+                    _save_failed.discard(session["session_id"])  # l'enregistrement à la fermeture peut être réessayé
+                    if _finishing:
+                        return
                     if _auto_send_enabled():
                         _send(doc, saved=True)
                     QTimer.singleShot(0, lambda: _offer_kra_for(target))  # une fois l'enregistrement terminé

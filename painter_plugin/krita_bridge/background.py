@@ -8,6 +8,10 @@ from PySide6.QtCore import QObject, Qt, Signal
 _workers = []
 
 
+class Cancelled(Exception):
+    """Travail interrompu parce que son résultat ne servira pas."""
+
+
 class _Worker(QObject):
     _finished = Signal(object)
 
@@ -45,7 +49,12 @@ def run(work, done):
     _workers[0].run(work, done)
 
 
+def stopping():
+    """Vrai si le plugin s'arrête : un long calcul doit alors s'interrompre."""
+    return not _workers
+
+
 def stop():
-    """Abandonne les travaux en attente, à l'arrêt du plugin."""
+    """Abandonne les travaux en cours et en attente, à l'arrêt du plugin."""
     while _workers:
         _workers.pop().stop()

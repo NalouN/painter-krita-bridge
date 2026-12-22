@@ -86,11 +86,11 @@ def _show_received(exc=None, detail=""):
         _show_status(tr("Receiving failed at {}").format(time.strftime("%H:%M")), COLOR_WARNING, text)
 
 
-def _receive(message, handle, reply):
+def _receive(message, handle, reply, status):
     """Traite un envoi normal, en affichant son avancement. ``handle(message, done)`` appelle ``done(texte, erreur)``."""
     _receiving.append(message)
     uv_paintover.deferred_sends.clear()  # Painter oublie les envois en attente si le projet se ferme
-    _show_status(tr("Receiving from Krita..."), COLOR_WARNING)
+    _show_status(status, COLOR_WARNING)
 
     def done(text, exc):
         _receiving[:] = [other for other in _receiving if other is not message]
@@ -113,11 +113,12 @@ def _handle_message(message, reply):
     if action == "ping":
         reply(True, tr("Painter is connected."))
         return
-    if action == "apply_uv_paintover":  # répond plus tard : les images sont préparées dans un thread
-        _receive(message, uv_paintover.handle_return, reply)
+    # Ces deux actions répondent plus tard : les images sont préparées dans un thread.
+    if action == "apply_uv_paintover":
+        _receive(message, uv_paintover.handle_return, reply, tr("Receiving from Krita..."))
         return
     if action == "apply_view_paintover":
-        _receive(message, lambda sent, done: done(view_paintover.handle_return(sent), None), reply)
+        _receive(message, view_paintover.handle_return, reply, tr("Received, projecting onto the model..."))
         return
     handlers = {
         "live_uv_paintover": uv_paintover.handle_live,

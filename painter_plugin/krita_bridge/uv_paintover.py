@@ -599,8 +599,10 @@ def _match_krita(session, layers, limit):
 
     La texture de départ est celle du document Krita, pas celle du projet : la relire demanderait un export à chaque
     envoi. Renvoie (calques, avertissement pour le log) : sans numpy ou en cas d'erreur, les calques partent sans
-    correction. N'utilise pas l'API de Painter : peut tourner dans un thread."""
-    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2:
+    correction. N'utilise pas l'API de Painter : peut tourner dans un thread.
+
+    Canal de données (Roughness) : aucune correction, Painter mélange les valeurs brutes comme Krita."""
+    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or CHANNELS[_session_channel(session)].gray:
         return layers, ""
     try:
         np = load_numpy()
@@ -741,10 +743,9 @@ def _prepare(session, layers):
     ready = []
     for index, (image, mask, item) in enumerate(layers):
         width, height = item.get("size") or (session["width"], session["height"])
-        digest = _digest(image, mask, width, height, item["blend"], _session_channel(session))
         ready.append((item, prepare_texture(
-            session["session_id"], session["texture_set"], width, height, image, mask,
-            "_{}".format(index) if index else "", _session_channel(session), digest)))
+            session["session_id"], session["texture_set"], width, height, image, mask, item["blend"],
+            "_{}".format(index) if index else "", _session_channel(session))))
     return ready, warning
 
 
@@ -753,15 +754,8 @@ def _apply(session, ready):
     channel_id = _session_channel(session)
     prepared = _uv_layers(session, [item for item, _ in ready])
     for (key, options), (item, images) in zip(prepared, ready):
-        if _already_applied(key, images["digest"], channel_id):
-            for path in (images["color"], images["mask"]):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-            continue
-        _import_texture(session["session_id"], key, session["texture_set"], session.get("stack", ""), images,
-                        _blend_layer_name(channel_id, item), item["blend"], channel_id, options)
+        apply_texture(session["session_id"], key, session["texture_set"], session.get("stack", ""), images,
+                      _blend_layer_name(channel_id, item), item["blend"], channel_id, options)
     _delete_replaced(session)
 
 
@@ -837,29 +831,13 @@ def delete_layers(layer_keys):
     sp.project.Metadata(METADATA_CONTEXT).set("layers", layers)
 
 
-def _digest(image_path, mask_path, width, height, blend_mode, channel_id):
-    return storage.digest(filter(None, (image_path, mask_path)), width, height, blend_mode, channel_id)
+def prepare_texture(session_id, texture_set_name, width, height, image_path, mask_path=None, blend_mode="Normal",
+                    file_suffix="", channel_id=DEFAULT_CHANNEL):
+    """Écrit la couleur et le masque à importer. Sans l'API de Painter : peut tourner dans un thread.
 
-
-def apply_texture(session_id, layer_key, texture_set_name, stack_name, width, height, image_path, layer_name,
-                  blend_mode="Normal", file_suffix="", channel_id=DEFAULT_CHANNEL):
-    """Applique une image RGBA (espace UV) en fill layer masqué, sur un seul canal.
-
-    ``layer_key`` identifie le calque à mettre à jour lors des envois suivants.
-    ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images
-    de plusieurs calques envoyés au même moment.
-    """
-    digest = _digest(image_path, None, width, height, blend_mode, channel_id)
-    if _already_applied(layer_key, digest, channel_id):
-        return
-    images = prepare_texture(session_id, texture_set_name, width, height, image_path, None, file_suffix, channel_id,
-                             digest)
-    _import_texture(session_id, layer_key, texture_set_name, stack_name, images, layer_name, blend_mode, channel_id)
-
-
-def prepare_texture(session_id, texture_set_name, width, height, image_path, mask_path, file_suffix, channel_id,
-                    digest):
-    """Écrit la couleur et le masque à importer. Sans l'API de Painter : peut tourner dans un thread."""
+    ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images de plusieurs calques
+    envoyés au même moment."""
+    digest = storage.digest(filter(None, (image_path, mask_path)), width, height, blend_mode, channel_id)
     session_dir = storage.session_dir(session_id)
     now = time.time()
     stamp = "{}{:03d}{}".format(time.strftime("%H%M%S", time.localtime(now)), int(now * 1000) % 1000, file_suffix)
@@ -873,10 +851,19 @@ def prepare_texture(session_id, texture_set_name, width, height, image_path, mas
     return {"color": paths[0], "mask": paths[1], "stamp": stamp, "digest": digest}
 
 
-def _import_texture(session_id, layer_key, texture_set_name, stack_name, images, layer_name, blend_mode, channel_id,
-                    options=None):
-    """Importe les images de ``prepare_texture`` dans le projet et les met dans le calque ``layer_key``.
-    ``options`` : arguments de plus pour ``_set_layer``."""
+def apply_texture(session_id, layer_key, texture_set_name, stack_name, images, layer_name, blend_mode="Normal",
+                  channel_id=DEFAULT_CHANNEL, options=None):
+    """Importe les images de ``prepare_texture`` et les met dans un fill layer masqué, sur un seul canal.
+
+    ``layer_key`` identifie le calque à mettre à jour lors des envois suivants. ``options`` : arguments de plus pour
+    ``_set_layer``."""
+    if _already_applied(layer_key, images["digest"], channel_id):
+        for path in (images["color"], images["mask"]):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return
     base_name = "KritaPaintOver_{}_{}".format(safe_name(texture_set_name), session_id)
     color_res, mask_res = (sp.resource.import_project_resource(
         images[kind], sp.resource.Usage.TEXTURE, "{}_{}_{}".format(base_name, kind, images["stamp"]), "krita_bridge")
@@ -956,28 +943,40 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
 
 
 def handle_return(message, done):
-    """Callback du serveur TCP pour ``action == "apply_uv_paintover"``.
-
-    Les images sont préparées dans un thread ; ``done(texte, erreur)`` est appelé à la fin, dans le thread principal."""
+    """Callback du serveur TCP pour ``action == "apply_uv_paintover"``. Voir ``run_send``."""
     session = session_for_message(message, "uv")
     layers, note = _uv_message(message, session)
+    run_send(message, session, lambda _check: _prepare(session, layers),
+             lambda images: _apply_or_defer(session, lambda: _apply(session, images)) + note, done)
+
+
+def run_send(message, session, prepare, apply, done):
+    """Exécute ``prepare(check)`` dans un thread, puis ``apply(résultat)`` et ``done(texte, erreur)`` dans le thread
+    principal.
+
+    ``prepare`` renvoie (résultat, avertissement pour le log) et ne doit pas utiliser l'API de Painter. ``check()`` arrête
+    un long calcul devenu inutile."""
     session_id = session["session_id"]
     _latest[session_id] = message
     start = time.perf_counter()
 
+    def check():
+        if background.stopping() or _latest.get(session_id) is not message:
+            raise background.Cancelled()
+
     def ready(result, error):
         try:
-            if error is not None:
-                raise error
             if _latest.get(session_id) is not message:
                 done(tr("Replaced by a more recent send."), None)
                 return
+            if error is not None:
+                raise error
             images, warning = result
             if warning:
                 sp.logging.warning("[Krita Bridge] " + warning)
             _check_project(session)  # a pu changer pendant la préparation
             prepared = time.perf_counter()
-            text = _apply_or_defer(session, lambda: _apply(session, images)) + note + size_hint()
+            text = apply(images) + size_hint()
             sp.logging.info("[Krita Bridge] Full send: images {:.0f} ms (in background), layers {:.0f} ms.".format(
                 (prepared - start) * 1000, (time.perf_counter() - prepared) * 1000))
         except Exception as exc:  # pylint: disable=broad-except
@@ -985,7 +984,7 @@ def handle_return(message, done):
             return
         done(text, None)
 
-    background.run(lambda: _prepare(session, layers), ready)
+    background.run(lambda: prepare(check), ready)
 
 
 def _apply_or_defer(session, apply):

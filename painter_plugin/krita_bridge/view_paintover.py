@@ -4,12 +4,11 @@ import json
 import math
 import os
 import shutil
-import sys
 import time
 from ctypes import wintypes
 
 import shiboken6
-from PySide6.QtCore import QLineF, QPoint, QProcess, QRect, QSettings, Qt, QTimer
+from PySide6.QtCore import QLineF, QPoint, QRect, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QImage, QPainter, QPen, QSurface
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QDockWidget, QPushButton,
                                QToolButton, QWidget)
@@ -18,9 +17,10 @@ import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
-from .uv_paintover import (BridgeError, MAX_LAYERS, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj,
-                           _png_bytes, apply_texture, check_ready, checked_image, deferred_done, deferred_sends, delete_layers, layer_exists,
-                           load_numpy, message_layers, new_session, open_in_krita, qimage_to_rgba, safe_name, save_png, session_for_message, size_hint)
+from .uv_paintover import (BridgeError, MAX_LAYERS, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj, _png_bytes,
+                           apply_texture, check_ready, checked_image, deferred_done, deferred_sends, delete_layers,
+                           layer_exists, load_numpy, message_layers, new_session, open_in_krita, prepare_texture,
+                           qimage_to_rgba, run_send, safe_name, save_png, session_for_message)
 
 LAYER_NAME = "Krita View Paint Over"
 CHECK_COLOR = QColor(255, 60, 200)
@@ -587,8 +587,9 @@ def load_scene_mesh(obj_path, align=None):
     ``align`` : alignement enregistré à la capture ; None le calcule avec la scène actuelle."""
     from . import reproject  # pylint: disable=import-outside-toplevel
     key = (obj_path, os.path.getmtime(obj_path))
-    if key in _mesh_cache:
-        return _mesh_cache[key]
+    cached = _mesh_cache.get(key)  # une seule lecture : un autre thread peut vider le cache
+    if cached is not None:
+        return cached
     raw = obj_uv.read_mesh(obj_path)
     if not raw["tris"]:
         raise BridgeError(tr("The exported mesh has no faces."))
@@ -785,12 +786,13 @@ def _layer_key(session, target, index):
     return key + "#{}".format(index) if index else key
 
 
-def _apply(session, layers):
-    """Projette chaque image de ``layers`` (``[(chemin, mode Krita)]``, de bas en haut) sur les texture
-    sets, puis crée ou met à jour un fill layer par image et par texture set."""
+def _project(session, layers, factor, check):
+    """Projette chaque image de ``layers`` (``[(chemin, mode Krita)]``, de bas en haut) sur les texture sets, et écrit les
+    images à importer. ``factor`` : voir ``projection_scale``. Renvoie ((images, tailles idéales, modes inconnus), "").
+
+    Sans l'API de Painter : tourne dans un thread. ``check()`` l'interrompt si le résultat ne sert plus."""
     np = load_numpy()
     from . import reproject  # pylint: disable=import-outside-toplevel
-    t0 = time.time()
     cam_info = session["camera"]
     session_dir = storage.session_dir(session["session_id"])
     mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"), session.get("alignment"))
@@ -801,20 +803,23 @@ def _apply(session, layers):
     zcam = reproject.CameraModel.from_dict(cam_info, width=zsize[0], height=zsize[1])
     zbuf, _ = reproject.build_zbuffer(mesh, zcam)
     pc = cam.to_camera(mesh.positions)
-    factor = projection_scale()
 
     # Tout projeter avant de toucher au projet : une erreur ne laisse pas un résultat partiel.
-    projected = {}  # numéro du texture set -> [(numéro de calque, chemin, largeur, hauteur, mode)]
+    projected = {}  # numéro du texture set -> [(numéro de calque, images à importer, largeur, mode)]
     ideals, unknown = {}, set()
     for index, (image_path, krita_mode) in enumerate(layers):
         mode = blend_modes.painter_mode(krita_mode)
         if mode is None:
             unknown.add(krita_mode)
             mode = "Normal"
-        paint = qimage_to_rgba(np, QImage(image_path), cam_info["width"], cam_info["height"])
+        image = QImage(image_path)
+        if image.isNull():
+            raise BridgeError(tr("Unreadable image: {}").format(image_path))
+        paint = qimage_to_rgba(np, image, cam_info["width"], cam_info["height"])
         if not paint[..., 3].any():
             continue
         for t_index, target in enumerate(session["targets"]):
+            check()
             # Projection plus fine que le texture set : Painter réduit proprement, et le détail est
             # conservé si on augmente ensuite la résolution du texture set.
             needed = reproject.required_scale(mesh, cam, pc, paint, target["materials"],
@@ -823,18 +828,25 @@ def _apply(session, layers):
             proj_w = min(int(target["width"] * scale), MAX_PROJECTION_SIZE)
             proj_h = min(int(target["height"] * scale), MAX_PROJECTION_SIZE)
             out = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, target["materials"],
-                                            proj_w, proj_h, align["radius"], zbuf_cam=zcam)
+                                            proj_w, proj_h, align["radius"], zbuf_cam=zcam, check=check)
             if not out[..., 3].any():
                 continue
             uv_path = os.path.join(session_dir, "projected_{}_{}.png".format(
                 safe_name(target["texture_set"]), index))
             save_png(_rgba_to_qimage(out), uv_path)
-            projected.setdefault(t_index, []).append((index, uv_path, proj_w, proj_h, mode))
+            images = prepare_texture(session["session_id"], target["texture_set"], proj_w, proj_h, uv_path,
+                                     blend_mode=mode, file_suffix="_{}".format(index))
+            projected.setdefault(t_index, []).append((index, images, proj_w, mode))
             ideals[t_index] = max(ideals.get(t_index, 0), min(
                 _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
     if not projected:
         raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
+    return (projected, ideals, unknown), ""
 
+
+def _apply(session, result):
+    """Crée ou met à jour un fill layer par image et par texture set, à partir du résultat de ``_project``."""
+    projected, ideals, unknown = result
     applied = []
     for t_index, target in enumerate(session["targets"]):
         items = projected.get(t_index, [])
@@ -844,13 +856,12 @@ def _apply(session, layers):
             delete_layers([_layer_key(session, target, i) for i in sorted(stale)])
         if not items:
             continue
-        for index, uv_path, proj_w, proj_h, mode in items:
+        for index, images, _, mode in items:
             name = LAYER_NAME if mode == "Normal" else "{} ({})".format(LAYER_NAME, mode)
             apply_texture(session["session_id"], _layer_key(session, target, index),
-                          target["texture_set"], target["stack"], proj_w, proj_h, uv_path, name,
-                          blend_mode=mode, file_suffix="_{}".format(index))
+                          target["texture_set"], target["stack"], images, name, blend_mode=mode)
         label = target["texture_set"]
-        modes = [item[4] for item in items if item[4] != "Normal"]
+        modes = [item[3] for item in items if item[3] != "Normal"]
         if modes:
             label += " [{}]".format(", ".join(modes))
         proj_w, ideal = max(item[2] for item in items), ideals[t_index]
@@ -861,8 +872,7 @@ def _apply(session, layers):
             label += tr(" (projected at {}, export at {} to keep all the detail)").format(
                 _res_label(proj_w), _res_label(ideal))
         applied.append(label)
-    sp.logging.info("[Krita Bridge] Projection done in {:.1f}s on: {}".format(
-        time.time() - t0, ", ".join(applied)))
+    sp.logging.info("[Krita Bridge] Projection applied to: {}".format(", ".join(applied)))
     message = tr("Projection applied to: {}.").format(", ".join(applied))
     if unknown:
         warning = tr("Blending mode with no equivalent in Painter, applied as Normal: {}.").format(
@@ -878,21 +888,32 @@ def _message_layers(message, session):
     return [(checked_image(entry.get("image"), session), str(entry.get("blend", "normal"))) for entry in raw]
 
 
-def handle_return(message):
-    """Callback du serveur TCP pour ``action == "apply_view_paintover"``."""
+def handle_return(message, done):
+    """Callback du serveur TCP pour ``action == "apply_view_paintover"``. Voir ``run_send``."""
     session = session_for_message(message, "view")
     layers = _message_layers(message, session)
+    load_numpy()
+    if not session.get("alignment"):  # ancienne session : l'alignement se calcule avec l'API de Painter
+        session["alignment"] = load_scene_mesh(
+            os.path.join(storage.session_dir(session["session_id"]), "mesh.obj"))[1]
+    factor = projection_scale()
+    run_send(message, session, lambda check: _project(session, layers, factor, check),
+             lambda result: _apply_or_defer(session, result), done)
 
-    if sp.project.is_busy():
-        def deferred():
-            try:
-                _apply(session, layers)
-            except Exception as exc:  # pylint: disable=broad-except
-                sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
-                deferred_done(exc)
-            else:
-                deferred_done()
-        deferred_sends.append(session["session_id"])
-        sp.project.execute_when_not_busy(deferred)
-        return tr("Painter is busy: the projection will run as soon as possible.")
-    return _apply(session, layers) + size_hint()
+
+def _apply_or_defer(session, result):
+    if not sp.project.is_busy():
+        return _apply(session, result)
+
+    def deferred():
+        try:
+            _apply(session, result)
+        except Exception as exc:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
+            deferred_done(exc)
+        else:
+            deferred_done()
+
+    deferred_sends.append(session["session_id"])
+    sp.project.execute_when_not_busy(deferred)
+    return tr("Painter is busy: the projection will be applied as soon as possible.")

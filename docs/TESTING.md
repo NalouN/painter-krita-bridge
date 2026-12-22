@@ -42,6 +42,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Le retour crée **Krita Paint Over (Roughness)**, avec le seul canal Roughness actif ; la Base Color ne change pas.
 - [ ] Une session Base Color et une session Roughness ouvertes ensemble gardent chacune leur calque.
 - [ ] De la couleur peinte par erreur arrive en gris.
+- [ ] Un gris en mode Overlay donne la même valeur dans les deux logiciels, sans calque **match Krita**.
 - [ ] Un texture set sans canal Roughness affiche le message d'erreur.
 
 ### Mode Live (UV)
@@ -109,6 +110,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Un calque en mode Multiply devient un second fill layer dans ce mode ; le supprimer dans Krita le supprime
       dans Painter à l'envoi suivant.
 - [ ] Le retour crée un **Krita View Paint Over** par texture set touché.
+- [ ] Après l'envoi, « Reçu, projection sur le modèle... » s'affiche et on peut tourner la vue de Painter pendant le calcul.
 - [ ] Les faces cachées ou de dos ne reçoivent rien ; pas de débordement visible sur les bords d'îlots.
 
 ### Installation

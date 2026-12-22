@@ -86,6 +86,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Ce message ne correspond pas au mode de la session` | `session.json` a été modifié ou copié d'une autre session. Relance une session. |
 | `Le format .ora ne peut pas garder ces calques ou masques` | Choisis *Oui* : le document est enregistré en `.kra` à côté du `.ora`, avec tous tes calques. Avec *Non*, les masques et calques de filtre ont disparu à la réouverture, et les calques de remplissage, vectoriels ou clones deviennent des calques de peinture. |
 | `Chaque nouvel envoi alourdit le fichier du projet Painter` | Painter garde les images des envois précédents. Quand ta peinture est terminée, fais *Fichier > Supprimer les ressources inutilisées* dans Painter, puis enregistre. C'est irréversible, et cela retire aussi tes propres ressources inutilisées. |
+| `Image illisible : …` | Une image envoyée par Krita est absente ou incomplète, souvent parce que le disque est plein. Libère de la place, puis renvoie. |
 | `Impossible d'écrire …` | Disque plein, ou `%LOCALAPPDATA%\KritaBridge` en lecture seule. Libère de la place (voir *Nettoyer*). |
 | `Jeton de session invalide` | Le `session.json` ne correspond plus. Relance une session. |
 | `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |

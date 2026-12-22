@@ -69,7 +69,7 @@ ressources de **session**. Un masque vide est accepté (tout a été effacé). S
 dernier envoi UV de la session (aperçu ou complet) est appliqué.
 
 ### Réponses
-Pour `apply_uv_paintover`, la réponse arrive une fois les images préparées et appliquées. Si un message UV plus récent de la même
+La réponse à `apply_uv_paintover` et `apply_view_paintover` arrive une fois les images préparées et appliquées. Si un message plus récent de la même
 session arrive pendant la préparation, l'envoi est abandonné : `ok: true`, `Remplacé par un envoi plus récent.`
 
 `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et

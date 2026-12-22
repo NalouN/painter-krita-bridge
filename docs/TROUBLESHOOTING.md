@@ -80,6 +80,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `This message does not match the session mode` | `session.json` was changed or copied from another session. Start a new session. |
 | `The .ora format cannot keep these layers or masks` | Choose *Yes*: the document is saved as `.kra` next to the `.ora`, with all your layers. With *No*, masks and filter layers are missing when you reopen it, and fill, vector or clone layers become paint layers. |
 | `Each new send makes the Painter project file bigger` | Painter keeps the images of previous sends. When your paint is final, use *File > Remove unused resources* in Painter, then save. This can't be undone, and also removes your own unused resources. |
+| `Unreadable image: …` | An image sent by Krita is missing or incomplete, often because the disk is full. Free some space, then send again. |
 | `Could not write …` | The disk is full, or `%LOCALAPPDATA%\KritaBridge` is read-only. Free some space (see *Cleaning up*). |
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |
 | `This session's Painter project is no longer open` | Open the same project in Painter, then send again. |

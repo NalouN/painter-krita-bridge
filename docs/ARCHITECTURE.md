@@ -63,7 +63,7 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
      identifiants). Ceux qui gardent leur ordre restent en place ; l'API de Painter ne sachant pas déplacer un calque, les
      autres sont recréés avec leur opacité, leur visibilité et leur mode. `_match_krita()` ajoute tout en haut un calque
      Multiply et un calque Divide pour retrouver l'image de Krita, calculés à 2K (1K en Live) sur la texture de départ du
-     document ;
+     document. Pas en Roughness : Painter y mélange les valeurs brutes, comme Krita ;
    - sinon, et comme image complète de secours (calque de filtre, alpha hérité, style de calque, calque sous l'image de départ :
      `_separable_units`) : l'image vue à l'écran, image de départ comprise, et un masque blanc là où un calque est peint.
 7. Retour : `handle_return()` prépare les images dans un thread (`_prepare`), puis `_apply()` importe la couleur et le masque
@@ -76,9 +76,10 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
   Painter dans un thread, dans les deux modes. Un envoi à la fois ; un nouvel envoi remplace celui de la même session encore en
   attente. Le Live de cette session attend la fin, pour qu'un aperçu plus récent n'arrive pas avant.
 - À la fermeture, `_finish_sending()` attend l'envoi en cours (120 s au plus) : le thread s'arrêterait avec Krita.
-- Painter : `background.run()` (`background.py`) exécute `_prepare()` hors du thread principal. Rien de ce qui y tourne ne doit
+- Painter : `background.run()` (`background.py`) exécute la préparation hors du thread principal. Rien de ce qui y tourne ne doit
   utiliser `substance_painter`. Le projet est contrôlé de nouveau ensuite, et un envoi dépassé par un plus récent
-  (`_latest`) est abandonné. La vue 3D projette encore dans le thread principal.
+  (`_latest`) est abandonné. `run_send()` est commun aux deux modes : `_prepare()` en UV, `_project()` en vue 3D. Une projection
+  peut durer près d'une minute : `check()` l'interrompt si le plugin s'arrête ou si un envoi plus récent arrive.
 
 ### Live (expérimental)
 
@@ -113,11 +114,11 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
    (masqué par défaut), capture. Le panneau Krita les affiche ou les masque (`GUIDES` suit l'ordre de `reference_layers`).
 8. Dans Krita, les calques de l'utilisateur partent seuls, sur fond transparent. Si l'un d'eux a un mode de fusion,
    `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis).
-9. Retour (`_apply`) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
+9. Retour (`_project`, dans un thread) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
    résolution (8K au plus). Chaque texel visible prend la couleur du paint over (mipmaps contre le crénelage), avec un
    fondu sur les angles rasants (75° → 85°). Le résultat est étendu de 2 texels, puis de 8 texels de couleur sans
    alpha : sans eux, les bords s'assombrissent quand Painter redimensionne la texture.
-10. `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
+10. Dans le thread principal, `_apply()` puis `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
     mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
 
 ## Reprendre un document et fermer Krita

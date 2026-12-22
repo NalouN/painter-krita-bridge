@@ -234,8 +234,8 @@ FRENCH = {
         "Chemin d'image refusé : {}",
     "1x (screen)":
         "1x (écran)",
-    "Painter is busy: the projection will run as soon as possible.":
-        "Painter est occupé : la projection sera faite dès que possible.",
+    "Painter is busy: the projection will be applied as soon as possible.":
+        "Painter est occupé : la projection sera appliquée dès que possible.",
     "Could not capture the 3D view.":
         "Capture de la vue 3D impossible.",
     "The exported mesh has no faces.":
@@ -266,6 +266,8 @@ FRENCH = {
         "Le plugin Krita Bridge a été arrêté dans Painter. Renvoie ta peinture.",
     "Receiving from Krita...":
         "Réception depuis Krita...",
+    "Received, projecting onto the model...":
+        "Reçu, projection sur le modèle...",
     "Received, waiting for Painter...":
         "Reçu, en attente de Painter...",
     "Received from Krita at {}":

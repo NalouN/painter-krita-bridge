@@ -1,5 +1,6 @@
 """Panneau « Painter View » : image en direct de la vue 3D de Painter, même cachée derrière Krita."""
 import json
+import os
 import socket
 import threading
 import time
@@ -56,10 +57,11 @@ def toggle_view(window):
 class _Watcher(threading.Thread):
     """Photographie Painter en boucle, hors du thread principal. Ne touche pas à l'API Krita."""
 
-    def __init__(self, session, size, emit):
+    def __init__(self, session, session_dir, size, emit):
         super().__init__(daemon=True)
         self.size = size  # taille disponible en pixels, mise à jour par le panneau
         self._session = session
+        self._session_path = os.path.join(session_dir, "session.json")
         self._port = session["port"]
         self._moves = {}  # mouvements de caméra pas encore envoyés
         self._lock = threading.Lock()
@@ -83,6 +85,14 @@ class _Watcher(threading.Thread):
                 values = [old[0] * values[0]] if kind == "zoom" else [a + b for a, b in zip(old, values)]
             self._moves[kind] = list(values)
         self._wake.set()
+
+    def _reload_port(self):
+        """Painter a pu redémarrer sur un autre port : il l'écrit dans session.json quand on y rouvre le document."""
+        try:
+            with open(self._session_path, "r", encoding="utf-8") as f:
+                self._port = int(json.load(f)["port"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # garder le port connu
 
     def _send_moves(self, area):
         """Envoie les mouvements en attente. Renvoie False s'il n'y en a pas."""
@@ -131,6 +141,7 @@ class _Watcher(threading.Thread):
                 place, text = None, str(exc)
             except (OSError, ValueError, KeyError, TypeError):
                 place, text = None, tr("Painter is not reachable. Open it with the plugin enabled.")
+                self._reload_port()
             except Exception as exc:  # pylint: disable=broad-except  # sinon le panneau resterait figé sans rien dire
                 print("[Krita Bridge] Painter view: {}".format(traceback.format_exc()))
                 place, text = None, str(exc) or type(exc).__name__
@@ -241,14 +252,14 @@ class PainterViewDocker(DockWidget):
 
     def _update_watcher(self):
         """Surveille Painter seulement si le panneau est visible et le document lié à Painter."""
-        session, _ = docker.session_for(Krita.instance().activeDocument())
+        session, session_dir = docker.session_for(Krita.instance().activeDocument())
         session_id = session.get("session_id") if session is not None and self.shown and self._wanted else None
         if self._watcher is not None and self._watcher.is_alive() and session_id == self._session_id:
             return
         self._stop()
         self._session_id = session_id
         if session_id is not None:
-            self._watcher = _Watcher(session, self._pixels_available(), self._frame.emit)
+            self._watcher = _Watcher(session, session_dir, self._pixels_available(), self._frame.emit)
             self._watcher.start()
         else:
             self._picture.image = None
