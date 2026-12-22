@@ -7,14 +7,17 @@
 **[⬇ Télécharger pour Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Installation](#installation) ·
 [Utilisation](#utilisation) · [Les panneaux](#les-panneaux) · [Dépannage](docs/TROUBLESHOOTING.fr.md)
 
-**Peins dans Krita, retrouve ton paint over dans Substance 3D Painter avec Ctrl+S.**
+**Peins dans Krita et vois chaque trait sur ton modèle dans Substance 3D Painter.**
 
 Krita Bridge est un plugin gratuit et open source qui relie Substance 3D Painter et Krita pour le *paint over*.
 Tu envoies ta texture (ou ta vue 3D) dans Krita, tu peins avec tes brosses habituelles, et Painter récupère le
 résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter et de recaler les textures à la main.
 
+- **Aperçu en direct** (expérimental, mode UV). Coche **Live** et Painter se met à jour après chaque trait, sans
+  enregistrer. Tu peux même afficher la vue 3D de Painter dans Krita.
+- **Ou envoie quand tu es prêt.** Fais Ctrl+S dans Krita pour envoyer ta peinture en pleine résolution.
 - **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
-- **Non destructif.** Ta peinture arrive dans son propre fill layer avec un masque, mis à jour à chaque sauvegarde.
+- **Non destructif.** Ta peinture arrive dans son propre fill layer avec un masque, mis à jour à chaque envoi.
 - **Peins sur la texture ou sur le modèle.** Les modes de fusion comme Color ou Multiply sont pris en charge.
 - **Installation en un clic, sans compte ni service en ligne.** Gratuit, y compris pour un usage commercial.
 
@@ -51,7 +54,7 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 
 ## Utilisation
 
-![Trois étapes : envoie depuis Painter, peins dans Krita, fais Ctrl+S et ta peinture revient en fill layer avec un masque](docs/images/steps.fr.png)
+![Trois étapes : envoie depuis Painter, peins dans Krita, et ta peinture revient en fill layer avec un masque, avec Live ou Ctrl+S](docs/images/steps.fr.png)
 
 ### UV Paint Over
 
@@ -59,14 +62,12 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
    visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)` ou
    `Roughness (Painter)`).
-3. Fais **Ctrl+S**, ou clique sur **Envoyer vers Painter** dans le panneau de Krita.
+3. Coche **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins (expérimental). Ou
+   fais **Ctrl+S**, ou clique sur **Envoyer vers Painter**, quand tu es prêt.
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.
 
-**Roughness :** peins en gris. Le noir est brillant, le blanc est mat, et toute couleur est convertie en gris. Chaque
-canal ouvre son propre document Krita et revient dans son propre fill layer : tu peux garder les deux ouverts.
-
-**Live (expérimental) :** coche **Live** dans le panneau de Krita et Painter se met à jour après chaque trait, sans
-enregistrer. C'est un aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
+**Live (expérimental) :** Painter se met à jour après chaque trait, sans enregistrer. C'est un
+aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
 **Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
 Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregistré sans question
 (décoche *Sauvegarder automatiquement en quittant* pour que Krita demande). Si Krita
@@ -77,6 +78,9 @@ ou 4K au lieu de 8K).
 de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
 Glisse pour tourner le modèle, glisse avec le clic droit pour le déplacer, zoome à la molette et double-clique pour le
 cadrer. La caméra bouge aussi dans Painter.
+
+**Roughness :** peins en gris. Le noir est brillant, le blanc est mat, et toute couleur est convertie en gris. Chaque
+canal ouvre son propre document Krita et revient dans son propre fill layer : tu peux garder les deux ouverts.
 
 **Reprendre plus tard :** si le texture set a déjà un calque *Krita Paint Over*, **UV Paint Over → Krita** propose de
 rouvrir son document Krita, avec tes calques. Si tu as fermé Krita sans enregistrer, il peut retrouver tes traits,

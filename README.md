@@ -7,14 +7,17 @@
 **[⬇ Download for Windows](https://github.com/NalouN/painter-krita-bridge/releases/latest/download/krita-bridge.zip)** · [Install](#install) · [How to use it](#how-to-use-it) ·
 [The panels](#the-panels) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-**Paint in Krita, get your paint-over back in Substance 3D Painter with Ctrl+S.**
+**Paint in Krita and see each stroke on your model in Substance 3D Painter.**
 
 Krita Bridge is a free, open-source plugin that connects Substance 3D Painter and Krita for paint-overs. Send your
 texture (or your 3D view) to Krita, paint with your usual brushes, and Painter picks up the result as an editable
 layer. No more exporting, reimporting and realigning textures by hand.
 
+- **Live preview** (experimental, UV mode). Tick **Live** and Painter updates after each stroke, without saving. You can
+  even show Painter's 3D view inside Krita.
+- **Or send when you are ready.** Press Ctrl+S in Krita to send your paint in full resolution.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
-- **Non-destructive.** Your paint arrives as its own fill layer with a mask, and each save updates it.
+- **Non-destructive.** Your paint arrives as its own fill layer with a mask, and each send updates it.
 - **Paint on the texture or on the model.** Blending modes such as Color and Multiply are supported.
 - **One-click install, no account, nothing online.** Free, including for commercial work.
 
@@ -53,7 +56,7 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 
 ## How to use it
 
-![Three steps: send from Painter, paint in Krita, press Ctrl+S to get your paint back as a masked fill layer](docs/images/steps.png)
+![Three steps: send from Painter, paint in Krita, get your paint back as a masked fill layer with Live or Ctrl+S](docs/images/steps.png)
 
 ### UV Paint Over
 
@@ -61,14 +64,12 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
    `Roughness (Painter)`).
-3. Press **Ctrl+S**, or click **Send to Painter** in the Krita panel.
-4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new save updates it.
+3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint (experimental). Or press **Ctrl+S**, or
+   click **Send to Painter**, when you are ready.
+4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
 
-**Roughness:** paint in gray. Black is glossy, white is matte, and any color is converted to gray. Each channel opens
-its own Krita document and comes back as its own fill layer, so you can keep both open.
-
-**Live (experimental):** tick **Live** in the Krita panel and Painter updates after each stroke, without saving. It is
-a 1K or 2K preview, and the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
+**Live (experimental):** Painter updates after each stroke, without saving. It is a 1K or 2K preview, and
+the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
 resolution, always before you save and close your Painter project. Closing Krita with **Live** ticked does it
 for you: the document is sent, and saved without asking (untick *Save automatically when closing* to be asked). If Krita stutters after each stroke, start the
 session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K).
@@ -76,6 +77,9 @@ session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead
 **Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
 Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
 wheel to zoom, and double-click to frame it. The camera moves in Painter too.
+
+**Roughness:** paint in gray. Black is glossy, white is matte, and any color is converted to gray. Each channel opens
+its own Krita document and comes back as its own fill layer, so you can keep both open.
 
 **Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
 reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
