@@ -42,7 +42,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Un texture set en UDIM affiche le message d'erreur sans planter.
 
 ### Roughness (UV)
-- [ ] « Canal UV » sur Roughness : Krita affiche la roughness en gris, et le panneau Krita indique « Roughness ».
+- [ ] « Canal » sur Roughness : Krita affiche la roughness en gris, et le panneau Krita indique « Roughness ».
 - [ ] Un gris à 50 % (128) donne 0,5 dans Painter : comparer avec un fill layer réglé à 0,5, en envoi normal **et** en Live.
 - [ ] Le retour crée **Krita Paint Over (Roughness)**, avec le seul canal Roughness actif ; la Base Color ne change pas.
 - [ ] Une session Base Color et une session Roughness ouvertes ensemble gardent chacune leur calque.
@@ -50,7 +50,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Un gris en mode Overlay donne la même valeur dans les deux logiciels, sans calque **match Krita**.
 - [ ] Un texture set sans canal Roughness affiche le message d'erreur.
 
-### Mode Live (UV)
+### Mode Live
 - [ ] Cocher Live masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
 - [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.
 - [ ] Des traits rapides au stylet ne saccadent pas ; le dernier trait finit toujours par arriver.
@@ -101,7 +101,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Le pinceau de Painter disparaît de la vue après le premier trait ; en revenant dans Painter, le calque
       sélectionné avant est de nouveau sélectionné (essayer aussi avec un masque et un effet).
 - [ ] Vue 3D détachée de Painter, puis rattachée : le panneau et *3D View Paint Over* prennent toujours la vue 3D.
-- [ ] Réglage « Détacher avec UV Paint Over » : la vue 3D s'ouvre dans sa fenêtre ; si elle l'est déjà, rien ne change.
+- [ ] Réglage « Détacher la vue 3D », dans les deux modes : la vue 3D s'ouvre dans sa fenêtre ; si elle l'est déjà, rien ne change.
 - [ ] Vue 2D détachée : la vue 3D de la fenêtre principale est toujours utilisée.
 - [ ] Painter réduit, puis fermé : un message remplace l'image ; tout revient quand Painter revient.
 - [ ] Le stylet reste fluide panneau ouvert, y compris sur un écran à 150 %.
@@ -117,6 +117,18 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Le retour crée un **Krita View Paint Over** par texture set touché.
 - [ ] Après l'envoi, « Reçu, projection sur le modèle... » s'affiche et on peut tourner la vue de Painter pendant le calcul.
 - [ ] Les faces cachées ou de dos ne reçoivent rien ; pas de débordement visible sur les bords d'îlots.
+
+- [ ] Live : chaque trait apparaît sur le modèle (premier trait : 1 à 2 s de plus), à la même place qu'après Ctrl+S. Essayer 1K et 2K.
+- [ ] Live : annuler tous les traits vide le calque Painter sans le supprimer ; repeindre le remplit de nouveau.
+- [ ] Live, un trait, puis fermer Krita : document enregistré sans question, pleine résolution reçue par Painter.
+- [ ] Roughness : `Roughness (Painter)` colle au modèle ; un gris prélevé dessus puis peint donne la même valeur dans Painter.
+- [ ] Roughness et Base Color sous le même angle : deux dossiers Painter, chacun mis à jour par son document.
+- [ ] Changer l'opacité d'un calque Painter, puis réordonner les calques Krita ayant un mode de fusion : l'opacité suit.
+- [ ] Second clic sur *3D View Paint Over* : la liste des documents s'affiche. Rouvrir un document enregistré, après avoir relancé
+      Painter, puis envoyer : le même dossier Painter est mis à jour.
+- [ ] Envoyer sans enregistrer, fermer Krita sans enregistrer, recliquer : *Retrouver mes traits* rend les calques et leurs modes.
+- [ ] Un calque de filtre au-dessus de calques Normal, puis un calque Multiply par-dessus : le filtre est visible dans Painter après
+      Ctrl+S, et tous les calques Krita sont de nouveau visibles.
 
 ### Installation
 - [ ] `Install.bat` depuis le zip décompressé : plugin actif dans les deux logiciels, sans rien cocher.

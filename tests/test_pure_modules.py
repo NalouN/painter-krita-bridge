@@ -435,9 +435,49 @@ class StorageTests(unittest.TestCase):
         self.assertNotEqual(storage.digest([first], 1024, "Normal"), storage.digest([first], 1024, "Multiply"))
         self.assertNotEqual(storage.digest([first, other]), storage.digest([other, first]))
 
+    def test_recovery_never_replaces_a_saved_document(self):
+        folder = self._create(storage.SESSIONS_ROOT, "2026-a")
+        saved = os.path.join(folder, "view_paintover.ora")
+        with open(saved, "w", encoding="ascii"):
+            pass
+        first = storage.recovery_path({"path": saved, "saved": 1100})
+        self.assertEqual(os.path.basename(first), "view_paintover_recovered1.ora")
+        with open(first, "w", encoding="ascii"):
+            pass
+        self.assertEqual(storage.recovery_path({"path": first, "saved": None}), first)  # pas enregistré dans Krita
+        self.assertEqual(os.path.basename(storage.recovery_path({"path": first, "saved": 1200})),
+                         "view_paintover_recovered2.ora")
+
+    def test_last_view_sent(self):
+        folder = self._create(storage.SESSIONS_ROOT, "2026-a")
+
+        def write(name, content=""):
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                f.write(content)
+
+        def sent():
+            layers = storage.last_view_sent(folder)
+            return layers and [(os.path.basename(layer["image"]), os.path.basename(layer["mask"] or ""), layer["blend"])
+                               for layer in layers]
+
+        self.assertIsNone(sent())
+        write("krita_return_300.json", '[{"image": "krita_return_300.png", "blend": "multiply", "mask": ""}]')
+        self.assertIsNone(sent())  # image supprimée
+        write("krita_return_300.png")
+        self.assertEqual(sent(), [("krita_return_300.png", "", "multiply")])
+        write("krita_return_350.png")  # envoi interrompu avant d'écrire sa liste
+        self.assertEqual(sent(), [("krita_return_300.png", "", "multiply")])
+        self.assertEqual(storage.work_files(folder), [])  # l'interrompu, le plus récent, et le dernier complet
+        write("krita_live_400.json", '[{"image": "../krita_live_400_1.png", "mask": "krita_live_400_mask_1.png"}]')
+        write("krita_live_400_1.png")
+        write("krita_live_400_mask_1.png")
+        self.assertEqual(sent(), [("krita_live_400_1.png", "krita_live_400_mask_1.png", "normal")])
+        removed = {os.path.basename(path) for path in storage.work_files(folder)}
+        self.assertEqual(removed, {"krita_return_300.png", "krita_return_300.json", "krita_return_350.png"})
+
     def test_unused_documents(self):
         self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990}, saved=False)))
-        self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990, "base_Riffle_Tree.png": 990}, saved=False)))
+        self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990, "base_Riffle_Tree.png": 990, "capture.png": 990}, saved=False)))
         self.assertFalse(storage.is_unused(self._session({})))
         for name in ("krita_live_4.png", "krita_return_4.png", "copie.kra", ".uv_paintover_TS.ora-autosave.kra", "notes.txt"):
             self.assertFalse(storage.is_unused(self._session({name: 1000}, saved=False)), name)
@@ -607,6 +647,37 @@ class ReprojectTests(unittest.TestCase):
         paint[0, 127] = 255  # point hors du mesh : la zone peinte englobe aussi le carré de droite
         for quads in ([(-1.5, 0), (1.5, 0)], [(1.5, 0), (-1.5, 0)]):
             self.assertGreater((self._overlapped(quads, paint) > 0).mean(), 0.6)
+
+    def test_projection_map_gives_the_same_result(self):
+        mesh = reproject.Mesh(_cube_mesh())
+        paint = np.zeros((96, 128, 4), dtype=np.uint8)
+        paint[30:60, 40:90] = (200, 120, 40, 255)
+        paint[50:80, 60:70] = (10, 220, 90, 128)
+        for perspective in (True, False):
+            cam = reproject.CameraModel((2, 1.5, 6), (-12, 18, 0), 40, 4, perspective, 128, 96)
+            zbuf, pc = reproject.build_zbuffer(mesh, cam)
+            prepared = reproject.ProjectionMap(mesh, cam, zbuf, pc, {1}, 96, 64, scene_radius=1.7)
+            direct = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, {1}, 96, 64, scene_radius=1.7)
+            self.assertTrue(direct[..., 3].any())
+            np.testing.assert_allclose(prepared.project(paint).astype(int), direct, atol=1)
+            self.assertFalse(prepared.project(np.zeros_like(paint)).any())
+
+    def test_render_textures(self):
+        mesh = reproject.Mesh(_cube_mesh())
+        rng = np.random.default_rng(1)
+        texture = np.repeat(np.repeat(rng.integers(0, 256, (8, 12, 3), dtype=np.uint8), 16, 0), 16, 1)
+        for perspective in (True, False):
+            cam = reproject.CameraModel((2, 1.5, 6), (-12, 18, 0), 40, 4, perspective, 256, 192)
+            image = reproject.render_textures(mesh, cam, [([1], texture)])
+            self.assertTrue(0.05 < (image[..., 3] == 255).mean() < 0.9)
+            # Projeter ce rendu doit redonner la texture, sauf aux limites de ses carreaux.
+            zbuf, pc = reproject.build_zbuffer(mesh, cam)
+            back = reproject.reproject_to_uv(mesh, cam, zbuf, pc, image, {1}, 192, 128, scene_radius=1.7, padding=0)
+            full = back[..., 3] == 255
+            self.assertTrue(full.any())
+            self.assertLess(np.median(np.abs(back[full][:, :3].astype(int) - texture[full])), 6)
+        hidden = reproject.render_textures(mesh, cam, [([5], texture)])  # aucune face n'a ce matériau
+        self.assertFalse(hidden.any())
 
     def test_uv_outside_unit_tile_wraps(self):
         shifted = _cube_mesh()

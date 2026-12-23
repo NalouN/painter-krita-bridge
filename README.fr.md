@@ -13,7 +13,7 @@ Krita Bridge est un plugin gratuit et open source qui relie Substance 3D Painter
 Tu envoies ta texture (ou ta vue 3D) dans Krita, tu peins avec tes brosses habituelles, et Painter récupère le
 résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter et de recaler les textures à la main.
 
-- **Aperçu en direct** (expérimental, mode UV). Coche **Live** et Painter se met à jour après chaque trait, sans
+- **Aperçu en direct** (expérimental). Coche **Live** et Painter se met à jour après chaque trait, sans
   enregistrer. Tu peux même afficher la vue 3D de Painter dans Krita.
 - **Ou envoie quand tu es prêt.** Fais Ctrl+S dans Krita pour envoyer ta peinture en pleine résolution.
 - **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
@@ -29,7 +29,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 | Mode | Ce que ça fait | État |
 |---|---|---|
 | **UV Paint Over** | Ouvre la Base Color ou la Roughness et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (sans UDIM). La Roughness est nouvelle |
-| **3D View Paint Over** | Capture la vue 3D, tu peins dessus, le plugin projette sur les UV de chaque texture set | 🧪 Expérimental |
+| **3D View Paint Over** | Capture la vue 3D, tu peins sa Base Color ou sa Roughness, le plugin projette sur les UV de chaque texture set | 🧪 Expérimental |
 
 ## Installation
 
@@ -61,7 +61,7 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 
 ### UV Paint Over
 
-1. Dans Painter, sélectionne le texture set, choisis le **Canal UV** (Base Color ou Roughness), puis clique sur **UV Paint Over → Krita**.
+1. Dans Painter, sélectionne le texture set, choisis le **Canal** (Base Color ou Roughness), puis clique sur **UV Paint Over → Krita**.
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
    visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)` ou
    `Roughness (Painter)`). Dans le groupe `PaintOver`, tout ce qui est visible est envoyé, quel que soit son nom.
@@ -70,12 +70,12 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.
 
 **Live (expérimental) :** Painter se met à jour après chaque trait, sans enregistrer. C'est un
-aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. Décoche **Live** ou fais
+aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. En vue 3D, le premier trait prend une ou deux secondes de plus. Décoche **Live** ou fais
 **Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
 Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregistré sans question
 (décoche *Sauvegarder automatiquement en quittant* pour que Krita demande). Si Krita
 saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
-ou 4K au lieu de 8K).
+ou 4K au lieu de 8K), ou choisis l'aperçu en 1K.
 
 **Vue Painter (expérimental) :** clique sur **Afficher la vue de Painter** dans le panneau de Krita pour voir la vue 3D
 de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
@@ -87,15 +87,16 @@ canal ouvre son propre document Krita et revient dans son propre fill layer : tu
 
 **Reprendre plus tard :** si le texture set a déjà un calque *Krita Paint Over*, **UV Paint Over → Krita** propose de
 rouvrir son document Krita, avec tes calques. Si tu as fermé Krita sans enregistrer, il peut retrouver tes traits,
-réunis dans un seul calque. Les documents ne sont jamais supprimés tout seuls : pour libérer de la
+réunis dans un seul calque. **3D View Paint Over → Krita** fait pareil : il liste tes derniers documents vue 3D, ou en
+commence un nouveau pour un autre angle. Les documents ne sont jamais supprimés tout seuls : pour libérer de la
 place, clique sur **Nettoyer...** dans les réglages du panneau Painter.
 
 **Masques, calques de filtre, de remplissage ou vectoriels :** le document s'ouvre en `.ora`, un format qui ne peut pas les
 garder. Quand tu en utilises, le plugin propose d'enregistrer en `.kra` : accepte, et tout est gardé. Ctrl+S envoie
 toujours ta peinture à Painter.
 
-**Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher avec UV Paint Over** et la vue 3D de
-Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur ton autre écran.
+**Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher la vue 3D** et la vue 3D de
+Painter s'ouvre dans sa propre fenêtre quand un document s'ouvre dans Krita. Pose-la sur ton autre écran.
 
 ### 3D View Paint Over
 
@@ -105,10 +106,13 @@ Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur 
 2. Dans le panneau de Krita, coche **Afficher le contrôle d'alignement** : le contour rose doit tomber pile sur ton
    modèle. Sinon, voir la
    [calibration de la caméra](docs/CAMERA_CALIBRATION.md).
-3. Peins, puis fais **Ctrl+S**. Painter crée un calque **Krita View Paint Over** sur chaque texture set peint. Les
+3. Peins avec **Live** coché, ou fais **Ctrl+S** quand tu es prêt. Painter crée un calque **Krita View Paint Over** sur chaque texture set peint. Les
    zones cachées et les faces de dos ne reçoivent rien, et les angles rasants sont atténués.
 
 Tu peux bouger la caméra de Painter après la capture : la caméra d'origine est enregistrée avec la session.
+
+**Roughness sur le modèle :** choisis *Roughness* dans **Canal** avant de cliquer. Krita montre les valeurs de Roughness sur ton
+modèle, sans éclairage, dans le calque `Roughness (Painter)` : tu peux y prélever tes gris. Masque-le pour voir la capture.
 
 ### Dossiers dans Painter
 
@@ -130,6 +134,10 @@ masque-les si tu la changes beaucoup. En vue 3D, Krita mélange ta peinture à l
 **UV :** avec un calque de filtre, un style de calque, l'alpha hérité ou un mode que Painter n'a pas, Painter reçoit à la
 place ce que tu vois dans Krita, limité aux zones peintes.
 
+**Vue 3D :** ce n'est pas possible, car ce que tu vois contient l'éclairage de la capture. Un mode que Painter n'a pas est
+appliqué en Normal. Un calque de filtre marche s'il n'a que des calques Normal en dessous ; sinon il est ignoré, et le *Live*
+l'ignore toujours.
+
 ## Les panneaux
 
 ### Dans Painter
@@ -138,7 +146,7 @@ place ce que tu vois dans Krita, limité aux zones peintes.
 
 | | Élément | À quoi ça sert |
 |---|---|---|
-| 1 | **Canal UV** | Le canal que tu peins en mode UV : Base Color ou Roughness |
+| 1 | **Canal** | Le canal que tu peins, en UV et en vue 3D : Base Color ou Roughness |
 | 2 | **UV Paint Over → Krita** | Ouvre dans Krita la texture du texture set sélectionné, avec ses UV (masqués au départ, voir 5) |
 | 3 | **3D View Paint Over → Krita** | Capture la vue 3D et l'ouvre dans Krita |
 | 4 | **Réglages** | Clique pour afficher ou masquer les réglages. Ceux par défaut conviennent à la plupart des projets |
@@ -162,14 +170,14 @@ Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fer
 | 1 | **Document lié** | Le mode et, en UV, le texture set de Painter auquel ce document appartient |
 | 2 | **Envoyer vers Painter** | Envoie tout de suite tes calques visibles |
 | 3 | **Envoi auto avec Ctrl+S** | Chaque enregistrement envoie aussi ta peinture. Décoche pour enregistrer sans envoyer |
-| 4 | **Live** (UV uniquement) | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K. **Sauvegarder automatiquement en quittant** : en Live, fermer Krita enregistre le document sans question |
+| 4 | **Live** | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K. **Sauvegarder automatiquement en quittant** : en Live, fermer Krita enregistre le document sans question |
 | 5 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
 | 6 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
 | 7 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |
 
 ## Limites actuelles
 
-- UV : Base Color et Roughness uniquement. Vue 3D : Base Color uniquement. Pas d'UDIM.
+- Base Color et Roughness uniquement. Pas d'UDIM.
 - Le document Krita doit rester en RGBA 8 bits.
 - Windows uniquement.
 - Le fichier du projet Painter grossit à chaque nouvel envoi, car Painter garde les images précédentes. Quand ta peinture

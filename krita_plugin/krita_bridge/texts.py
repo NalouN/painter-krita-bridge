@@ -37,9 +37,9 @@ FRENCH = {
     "Live (experimental)":
         "Live (expérimental)",
     "Updates Painter after each stroke, at a reduced size.\n"
-    "The UV guide is hidden meanwhile. Untick to send at full resolution.":
+    "In UV, the guide is hidden meanwhile. Untick to send at full resolution.":
         "Met Painter à jour après chaque trait, en taille réduite.\n"
-        "Le guide UV est masqué pendant ce temps. Décoche pour envoyer en pleine résolution.",
+        "En UV, le guide est masqué pendant ce temps. Décoche pour envoyer en pleine résolution.",
     "Size of the live preview: smaller is faster.":
         "Taille de l'aperçu live : plus petit = plus rapide.",
     "Save automatically when closing":
@@ -61,13 +61,13 @@ FRENCH = {
     "This plugin needs Krita 5 (PyQt5). It does not work with Krita 6 yet.":
         "Ce plugin a besoin de Krita 5 (PyQt5). Il ne marche pas encore avec Krita 6.",
     "Painter only has a preview of your painting, but the Krita document is saved. To send it later, "
-    "click UV Paint Over in Painter, reopen the document and press Ctrl+S.":
+    "click the same Paint Over button in Painter, reopen the document and press Ctrl+S.":
         "Painter n'a qu'un aperçu de ta peinture, mais le document Krita est enregistré. Pour l'envoyer plus tard, "
-        "clique sur UV Paint Over dans Painter, rouvre le document et fais Ctrl+S.",
+        "clique sur le même bouton Paint Over dans Painter, rouvre le document et fais Ctrl+S.",
     "Painter only has a preview of your painting. Save the document when Krita asks: you can send it later "
-    "by clicking UV Paint Over in Painter and reopening it.":
+    "by clicking the same Paint Over button in Painter and reopening it.":
         "Painter n'a qu'un aperçu de ta peinture. Enregistre le document quand Krita le demande : tu pourras l'envoyer "
-        "plus tard en cliquant sur UV Paint Over dans Painter et en le rouvrant.",
+        "plus tard en cliquant sur le même bouton Paint Over dans Painter et en le rouvrant.",
     "Hide the Painter view":
         "Masquer la vue de Painter",
     "Show the Painter view":
@@ -114,8 +114,8 @@ FRENCH = {
         "Peins sur n'importe quel calque : tout est envoyé sauf les calques de référence.",
     "Unknown error in Painter.":
         "Erreur inconnue côté Painter.",
-    " Filter layers were skipped (not compatible with blending modes in the 3D view).":
-        " Calques de filtre ignorés (incompatibles avec les modes de fusion en vue 3D).",
+    " Filter layers above a layer with a blending mode were skipped (not possible in the 3D view).":
+        " Calques de filtre placés au-dessus d'un mode de fusion ignorés (impossible en vue 3D).",
     "Unexpected pixel data ({} bytes).":
         "Données de pixels inattendues ({} octets).",
     "No visible layer to send: paint on a layer other than the reference layers ({}).":

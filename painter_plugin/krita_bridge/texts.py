@@ -92,9 +92,12 @@ FRENCH = {
     "Sending from it would replace them.":
         "Attention : le calque dans Painter contient des traits plus récents que ce document. "
         "Un envoi depuis ce document les remplacerait.",
-    "Your latest strokes were not saved in Krita, but Painter received them. They will be merged into one layer.":
-        "Tes derniers traits n'ont pas été enregistrés dans Krita, mais Painter les a reçus. Ils seront réunis dans "
-        "un seul calque.",
+    "Your latest strokes were not saved in Krita, but Painter received them.":
+        "Tes derniers traits n'ont pas été enregistrés dans Krita, mais Painter les a reçus.",
+    "They will be merged into one layer.":
+        "Ils seront réunis dans un seul calque.",
+    "Neighboring Normal layers will be merged.":
+        "Les calques en mode Normal qui se suivent seront réunis.",
     "The document saved on {} has your separate layers, without these strokes. "
     "Sending from it would remove them from Painter.":
         "Le document enregistré le {} contient tes calques séparés, mais pas ces traits. "
@@ -155,11 +158,11 @@ FRENCH = {
         "Le rouvrir",
     "Start a new one":
         "En commencer un nouveau",
-    "Undock with UV Paint Over":
-        "Détacher avec UV Paint Over",
-    "Opens Painter's 3D view in its own window when you click UV Paint Over,\n"
+    "Undock the 3D view":
+        "Détacher la vue 3D",
+    "Opens Painter's 3D view in its own window when a document opens in Krita,\n"
     "for example to keep it on a second screen.":
-        "Ouvre la vue 3D de Painter dans sa propre fenêtre quand tu cliques sur UV Paint Over,\n"
+        "Ouvre la vue 3D de Painter dans sa propre fenêtre quand un document s'ouvre dans Krita,\n"
         "par exemple pour la garder sur un deuxième écran.",
     "The 3D view could not be undocked. Open it in a window from the layout menu above Painter's view.":
         "Impossible de détacher la vue 3D. Ouvre-la dans une fenêtre depuis le menu de disposition au-dessus de la "
@@ -216,12 +219,24 @@ FRENCH = {
         "Chemin de Krita invalide : {}",
     "Texture set '{}' has no {} channel.":
         "Le texture set '{}' n'a pas de canal {}.",
-    "UV channel":
-        "Canal UV",
-    "Channel painted by UV Paint Over. The 3D view always uses the Base Color.\n"
+    "Channel":
+        "Canal",
+    "Channel to paint, in UV and in the 3D view.\n"
     "Roughness: paint in gray. Black is glossy, white is matte.":
-        "Canal peint par UV Paint Over. La vue 3D utilise toujours la Base Color.\n"
+        "Canal à peindre, en UV et en vue 3D.\n"
         "Roughness : peins en gris. Le noir est brillant, le blanc est mat.",
+    "No texture set has a {} channel.":
+        "Aucun texture set n'a de canal {}.",
+    "Nothing is painted anymore: the layers in Painter are now empty.":
+        "Plus rien n'est peint : les calques dans Painter sont maintenant vides.",
+    "This project already has 3D view documents.":
+        "Ce projet a déjà des documents vue 3D.",
+    "The dates match the folder names in Painter's layer stack.":
+        "Les dates sont celles des dossiers dans la pile de calques de Painter.",
+    "{} - open in Krita":
+        "{} - ouvert dans Krita",
+    "{} - unsaved strokes":
+        "{} - traits pas enregistrés",
     "Could not read back {}":
         "Impossible de relire {}",
     "Could not start Krita: {}":
@@ -234,8 +249,6 @@ FRENCH = {
         "Chemin d'image refusé : {}",
     "1x (screen)":
         "1x (écran)",
-    "Painter is busy: the projection will be applied as soon as possible.":
-        "Painter est occupé : la projection sera appliquée dès que possible.",
     "Could not capture the 3D view.":
         "Capture de la vue 3D impossible.",
     "The exported mesh has no faces.":

@@ -33,17 +33,18 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 |---|---|
 | `Krita was not found` / `Invalid path to Krita` | Click *Choose krita.exe* in the panel (or *Settings > Location*, `...` button). |
 | `UDIMs are not supported by the UV paint-over yet` | Known limit. |
-| `Texture set … has no Base Color channel` / `Roughness channel` | Add this channel (*Texture Set Settings*), or choose another *UV channel* in the panel. |
+| `Texture set … has no Base Color channel` / `Roughness channel` | Add this channel (*Texture Set Settings*), or choose another *Channel* in the panel. |
+| `No texture set has a Roughness channel` | 3D view: add the channel to at least one texture set (*Texture Set Settings*), or choose Base Color in the panel. |
 | `… export failed` / `… export produced no file` | Painter could not export the channel. Check free disk space and the Painter log, then try again. |
 | Roughness looks lighter or darker than in Krita, or log: `No raw color space for this image` | In Painter, select the fill layer and set the color space of its Roughness image to *Data* or *Raw*. Please report it with the log. |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
 | `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
 | UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or its folder was deleted. A new document is started. |
-| `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer. |
-| `Painter did not answer` | Painter was closed or stayed busy for too long. If you were closing Krita, reopen the document with UV Paint Over (or from Krita for a 3D view) and press Ctrl+S. |
+| `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer (3D view: neighboring Normal layers are merged). |
+| `Painter did not answer` | Painter was closed or stayed busy for too long. If you were closing Krita, reopen the document with the same Paint Over button and press Ctrl+S. |
 | `The Krita Bridge plugin was stopped in Painter` | The plugin was turned off or reloaded during the send. Turn it on again in Painter's *Python* menu, then send again. |
 | `Replaced by a more recent send` | Not an error: you sent again before Painter had finished, and it uses the latest paint. |
-| `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with UV Paint Over and press Ctrl+S. |
+| `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with the same Paint Over button and press Ctrl+S. |
 | Painter cannot save the project (`can't move project file` in its log), or crashes while saving | With version 0.3.3 or older, Krita keeps the project file locked when it was opened from Painter: update the plugin, or close Krita before saving. After a crash, look next to the project for `<project>.spp.tmpsave` and the `_autosave_` files: copy the most recent one, and rename the copy so that it ends in `.spp`. |
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
@@ -86,7 +87,10 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Invalid session token` | `session.json` no longer matches. Start a new session. |
 | `This session's Painter project is no longer open` | Open the same project in Painter, then send again. |
 | `The paint-over does not touch any visible surface of the mesh` | 3D view: the paint is outside the model, or the camera is off (see [camera calibration](CAMERA_CALIBRATION.md), in French). |
-| `Filter layers were skipped` | In the 3D view, filter layers can't be combined with blending modes: merge the filter into the layer below. |
+| `Filter layers above a layer with a blending mode were skipped` | In the 3D view, a filter only works if every layer below it is in Normal mode: move it down, or merge it into the layer below. |
+| `Nothing is painted anymore` | Not an error: every layer is empty or hidden in Krita. The layers in Painter stay, but empty: show your Krita layers and send again. |
+| 3D view: a filter layer is missing in *Live* | *Live* skips filter layers in the 3D view. Press Ctrl+S to see them in Painter. |
+| `Unknown action: live_view_paintover` | Painter still runs the old version of the plugin: restart Painter. |
 
 ## Cleaning up
 

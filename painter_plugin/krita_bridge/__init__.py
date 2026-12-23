@@ -5,6 +5,7 @@ Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
   - 3D View Paint Over : capture la vue 3D, et reprojette le paint over dans les UV.
 """
 import html
+import itertools
 import os
 import time
 import traceback
@@ -29,6 +30,7 @@ KRITA_CANDIDATES = [
 
 UV_RESOLUTIONS = [("Texture set", 0), ("2K", 2048), ("4K", 4096), ("8K", 8192)]
 DEFAULT_UV_RESOLUTION = 8192
+VIEW_DOCUMENTS = 5  # documents vue 3D proposés à la réouverture
 
 # Couleurs lisibles sur le thème sombre de Painter.
 COLOR_OK, COLOR_WARNING, COLOR_MUTED = "#5fd3c7", "#ffa033", "#a5a5a5"
@@ -113,12 +115,22 @@ def _handle_message(message, reply):
     if action == "ping":
         reply(True, tr("Painter is connected."))
         return
-    # Ces deux actions répondent plus tard : les images sont préparées dans un thread.
+    # Ces actions répondent plus tard : les images sont préparées dans un thread.
     if action == "apply_uv_paintover":
         _receive(message, uv_paintover.handle_return, reply, tr("Receiving from Krita..."))
         return
     if action == "apply_view_paintover":
         _receive(message, view_paintover.handle_return, reply, tr("Received, projecting onto the model..."))
+        return
+    if action == "live_view_paintover":
+        def answer(text, exc):
+            brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
+            reply(exc is None, text if exc is None else _error_text(exc))
+
+        try:
+            view_paintover.handle_live(message, answer)
+        except Exception as exc:  # pylint: disable=broad-except
+            answer(None, exc)
         return
     handlers = {
         "live_uv_paintover": uv_paintover.handle_live,
@@ -181,10 +193,10 @@ class BridgeWidget(QWidget):
 
         channel_row = QGridLayout()
         channel_row.setColumnStretch(1, 1)
-        self.uv_channel = self._add_choice(
-            channel_row, tr("UV channel"), "uv_channel",
+        self.channel = self._add_choice(
+            channel_row, tr("Channel"), "uv_channel",
             [(channel.label, key) for key, channel in uv_paintover.CHANNELS.items()], uv_paintover.DEFAULT_CHANNEL,
-            tr("Channel painted by UV Paint Over. The 3D view always uses the Base Color.\n"
+            tr("Channel to paint, in UV and in the 3D view.\n"
                "Roughness: paint in gray. Black is glossy, white is matte."))
 
         self.view_button = QPushButton("3D View Paint Over  \u2192  Krita")
@@ -274,8 +286,8 @@ class BridgeWidget(QWidget):
                "then restores their original resolution. You will see the viewport\n"
                "update for a few seconds."))
 
-        self.undock = QCheckBox(tr("Undock with UV Paint Over"))
-        self.undock.setToolTip(tr("Opens Painter's 3D view in its own window when you click UV Paint Over,\n"
+        self.undock = QCheckBox(tr("Undock the 3D view"))
+        self.undock.setToolTip(tr("Opens Painter's 3D view in its own window when a document opens in Krita,\n"
                                   "for example to keep it on a second screen."))
         self.undock.setChecked(_settings().value("undock_view", False, type=bool))
         self.undock.toggled.connect(lambda checked: _settings().setValue("undock_view", checked))
@@ -439,14 +451,17 @@ class BridgeWidget(QWidget):
 
     def _ask_reopen(self, found):
         """Fonction qui ouvre le document choisi, None pour un nouveau document, False pour annuler."""
-        box = ChoiceDialog(self, tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
+        view = found["session"]["mode"] == "view"
+        box = ChoiceDialog(self, self._document_name(found) if view else
+                           tr("'{}' already has a Krita document.").format(found["session"]["texture_set"]))
+        mode = view_paintover if view else uv_paintover
         if found["window"] is not None:
             detail = tr("It is open, or opening, in Krita.")
             default = box.add(tr("Show Krita"), uv_paintover.reopen_document)
         elif found["sent"] is not None:
-            detail = tr("Your latest strokes were not saved in Krita, but Painter received them. "
-                        "They will be merged into one layer.")
-            default = box.add(tr("Recover my strokes"), uv_paintover.recover_document)
+            detail = tr("Your latest strokes were not saved in Krita, but Painter received them.") + " " + (
+                tr("Neighboring Normal layers will be merged.") if view else tr("They will be merged into one layer."))
+            default = box.add(tr("Recover my strokes"), mode.recover_document)
             if found["saved"] is not None:
                 detail += "\n\n" + tr("The document saved on {} has your separate layers, without these strokes. "
                                       "Sending from it would remove them from Painter.").format(self._date(found["saved"]))
@@ -468,9 +483,35 @@ class BridgeWidget(QWidget):
     def _date(timestamp):
         return time.strftime("%d/%m/%Y %H:%M", time.localtime(timestamp))
 
+    @staticmethod
+    def _document_name(found):
+        return storage.group_name(found["session"]["session_id"], True)
+
+    def _choose_view(self, found):
+        """Document vue 3D à rouvrir, parmi les plus récents : même résultat que ``_ask_reopen``, avec le document."""
+        box = ChoiceDialog(self, tr("This project already has 3D view documents."))
+        box.detail.setText(tr("The dates match the folder names in Painter's layer stack."))
+        for item in found:
+            name = self._document_name(item)
+            if item["window"] is not None:
+                name = tr("{} - open in Krita").format(name)
+            elif item["sent"] is not None:
+                name = tr("{} - unsaved strokes").format(name)
+            box.add(name, item)
+        # Le plus courant : peindre sous un autre angle.
+        box.add(tr("Start a new one"), None).setDefault(True)
+        box.add(tr("Cancel"), False)
+        box.exec()
+        if not box.choice:
+            return box.choice, None
+        item = box.choice
+        if item["window"] is None and (item["sent"] is not None or item["outdated"]):
+            return self._ask_reopen(item), item
+        return uv_paintover.reopen_document, item
+
     def _on_uv(self):
         size = self.uv_res.currentData() or None
-        channel_id = self.uv_channel.currentData()
+        channel_id = self.channel.currentData()
         try:
             found = uv_paintover.existing_document(channel_id)
         except Exception:  # pylint: disable=broad-except
@@ -479,34 +520,46 @@ class BridgeWidget(QWidget):
         open_existing = self._ask_reopen(found) if found is not None else None
         if open_existing is False:
             return
-        undock_error = []
 
         def start(krita, port, _done):
             if open_existing is not None:
-                ora_path = open_existing(found, krita, port)
-            else:
-                ora_path = uv_paintover.start_uv_paintover(krita, port, size, channel_id)
-            if self.undock.isChecked():
-                try:
-                    view_paintover.undock_view()
-                except uv_paintover.BridgeError as exc:
-                    undock_error.append(str(exc))  # la session, elle, est bien ouverte
-                except Exception:  # pylint: disable=broad-except
-                    sp.logging.error("[Krita Bridge] Undocking failed: {}".format(traceback.format_exc()))
-                    undock_error.append(view_paintover.UNDOCK_FAILED)
-            return ora_path
+                return open_existing(found, krita, port)
+            return uv_paintover.start_uv_paintover(krita, port, size, channel_id)
 
         self._run(self.uv_button, start)
-        if undock_error:
-            self.message.setText(undock_error[0])
-            self.message.show()
 
     def _on_view(self):
         scale = self.view_scale.currentData() or 1
         capture = self.capture_res.currentData() or None
-        self._run(self.view_button,
-                  lambda krita, port, done: view_paintover.start_view_paintover(
-                      krita, port, scale, capture, on_done=done))
+        channel_id = self.channel.currentData()
+        try:
+            found = list(itertools.islice(uv_paintover.documents("view", channel_id), VIEW_DOCUMENTS))
+        except Exception:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Existing documents not checked: {}".format(traceback.format_exc()))
+            found = []
+        open_existing, document = self._choose_view(found) if found else (None, None)
+        if open_existing is False:
+            return
+
+        def start(krita, port, done):
+            if open_existing is not None:
+                return open_existing(document, krita, port)
+            return view_paintover.start_view_paintover(krita, port, scale, capture, done, channel_id)
+
+        self._run(self.view_button, start)
+
+    def _undock(self):
+        """Détache la vue 3D si l'option est cochée. Renvoie le message d'erreur : la session, elle, est bien ouverte."""
+        if not self.undock.isChecked():
+            return ""
+        try:
+            view_paintover.undock_view()
+        except uv_paintover.BridgeError as exc:
+            return str(exc)
+        except Exception:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Undocking failed: {}".format(traceback.format_exc()))
+            return view_paintover.UNDOCK_FAILED
+        return ""
 
     def _run(self, button, start):
         """``start(krita, port, done)`` renvoie le chemin du .ora, ou None si la session sera prête
@@ -523,7 +576,7 @@ class BridgeWidget(QWidget):
         def done(ora_path, exc):
             try:
                 if exc is None:
-                    self.set_status(tr("Opened in Krita"), detail=os.path.basename(ora_path))
+                    self.set_status(tr("Opened in Krita"), message=self._undock(), detail=os.path.basename(ora_path))
                     self._show_documents_size()
                 elif isinstance(exc, uv_paintover.BridgeError):
                     self.set_status(tr("Failed"), COLOR_WARNING, str(exc))

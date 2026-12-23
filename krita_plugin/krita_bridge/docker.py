@@ -27,6 +27,7 @@ CLOSING_TIMEOUT_S = 60  # Painter en plein calcul : ne pas empêcher Krita de se
 CLOSING_WAIT_S = 120  # à la fermeture, attente maximale d'un envoi en cours, écriture des images comprise
 PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse : 7 fois plus rapide, image identique
 LIVE_TIMEOUT_S = 15  # Ctrl+S attend l'aperçu en cours : ne pas figer Krita trop longtemps
+LIVE_VIEW_TIMEOUT_S = 60  # vue 3D : le premier aperçu prépare la projection
 LIVE_DELAY_MS = 150  # pause après le trait : regroupe les traits rapprochés
 # Traits enchaînés sans pause : au bout de LIVE_MAX_WAIT_S, l'envoi profite du moindre lever de stylet,
 # sauf si lire l'image est trop long (grand document), ce qui retarderait le trait suivant.
@@ -232,6 +233,11 @@ def _units(nodes, is_reference, opacity=1.0):
             yield node, node.blendingMode(), own
 
 
+def _identity(nodes):
+    """Permet à Painter de reconnaître un calque d'un envoi à l'autre, même déplacé."""
+    return {"ids": [n.uniqueId().toString() for n in nodes[:MAX_IDS]], "name": nodes[0].name()[:100] if nodes else ""}
+
+
 def _separable_units(doc, references):
     """Calques à envoyer sans l'image de départ, ou None si Painter ne peut pas reproduire leur rendu : calque de
     filtre, alpha hérité, style de calque, ou calque sous l'image de départ."""
@@ -317,25 +323,36 @@ def _uv_images(*args):
 def _read_uv(doc, view, user, references, area):
     """Lit dans Krita ce qu'il faut à ``_render_uv`` pour la zone ``area``. None si rien n'est peint.
 
+    ``view`` None : vue 3D. Les calques seuls, sans repli sur l'image vue à l'écran, car elle contient l'éclairage de la
+    capture ; les calques de filtre sont donc ignorés.
+
     Seule cette partie utilise l'API de Krita, donc le thread principal."""
-    units = _separable_units(doc, references)
+    if view is None:
+        units = [unit for unit in _units(doc.topLevelNodes(), lambda n: _is_reference(n, references))
+                 if unit[0].type() != "filterlayer"]
+    else:
+        units = _separable_units(doc, references)
     parts = []
     # Les calques Normal qui se suivent sont réunis.
     for normal, group in itertools.groupby(units or (), lambda unit: unit[1] == "normal"):
         group = list(group)
         for part in ([group] if normal else [[unit] for unit in group]):
             paint = _flat_paint(part, *area)
+            if paint is None and view is None:
+                raise BridgeError(tr("The document must stay in 8-bit RGBA (currently: {} {}).").format(
+                    part[0][0].colorModel(), part[0][0].colorDepth()))
             if paint is None:
                 units = None  # calque illisible : envoyer ce qu'on voit
             elif not _is_empty(paint):
-                nodes = [unit[0] for unit in part]
-                identity = {"ids": [n.uniqueId().toString() for n in nodes[:MAX_IDS]], "name": nodes[0].name()[:100]}
-                parts.append((part[0][1], paint, identity))
+                parts.append((part[0][1], paint, _identity([unit[0] for unit in part])))
     if units is not None and not parts:
         return None
     if units is not None and len(parts) == 1 and parts[0][0] == "normal":
         return None, None, parts
     mask = _coverage_mask(user, *area)
+    if view is None:  # Painter n'utilise que les calques
+        view = QImage(area[2], area[3], QImage.Format_RGB32)
+        view.fill(Qt.black)
     return None if mask is None else (view, mask, parts if units is not None else [])
 
 
@@ -363,7 +380,7 @@ def _render_uv(read, size):
 
 
 def _blend_passes(units, width, height):
-    """Images ``[(mode Krita, QImage)]`` de bas en haut : une par calque ayant un mode de fusion,
+    """Images ``[(mode Krita, QImage, calques réunis)]`` de bas en haut : une par calque ayant un mode de fusion,
     les calques Normal qui se suivent étant réunis. Les calques vides sont ignorés."""
     passes = []
     for node, mode, opacity in units:
@@ -371,10 +388,12 @@ def _blend_passes(units, width, height):
         image = _bgra_image(node.projectionPixelData(0, 0, width, height), width, height)
         if opacity <= 0 or _is_empty(image):
             continue
-        merge = mode == "normal" and passes and passes[-1][0] == "normal"
+        merge, nodes = mode == "normal" and passes and passes[-1][0] == "normal", [node]
         if merge or opacity < 1.0:
             if merge:
-                target = passes.pop()[1].convertToFormat(QImage.Format_ARGB32_Premultiplied)
+                _, below, nodes = passes.pop()
+                target = below.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+                nodes.append(node)
             else:
                 target = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
                 target.fill(Qt.transparent)
@@ -383,15 +402,27 @@ def _blend_passes(units, width, height):
             painter.drawImage(0, 0, image)
             painter.end()
             image = target.convertToFormat(QImage.Format_ARGB32)
-        passes.append((mode, image))
-    if not passes:
-        raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
+        passes.append((mode, image, nodes))
     return passes
+
+
+def _split_at_filters(units):
+    """(début, reste, calques de filtre ignorés). ``début`` : jusqu'au dernier calque de filtre qui n'a que des calques
+    Normal dessous ; Krita peut les composer sans la capture. Vide s'il n'y en a pas. Plus haut, un filtre agirait sur un
+    mode de fusion, que Krita calcule avec la capture : il est ignoré."""
+    start = 0
+    for index, (node, mode, _) in enumerate(units):
+        if mode != "normal":
+            break
+        if node.type() == "filterlayer":
+            start = index + 1
+    rest = [unit for unit in units[start:] if unit[0].type() != "filterlayer"]
+    return units[:start], rest, len(units) - start - len(rest)
 
 
 def _export_images(doc, session, width, height, allow_empty=False):
     """Lit le document. Renvoie (fonction, remarque) ; la fonction, à appeler dans un thread, termine les calculs et
-    renvoie (images, masque, calques UV) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage)]`` ;
+    renvoie (images, masque, calques UV) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage, identité)]`` ;
     masque = None en vue 3D (l'alpha de chaque image sert de masque). Calques UV : voir ``_uv_images``.
 
     - Mode UV : tes calques seuls ; s'il y a des modes de fusion, un par un (Painter les applique) et, en
@@ -402,7 +433,7 @@ def _export_images(doc, session, width, height, allow_empty=False):
 
     Les calques de référence sont masqués le temps de la lecture puis réaffichés, même dupliqués ou
     rangés dans un groupe autre que PaintOver (dont tout le contenu visible est envoyé).
-    ``allow_empty`` (mode UV) : tout a été effacé, envoyer un masque vide.
+    ``allow_empty`` : tout a été effacé, envoyer une image vide.
     """
     mode = session.get("mode")
     references = _references(session)
@@ -417,14 +448,13 @@ def _export_images(doc, session, width, height, allow_empty=False):
         raise BridgeError(tr("No visible layer to send: paint on a layer other than the reference "
                              "layers ({}).").format(", ".join(references)))
     note = ""
-    units = []
+    units, composed = [], []
     if mode != "uv":
-        units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
-        if all(blend == "normal" for _, blend, _ in units):
-            units = []  # aucun mode particulier : l'image composée par Krita suffit
-        elif any(n.type() == "filterlayer" for n, _, _ in units):
-            units = [u for u in units if u[0].type() != "filterlayer"]
-            note = tr(" Filter layers were skipped (not compatible with blending modes in the 3D view).")
+        composed = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
+        if any(blend != "normal" for _, blend, _ in composed):  # sinon, l'image composée par Krita suffit
+            composed, units, skipped = _split_at_filters(composed)
+            if skipped:
+                note = tr(" Filter layers above a layer with a blending mode were skipped (not possible in the 3D view).")
     was_modified = doc.modified()
     for node in hidden:
         node.setVisible(False)
@@ -433,7 +463,19 @@ def _export_images(doc, session, width, height, allow_empty=False):
         doc.waitForDone()
         if units:
             passes = _blend_passes(units, width, height)
-            return lambda: (passes, None, []), note
+            if composed:
+                above = [n for n, _, _ in units if n.visible()]
+                hidden += above
+                for node in above:
+                    node.setVisible(False)
+                doc.refreshProjection()
+                doc.waitForDone()
+                below = _bgra_image(doc.pixelData(0, 0, width, height), width, height)
+                if not _is_empty(below):
+                    passes.insert(0, ("normal", below, [n for n, _, _ in composed]))
+            if passes:
+                sent = [(blend, picture, _identity(nodes)) for blend, picture, nodes in passes]
+                return lambda: (sent, None, []), note
         image = _bgra_image(doc.pixelData(0, 0, width, height), width, height)
     finally:
         for node in hidden:
@@ -452,15 +494,16 @@ def _export_images(doc, session, width, height, allow_empty=False):
                 raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
             mask = QImage(width, height, QImage.Format_Grayscale8)
             mask.fill(0)
-            return lambda: ([("normal", image)], mask, []), note
+            return lambda: ([("normal", image, {})], mask, []), note
 
         def render():
             color, alpha, layers = _render_uv(read, (width, height))
-            return [("normal", color)], alpha, layers
+            return [("normal", color, {})], alpha, layers
         return render, note
-    if _is_empty(image):
+    if _is_empty(image) and not allow_empty:
         raise BridgeError(tr("Nothing to send: every layer except the reference layers is empty."))
-    return lambda: ([("normal", image)], None, []), note
+    identity = _identity([n for n, _, _ in composed])
+    return lambda: ([("normal", image, identity)], None, []), note
 
 
 def _check_format(doc):
@@ -486,12 +529,12 @@ def _write_and_send(session, session_dir, render, timeout):
     stamp = int(time.time() * 1000)
     layers = []
     while images:  # chaque image est libérée dès qu'elle est écrite (256 Mo en 8K)
-        blend, image = images.pop(0)
+        blend, image, identity = images.pop(0)
         suffix = "_{}".format(len(layers)) if layers else ""
         out_path = os.path.join(session_dir, "krita_return_{}{}.png".format(stamp, suffix))
         _save_png(image, out_path)
         del image
-        layers.append({"image": out_path, "blend": blend})
+        layers.append(dict(identity, image=out_path, blend=blend))
     message = {
         "action": "apply_uv_paintover" if session.get("mode") == "uv" else "apply_view_paintover",
         "session_id": session["session_id"],
@@ -500,6 +543,7 @@ def _write_and_send(session, session_dir, render, timeout):
     }
     if session.get("mode") != "uv":
         message["layers"] = layers
+        _write_list(layers, os.path.join(session_dir, "krita_return_{}.json".format(stamp)))
     if mask is not None:
         message["mask"] = os.path.join(session_dir, "krita_return_{}_mask.png".format(stamp))
         _save_png(mask, message["mask"])
@@ -535,6 +579,16 @@ def _write_layers(layers, prefix, save):
     return entries
 
 
+def _write_list(layers, path):
+    """Liste des images d'un envoi vue 3D, pour que Painter puisse reconstruire un document perdu."""
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump([dict(layer, image=os.path.basename(layer["image"]), mask=os.path.basename(layer.get("mask") or ""))
+                       for layer in layers], f)
+    except OSError as exc:
+        raise BridgeError(tr("Could not write {}").format(path)) from exc
+
+
 def _painted_tiles(node, width, height):
     """Rectangles non vides du calque. ``bounds()`` donne mieux, mais Krita le recalcule après chaque trait :
     jusqu'à 180 ms en 4K, contre 25 ms ici."""
@@ -549,7 +603,8 @@ def _painted_tiles(node, width, height):
 def _live_images(doc, session, limit):
     """(couleur, masque, calques) réduits à ``limit`` pixels, sans lire les parties du document jamais peintes.
 
-    Même contenu que l'envoi UV normal. Le document doit être verrouillé et ses guides masqués."""
+    Même contenu que l'envoi normal, sauf les calques de filtre en vue 3D (voir ``_read_uv``). Le document doit être
+    verrouillé et, en UV, ses guides masqués."""
     width, height = doc.width(), doc.height()
     factor = live_area.reduction(width, height, limit)
     size = live_area.reduced_size(width, height, factor)
@@ -574,7 +629,9 @@ def _live_images(doc, session, limit):
             bounds.append(node.bounds().getRect())  # immédiat tant que le calque ne change pas
     area = live_area.painted_area(bounds, width, height, factor)
     if area is not None:
-        view = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
+        view = None
+        if session.get("mode") == "uv":
+            view = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
         sent = _uv_images(doc, view, user, references, area, live_area.reduced_size(area[2], area[3], factor))
         if sent is not None:
             def placed(source):
@@ -611,8 +668,8 @@ def _save_preview(image, path):
 
 
 def _remove_old_previews(session_dir):
-    names = [n for n in os.listdir(session_dir) if n.startswith("krita_live_") and n.endswith(".png")]
-    stamps = {n: n[:-4].split("_")[2] for n in names}  # plusieurs fichiers par aperçu
+    names = [n for n in os.listdir(session_dir) if n.startswith("krita_live_") and n.endswith((".png", ".json"))]
+    stamps = {n: os.path.splitext(n)[0].split("_")[2] for n in names}  # plusieurs fichiers par aperçu
     kept = sorted(set(stamps.values()))[-LIVE_KEPT_PREVIEWS:]
     for name in (n for n in names if stamps[n] not in kept):
         try:
@@ -629,14 +686,18 @@ def _post_live(session, session_dir, images, capture_ms):
     paths = [os.path.join(session_dir, "krita_live_{}{}.png".format(stamp, suffix)) for suffix in ("", "_mask")]
     for image, path in zip((color, mask), paths):
         _save_preview(image, path)
-    message = {"action": "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
+    view = session.get("mode") != "uv"
+    message = {"action": "live_view_paintover" if view else "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
                "image": paths[0], "mask": paths[1]}
     if layers:
         message["layers"] = _write_layers(layers, os.path.join(session_dir, "krita_live_{}".format(stamp)),
                                           _save_preview)
+    if view:
+        _write_list(message.get("layers") or [{"image": paths[0], "mask": paths[1], "blend": "normal"}],
+                    os.path.join(session_dir, "krita_live_{}.json".format(stamp)))
     written = time.perf_counter()
     try:
-        send_message(session["port"], message, LIVE_TIMEOUT_S)
+        send_message(session["port"], message, LIVE_VIEW_TIMEOUT_S if view else LIVE_TIMEOUT_S)
     except OSError as exc:
         raise BridgeError(tr("Could not reach Painter on port {} ({}). Is Painter open with the plugin "
                              "enabled?").format(session["port"], exc))
@@ -649,7 +710,7 @@ def _post_live(session, session_dir, images, capture_ms):
 
 
 class LiveSender(QObject):
-    """Envoie un aperçu à Painter après chaque trait (mode UV).
+    """Envoie un aperçu à Painter après chaque trait.
 
     Le moindre relâchement de stylet, de souris ou de touche déclenche une vérification, et l'image
     n'est envoyée que si elle a changé : annuler, masquer un calque ou l'effacer compte donc aussi."""
@@ -715,7 +776,8 @@ class LiveSender(QObject):
                     finals.add(session["session_id"])
         self.enabled = False
         QApplication.instance().removeEventFilter(self)
-        self.wait()
+        if self._thread_session not in finals:  # sinon, l'envoi final attendra l'aperçu sans bloquer Krita
+            self.wait()
         for doc in Krita.instance().documents():
             session, _ = session_for(doc)
             if session is None:
@@ -757,6 +819,10 @@ class LiveSender(QObject):
         if self.has_preview(session) or not self.enabled or not doc.modified():
             return self.has_preview(session)
         self.wait()
+        if session.get("mode") != "uv" and any(visible and node.type() == "filterlayer"
+                                               for node, visible in _walk(doc.topLevelNodes())):
+            self._previews.add(session_id)  # les aperçus ignorent ces calques : impossible de savoir s'ils ont changé
+            return True
         if not doc.tryBarrierLock():
             return False
         try:
@@ -781,7 +847,7 @@ class LiveSender(QObject):
         """Le document vient d'être lu en pleine résolution : ne pas la remplacer ensuite par un aperçu identique.
 
         À faire dès la lecture : un trait posé pendant l'envoi doit, lui, déclencher un aperçu."""
-        if not self.enabled or session.get("mode") != "uv":
+        if not self.enabled:
             return
         if self._show_guides(doc, session, False):
             self._guides.add(session["session_id"])
@@ -806,7 +872,10 @@ class LiveSender(QObject):
 
     @staticmethod
     def _show_guides(doc, session, visible):
-        """Affiche ou masque le guide UV. Renvoie True si quelque chose a changé."""
+        """Affiche ou masque le guide UV : il est au-dessus de la peinture et partirait dans la texture. En vue 3D, les
+        calques sont lus un par un, donc rien à masquer. Renvoie True si quelque chose a changé."""
+        if session.get("mode") != "uv":
+            return False
         layers = [n for n in _guide_layers(doc, session, 0) if n.visible() != visible]
         if layers:
             was_modified = doc.modified()
@@ -828,7 +897,7 @@ class LiveSender(QObject):
             session, session_dir = session_for(doc)
             if session is not None and _sender().busy(session["session_id"]):
                 self._again = True  # l'aperçu, plus récent, arriverait avant l'envoi normal
-            elif session is not None and session.get("mode") == "uv":
+            elif session is not None:
                 self._send_if_changed(doc, session, session_dir)
         except Exception as exc:  # pylint: disable=broad-except
             self._fail(session["session_id"] if session else None, str(exc))
@@ -836,7 +905,6 @@ class LiveSender(QObject):
     def _send_if_changed(self, doc, session, session_dir):
         _check_format(doc)
         session_id = session["session_id"]
-        # Le guide est au-dessus de la peinture : visible, il partirait dans la texture.
         if self._show_guides(doc, session, False):
             self._guides.add(session_id)
             refresh_dockers()
@@ -1040,7 +1108,9 @@ def _send(doc, saved=False, closing=False):
         if session is not None and not saved and doc.modified():
             with open(os.path.join(session_dir, UNSAVED_MARKER), "w", encoding="ascii"):
                 pass  # Painter saura que le document est en retard sur son calque
-        send = prepare_send(doc, CLOSING_TIMEOUT_S if closing else TIMEOUT_S)
+        # Projeter une vue 3D prend plus de temps que d'importer une texture.
+        closing_timeout = CLOSING_WAIT_S if session is not None and session.get("mode") != "uv" else CLOSING_TIMEOUT_S
+        send = prepare_send(doc, closing_timeout if closing else TIMEOUT_S)
     except Exception as exc:  # pylint: disable=broad-except
         _sender().keep_error(session_id)
         _send_failed(session_id, str(exc))
@@ -1182,10 +1252,6 @@ def _finish_previews(documents):
         if session is None:
             continue
         _finish_sending(session)
-        if session.get("mode") != "uv":
-            if doc.modified() and _offer_kra(doc):
-                _send_closing(doc, session)
-            continue
         session_id = session["session_id"]
         needs_final = live.needs_final(doc, session)  # avant d'enregistrer : dépend de doc.modified()
         saved = not doc.modified()
@@ -1203,9 +1269,9 @@ def _finish_previews(documents):
         if error:
             QMessageBox.warning(None, "Krita Bridge", message + "\n\n" + (
                 tr("Painter only has a preview of your painting, but the Krita document is saved. To send it later, "
-                   "click UV Paint Over in Painter, reopen the document and press Ctrl+S.") if saved else
+                   "click the same Paint Over button in Painter, reopen the document and press Ctrl+S.") if saved else
                 tr("Painter only has a preview of your painting. Save the document when Krita asks: you can send it "
-                   "later by clicking UV Paint Over in Painter and reopening it.")))
+                   "later by clicking the same Paint Over button in Painter and reopening it.")))
 
 
 class _CloseWatcher(QObject):
@@ -1319,7 +1385,7 @@ class KritaBridgeDocker(DockWidget):
         self.auto_check.toggled.connect(_set_auto_send)
         self.live_check = QCheckBox(tr("Live (experimental)"))
         self.live_check.setToolTip(tr("Updates Painter after each stroke, at a reduced size.\n"
-                                      "The UV guide is hidden meanwhile. Untick to send at full resolution."))
+                                      "In UV, the guide is hidden meanwhile. Untick to send at full resolution."))
         self.live_check.clicked.connect(lambda checked: _live().start() if checked else _live().stop())
         self.save_check = QCheckBox(tr("Save automatically when closing"))
         self.save_check.setToolTip(tr("With Live, closing Krita or the document saves it without asking.\n"
@@ -1377,18 +1443,17 @@ class KritaBridgeDocker(DockWidget):
         shown = self._view_shown()
         self.view_button.setVisible(linked or shown)
         self.view_button.setText(tr("Hide the Painter view") if shown else tr("Show the Painter view"))
-        live_visible = linked and session.get("mode") == "uv"
-        self.live_check.setVisible(live_visible)
+        self.live_check.setVisible(linked)
         self.live_check.setChecked(_live().enabled)
-        self.save_check.setVisible(live_visible)
+        self.save_check.setVisible(linked)
         self.save_check.setEnabled(_live().enabled)
-        self.live_size.setVisible(live_visible)
+        self.live_size.setVisible(linked)
         if linked:
             uv = session.get("mode") != "view"
-            title = "UV \u00b7 {}".format(session.get("texture_set", "?"))
+            title = "UV \u00b7 {}".format(session.get("texture_set", "?")) if uv else tr("3D view")
             if session.get("channel", "BaseColor") != "BaseColor":
                 title += " \u00b7 {}".format(session["channel"])
-            self.title.setText(title if uv else tr("3D view"))
+            self.title.setText(title)
             text, color, message, error = _last_status.get(
                 session.get("session_id"), (tr("Ready"), COLOR_OK, "", False))
         else:

@@ -55,7 +55,7 @@ def painter_panels():
     panel.krita_missing.hide()
     panel.set_status(plugin.tr("Ready"))
     panel.setStyleSheet(PAINTER_STYLE)
-    return [(panel, 330, [panel.uv_channel, panel.uv_button, panel.view_button, panel.settings_toggle,
+    return [(panel, 330, [panel.channel, panel.uv_button, panel.view_button, panel.settings_toggle,
                           panel.uv_res, panel.view_scale, panel.capture_res, panel.krita_edit,
                           panel.documents, panel.status, panel.version])]
 
@@ -72,6 +72,9 @@ class _Node:
 
     def childNodes(self):  # pylint: disable=invalid-name
         return []
+
+    def parentNode(self):  # pylint: disable=invalid-name
+        return None
 
 
 def krita_panels():
@@ -103,8 +106,6 @@ def krita_panels():
         content.setStyleSheet(KRITA_STYLE)
         marks = [panel.title, panel.send_button, panel.auto_check, panel.live_check, panel.guide_checks[0],
                  panel.view_button, panel.status]
-        if mode == "view":
-            marks[3] = None  # pas de Live en vue 3D
         panels.append((content, 290, marks))
     return panels
 

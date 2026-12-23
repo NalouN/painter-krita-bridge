@@ -3,7 +3,7 @@
     python tools/fake_krita.py ping
     python tools/fake_krita.py send                       # mire de test sur la dernière session
     python tools/fake_krita.py send --image paint.png     # image RGBA de ton choix
-    python tools/fake_krita.py live --count 10            # mesure le mode Live côté Painter (mode UV)
+    python tools/fake_krita.py live --count 10            # mesure le mode Live côté Painter
     python tools/fake_krita.py send --session 20261221-180351-6eac55 --bad-token
 
 L'image est copiée dans le dossier de session (Painter refuse tout autre chemin), sous le
@@ -31,10 +31,9 @@ def make_test_pattern(path, width, height):
 def send_live(session, folder, port, count, size):
     """Envoie ``count`` aperçus d'un disque qui se déplace, comme autant de traits."""
     from PIL import Image, ImageDraw
-    if session.get("mode") != "uv":
-        raise SystemExit("Le mode Live ne concerne que les sessions UV.")
-    scale = size / max(session["width"], session["height"])
-    dims = int(session["width"] * scale), int(session["height"] * scale)
+    document = session["camera"] if session.get("mode") == "view" else session
+    scale = size / max(document["width"], document["height"])
+    dims = int(document["width"] * scale), int(document["height"] * scale)
     radius = min(dims) // 10
     for i in range(count):
         stamp = int(time.time() * 1000)
@@ -46,7 +45,7 @@ def send_live(session, folder, port, count, size):
         mask.save(paths[1], compress_level=1)
         t0 = time.time()
         reply = c.send_message(port, {
-            "action": "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
+            "action": "live_{}_paintover".format(session["mode"]), "session_id": session["session_id"], "token": session["token"],
             "image": paths[0], "mask": paths[1]}, timeout=60)
         print("{:>3} : {:.0f} ms  {}".format(i + 1, (time.time() - t0) * 1000, reply))
 

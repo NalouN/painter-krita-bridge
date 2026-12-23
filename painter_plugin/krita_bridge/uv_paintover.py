@@ -28,6 +28,7 @@ LAYER_NAME = "Krita Paint Over"
 FIX_SIZE, FIX_LIVE_SIZE = 2048, 1024  # taille de calcul de la correction des couleurs (envoi normal, Live)
 MAX_LAYERS = 64  # calques ayant un mode de fusion dans un message
 OPEN_MARKER = "krita_open.txt"  # gardé ouvert par le plugin Krita tant que le document l'est
+CAPTURE_NAME = "capture.png"  # vue 3D : image de départ, pour reconstruire le document
 OPENING_S = 30  # temps laissé à Krita pour ouvrir un document
 
 # Canaux du mode UV. ``label`` : nom affiché ; ``export`` : nom de la map dans un preset d'export ;
@@ -46,11 +47,11 @@ PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse de compression (l
 # Cache du mesh exporté : clé (uuid projet, chemin mesh, mtime mesh) -> chemin OBJ
 _mesh_cache = {}
 
-# Dernier envoi UV reçu pendant que Painter était occupé (complet ou aperçu Live) : {session_id: fonction}.
+# Dernier envoi reçu pendant que Painter était occupé (complet ou aperçu Live) : {session_id: fonction}.
 # Chaque envoi contient tout le paint over, donc le plus récent remplace les précédents.
 _pending = {}
 
-# Dernier message UV reçu de chaque session : un envoi encore en préparation ne doit pas remplacer un plus récent.
+# Dernier message reçu de chaque session : un envoi encore en préparation ne doit pas remplacer un plus récent.
 _latest = {}
 
 # Fonction du panneau, appelée avec l'erreur ou None quand un envoi différé (Painter occupé) est terminé.
@@ -285,11 +286,11 @@ def _draw_uv_guide(obj_path, texture_set, width, height):
 
 # --------------------------------------------------------------------------- lancement
 
-def _base_layer_name(channel_id):
+def base_layer_name(channel_id):
     return "{} (Painter)".format(CHANNELS[channel_id].label)
 
 
-def _sent_paint(sent, width, height):
+def sent_paint(sent, width, height):
     """Peinture d'un envoi de Krita : la couleur, transparente hors du masque."""
     color, mask = (_load_scaled(path, width, height) for path in sent)
     color = color.convertToFormat(QImage.Format.Format_ARGB32)
@@ -297,15 +298,16 @@ def _sent_paint(sent, width, height):
     return color
 
 
-def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, name_end=""):
+def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, ora_path=None):
     """Écrit le document Krita. Renvoie (chemin, largeur, hauteur).
 
-    ``sent`` : (couleur, masque) d'un envoi précédent, à remettre dans un calque de peinture."""
+    ``sent`` : (couleur, masque) d'un envoi précédent, à remettre dans un calque de peinture. ``ora_path`` : où
+    l'écrire, si ce n'est pas l'emplacement habituel."""
     base_img = QImage(base_path)
     if base_img.isNull():
         raise BridgeError(tr("Could not read back {}").format(base_path))
     width, height = base_img.width(), base_img.height()
-    paint = _sent_paint(sent, width, height) if sent else None
+    paint = sent_paint(sent, width, height) if sent else None
     base_img = base_img.convertToFormat(QImage.Format.Format_ARGB32)
 
     sp.logging.info("[Krita Bridge] Exporting the mesh and drawing the UVs...")
@@ -319,7 +321,7 @@ def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, 
     # pixels transparents ; il s'agrandit tout seul quand on peint.
     empty_png = _png_bytes(_empty_image(1, 1))
     base_png = _png_bytes(base_img)  # sert deux fois : calque de référence et aperçu du .ora
-    base_layer = _base_layer_name(channel_id)
+    base_layer = base_layer_name(channel_id)
     tree = [
         {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
             {"type": "layer", "name": "Paint 1", "png": empty_png, "selected": True},
@@ -333,8 +335,8 @@ def _write_document(session_dir, base_path, texture_set, channel_id, sent=None, 
                             Qt.TransformationMode.SmoothTransformation)
     # Le canal est dans le nom : c'est le titre de l'onglet dans Krita.
     suffix = "" if channel_id == DEFAULT_CHANNEL else "_" + channel_id
-    ora_path = os.path.join(session_dir, "uv_paintover_{}{}{}.ora".format(
-        safe_name(str(texture_set.name)), suffix, name_end))
+    ora_path = ora_path or os.path.join(session_dir, "uv_paintover_{}{}.ora".format(
+        safe_name(str(texture_set.name)), suffix))
     ora.write_ora(ora_path, width, height, tree, base_png, _png_bytes(thumb))
     return ora_path, width, height
 
@@ -367,52 +369,58 @@ def is_open(session_id, session_dir):
 
 
 def existing_document(channel_id):
-    """Document Krita le plus récent pour le texture set et le canal actifs : celui d'un calque Krita Paint Over, ou
-    un document ouvert pas encore envoyé. None s'il n'y en a pas.
+    """Document UV le plus récent pour le texture set et le canal actifs (voir ``documents``), ou None."""
+    if not sp.project.is_open():
+        return None
+    stack = sp.textureset.get_active_stack()
+    return next(documents("uv", channel_id, (str(stack.material().name), stack.name())), None)
+
+
+def documents(mode, channel_id, texture_set=None):
+    """Documents Krita de ce mode et de ce canal, du plus récent au plus ancien : ceux d'un calque Krita Paint Over du
+    projet, et ceux ouverts dans Krita pas encore envoyés. ``texture_set`` : (nom, stack), seulement en UV.
 
     ``{"session", "path", "window", "saved", "outdated", "sent", "base"}`` ; ``window`` None : pas ouvert dans Krita ;
     ``saved`` None : jamais enregistré ; ``sent`` : images qui permettent de le reconstruire (``recover_document``)."""
     if not sp.project.is_open():
-        return None
-    stack = sp.textureset.get_active_stack()
-    wanted = (str(stack.material().name), stack.name(), channel_id)
+        return
     project = str(sp.project.get_uuid())
+    linked = {session_of_layer(key) for key in _stored_layers() if layer_exists(key)}
     for key in reversed(storage.list_sessions()):
         try:
             session = _load_session(key)
         except (BridgeError, OSError, ValueError):
             continue
-        if (session.get("mode") != "uv" or
-                (session.get("texture_set"), session.get("stack", ""), _session_channel(session)) != wanted):
+        if session.get("mode") != mode or session_channel(session) != channel_id:
             continue
-        has_layer = layer_exists(key)
-        if not has_layer and session.get("project_uuid") != project:
+        if texture_set is not None and (session.get("texture_set"), session.get("stack", "")) != texture_set:
+            continue
+        if key not in linked and session.get("project_uuid") != project:
             continue
         session_dir = storage.session_dir(key)
         path = storage.latest_document(session_dir)
         window = is_open(key, session_dir)
-        if path is None or (window is None and not has_layer):
+        if path is None or (window is None and key not in linked):
             continue
         saved = storage.saved_time(session, path)
         outdated = window is None and saved is not None and storage.is_outdated(session_dir, saved)
-        base_path = os.path.join(session_dir, CHANNELS[channel_id].export + ".png")
+        base_path = os.path.join(session_dir, CAPTURE_NAME if mode == "view" else CHANNELS[channel_id].export + ".png")
         sent = None
         if window is None and (saved is None or outdated) and os.path.isfile(base_path):
-            sent = storage.last_sent(session_dir)
-        if window is None and saved is None and sent is None:
-            return None  # le rouvrir montrerait un calque vide
-        return {"session": session, "path": path, "window": window, "saved": saved, "outdated": outdated,
-                "sent": sent, "base": base_path}
-    return None
+            sent = storage.last_view_sent(session_dir) if mode == "view" else storage.last_sent(session_dir)
+        if window is None and saved is None and sent is None:  # le rouvrir montrerait un calque vide
+            if mode == "uv":
+                return
+            continue
+        yield {"session": session, "path": path, "window": window, "saved": saved, "outdated": outdated,
+               "sent": sent, "base": base_path}
 
 
 def recover_document(found, krita_path, port):
     """Reconstruit le document à partir de la peinture reçue de Krita, réunie dans un seul calque, puis l'ouvre."""
     session, session_dir = found["session"], os.path.dirname(found["path"])
-    # Un document enregistré par l'utilisateur contient ses calques : ne pas l'écraser.
-    name_end = time.strftime("_%H%M%S") if found["saved"] is not None else ""
     path = _write_document(session_dir, found["base"], sp.textureset.get_active_stack().material(),
-                           _session_channel(session), found["sent"], name_end)[0]
+                           session_channel(session), found["sent"], storage.recovery_path(found))[0]
     session["ora_time"] = os.path.getmtime(path)
     return reopen_document(dict(found, path=path), krita_path, port)
 
@@ -470,7 +478,7 @@ def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
         "height": height,
         # Calques de référence : tout le reste du document est envoyé à Painter. Ordre fixe : le guide,
         # puis l'image de départ, que Krita garde visible à l'envoi.
-        "reference_layers": ["UV Guide", _base_layer_name(channel_id)],
+        "reference_layers": ["UV Guide", base_layer_name(channel_id)],
     })
     open_in_krita(session, ora_path, krita_path)
     return ora_path
@@ -525,13 +533,9 @@ def _find_node(uid):
     return node
 
 
-def _session_channel(session):
+def session_channel(session):
     channel_id = session.get("channel", DEFAULT_CHANNEL)
     return channel_id if channel_id in CHANNELS else DEFAULT_CHANNEL
-
-
-def _uv_layer_name(channel_id):
-    return LAYER_NAME if channel_id == DEFAULT_CHANNEL else "{} ({})".format(LAYER_NAME, CHANNELS[channel_id].label)
 
 
 def message_layers(message):
@@ -542,7 +546,7 @@ def message_layers(message):
     return raw
 
 
-def _identity(entry):
+def layer_identity(entry):
     ids = entry.get("ids")
     return {"ids": [str(i)[:64] for i in ids[:MAX_LAYERS]] if isinstance(ids, list) else [],
             "name": str(entry.get("name") or "")[:100], "blend": str(entry.get("blend", "normal"))}
@@ -556,8 +560,8 @@ def _uv_message(message, session):
     mask = checked_image(message["mask"], session) if message.get("mask") else None
     whole = [(checked_image(message.get("image"), session), mask, {"blend": "Normal"})]
     layers = [(checked_image(entry.get("image"), session), checked_image(entry.get("mask"), session),
-               _identity(entry)) for entry in message_layers(message)]
-    unsupported = blend_modes.unsupported((item["blend"] for _, _, item in layers), CHANNELS[_session_channel(session)].gray)
+               layer_identity(entry)) for entry in message_layers(message)]
+    unsupported = blend_modes.unsupported((item["blend"] for _, _, item in layers), CHANNELS[session_channel(session)].gray)
     if unsupported:
         note = tr("Painter cannot apply this blending mode: {}. The paint was sent as seen in Krita, with the texture "
                   "it was painted on.").format(", ".join(unsupported))
@@ -652,12 +656,12 @@ def _match_krita(session, layers, limit):
     correction. N'utilise pas l'API de Painter : peut tourner dans un thread.
 
     Canal de données (Roughness) : aucune correction, Painter mélange les valeurs brutes comme Krita."""
-    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or CHANNELS[_session_channel(session)].gray:
+    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or CHANNELS[session_channel(session)].gray:
         return layers, ""
     try:
         size = fix_size(session["width"], session["height"], limit)
         base_path = os.path.join(storage.session_dir(session["session_id"]),
-                                 CHANNELS[_session_channel(session)].export + ".png")
+                                 CHANNELS[session_channel(session)].export + ".png")
         # Début du nom gardé : le nettoyage reconnaît ces fichiers comme ceux de l'envoi.
         fixes = color_fixes(base_path, [(color, mask, item["krita"]) for color, mask, item in layers], size,
                             layers[0][0][:-4])
@@ -691,21 +695,25 @@ def _apply_settings(layer, settings, blend_mode, channel):
         sp.logging.warning("[Krita Bridge] Could not restore the layer settings: {}".format(exc))
 
 
-def _uv_layers(session, wanted):
-    """Prépare les calques Painter d'une session UV pour recevoir ``wanted`` (``{"ids", "name", "blend"}``, de bas en
-    haut). Renvoie ``[(clé, options de _set_layer)]`` ; appeler ensuite ``_delete_replaced``.
+def _ordered_layers(base_key, channel_id, wanted):
+    """Prépare les calques Painter ``base_key`` (session, ou session et texture set en vue 3D) pour recevoir ``wanted``
+    (``{"ids", "name", "blend"}``, de bas en haut). Renvoie ``[(clé, options de _set_layer)]`` ; appeler ensuite ``_delete_replaced``.
 
     Un calque dont l'ordre n'a pas changé reste en place, avec tout ce que l'utilisateur y a ajouté. L'API de Painter
     ne sait pas déplacer un calque : les autres sont recréés avec leurs réglages (``_layer_settings``). Ceux d'un
     calque retiré sont gardés, pour le cas où il revient (calque masqué puis réaffiché dans Krita)."""
-    _delete_replaced(session)  # reste d'un envoi interrompu
-    session_id = session["session_id"]
-    channel = getattr(sp.textureset.ChannelType, _session_channel(session))
-    keys = [session_id] + ["{}#{}".format(session_id, i) for i in range(1, MAX_LAYERS)]
+    _delete_replaced(base_key)  # reste d'un envoi interrompu
+    channel = getattr(sp.textureset.ChannelType, channel_id)
+    keys = [base_key] + ["{}#{}".format(base_key, i) for i in range(1, MAX_LAYERS)]
     metadata = sp.project.Metadata(METADATA_CONTEXT)
     layers, all_removed = _stored_layers(), metadata.get("removed") or {}
+    if "/" in base_key:  # vue 3D jusqu'à la 0.3.4 : calques « match Krita » reconnus à leur numéro
+        for key in keys[-2:]:
+            if key in layers and not layers[key].get("ids"):
+                fix = "fix/" + layers[key].get("blend", "")
+                layers[key].update(ids=[fix], name=fix)
     old = [layers[key] for key in keys if layer_exists(key)]
-    removed = all_removed.get(session_id, [])
+    removed = all_removed.get(base_key, [])
     known = [dict(entry, blend=entry.get("blend", "Normal")) for entry in old] + removed
     found = blend_modes.match_layers(known, wanted)
     kept = dict(blend_modes.longest_in_order([(i, found[i]) for i in sorted(found) if found[i] < len(old)]))
@@ -730,26 +738,49 @@ def _uv_layers(session, wanted):
                                  "below": keys[i - 1] if i else None, "anchor": anchor}))
     for j, entry in enumerate(old):
         if j not in kept.values():
-            layers["{}#old{}".format(session_id, j)] = entry
+            layers["{}#old{}".format(base_key, j)] = entry
     gone = [{"ids": known[j].get("ids") or [], "name": known[j].get("name") or "", "blend": known[j]["blend"],
              "settings": settings[j]} for j in sorted(settings) if j not in found.values()]
-    all_removed[session_id] = gone[:MAX_LAYERS]
+    all_removed[base_key] = gone[:MAX_LAYERS]
     metadata.set("removed", all_removed)
     metadata.set("layers", layers)
     return result
 
 
-def _delete_replaced(session):
-    """Supprime les calques mis de côté par ``_uv_layers``, une fois les nouveaux en place."""
-    prefix = session["session_id"] + "#old"
+def _delete_replaced(base_key):
+    """Supprime les calques mis de côté par ``_ordered_layers``, une fois les nouveaux en place."""
+    prefix = base_key + "#old"
     keys = [key for key in _stored_layers() if key.startswith(prefix)]
     if keys:
         delete_layers(keys)
 
 
-def _blend_layer_name(channel_id, item):
-    name, label = _uv_layer_name(channel_id), item.get("label") or item["blend"]
+def layer_name(base_name, channel_id, item):
+    """Nom d'un calque dans Painter, avec son canal et son mode de fusion s'ils ne sont pas ceux par défaut."""
+    name = base_name if channel_id == DEFAULT_CHANNEL else "{} ({})".format(base_name, CHANNELS[channel_id].label)
+    label = item.get("label") or item["blend"]
     return name if label == "Normal" else "{} ({})".format(name, label)
+
+
+def update_layers(session_id, base_key, texture_set, stack, base_name, channel_id, items):
+    """Met à jour les calques ``base_key`` avec ``items`` : ``[(réglages, images)]``, de bas en haut.
+
+    ``images`` : résultat de ``prepare_texture``, ou couple de ressources (couleur, masque) pour un aperçu."""
+    prepared = _ordered_layers(base_key, channel_id, [item for item, _ in items])
+    for (key, options), (item, images) in zip(prepared, items):
+        name = layer_name(base_name, channel_id, item)
+        if isinstance(images, dict):
+            apply_texture(session_id, key, texture_set, stack, images, name, item["blend"], channel_id, options)
+        else:
+            _set_layer(key, texture_set, stack, name, *images, blend_mode=item["blend"], channel_id=channel_id, **options)
+    _delete_replaced(base_key)
+
+
+def import_preview(color_path, mask_path):
+    """Images d'un aperçu Live, importées telles quelles comme ressources de session : elles n'alourdissent pas le projet."""
+    name = os.path.splitext(os.path.basename(color_path))[0]
+    return tuple(sp.resource.import_session_resource(path, sp.resource.Usage.TEXTURE, name + suffix, "krita_bridge")
+                 for path, suffix in ((color_path, "_color"), (mask_path, "_mask")))
 
 
 def _prepare(session, layers):
@@ -761,18 +792,14 @@ def _prepare(session, layers):
         width, height = item.get("size") or (session["width"], session["height"])
         ready.append((item, prepare_texture(
             session["session_id"], session["texture_set"], width, height, image, mask, item["blend"],
-            "_{}".format(index) if index else "", _session_channel(session))))
+            "_{}".format(index) if index else "", session_channel(session))))
     return ready, warning
 
 
 def _apply(session, ready):
     """Importe les images de ``_prepare`` et met à jour les calques."""
-    channel_id = _session_channel(session)
-    prepared = _uv_layers(session, [item for item, _ in ready])
-    for (key, options), (item, images) in zip(prepared, ready):
-        apply_texture(session["session_id"], key, session["texture_set"], session.get("stack", ""), images,
-                      _blend_layer_name(channel_id, item), item["blend"], channel_id, options)
-    _delete_replaced(session)
+    update_layers(session["session_id"], session["session_id"], session["texture_set"], session.get("stack", ""),
+                  LAYER_NAME, session_channel(session), ready)
 
 
 def _stored_layers():
@@ -942,7 +969,7 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
     ``_already_applied`` ; None pour un aperçu.
 
     Pour un calque à créer : ``below``, clé du calque juste en dessous ; sinon ``anchor``, identifiant du calque juste
-    au-dessus ; sinon voir ``_group_position``. ``settings`` : réglages à lui redonner. ``identity`` : voir ``_uv_layers``."""
+    au-dessus ; sinon voir ``_group_position``. ``settings`` : réglages à lui redonner. ``identity`` : voir ``_ordered_layers``."""
     layers = _stored_layers()
     under = _find_node(layers.get(below, {}).get("layer"))
     over = _find_node(anchor)
@@ -999,10 +1026,10 @@ def handle_return(message, done):
     session = session_for_message(message, "uv")
     layers, note = _uv_message(message, session)
     run_send(message, session, lambda _check: _prepare(session, layers),
-             lambda images: _apply_or_defer(session, lambda: _apply(session, images)) + note, done)
+             lambda images: apply_or_defer(session, lambda: _apply(session, images)) + note, done)
 
 
-def run_send(message, session, prepare, apply, done):
+def run_send(message, session, prepare, apply, done, label="Full send"):
     """Exécute ``prepare(check)`` dans un thread, puis ``apply(résultat)`` et ``done(texte, erreur)`` dans le thread
     principal.
 
@@ -1029,8 +1056,8 @@ def run_send(message, session, prepare, apply, done):
             _check_project(session)  # a pu changer pendant la préparation
             prepared = time.perf_counter()
             text = apply(images) + size_hint()
-            sp.logging.info("[Krita Bridge] Full send: images {:.0f} ms (in background), layers {:.0f} ms.".format(
-                (prepared - start) * 1000, (time.perf_counter() - prepared) * 1000))
+            sp.logging.info("[Krita Bridge] {}: images {:.0f} ms (in background), layers {:.0f} ms.".format(
+                label, (prepared - start) * 1000, (time.perf_counter() - prepared) * 1000))
         except Exception as exc:  # pylint: disable=broad-except
             done(None, exc)
             return
@@ -1039,7 +1066,9 @@ def run_send(message, session, prepare, apply, done):
     background.run(lambda: prepare(check), ready)
 
 
-def _apply_or_defer(session, apply):
+def apply_or_defer(session, apply):
+    """Exécute ``apply()``, tout de suite ou dès que Painter est libre. Renvoie le message pour Krita : celui que renvoie
+    ``apply``, sinon une réussite."""
     session_id = session["session_id"]
     if sp.project.is_busy():
         _pending[session_id] = apply
@@ -1048,8 +1077,8 @@ def _apply_or_defer(session, apply):
         sp.project.execute_when_not_busy(lambda: _apply_pending(session_id))
         return tr("Painter is busy: the paint-over will be applied as soon as possible.")
     _pending.pop(session_id, None)
-    apply()
-    return tr("Paint-over applied to '{}'.").format(session["texture_set"])
+    text = apply()
+    return text or tr("Paint-over applied to '{}'.").format(session["texture_set"])
 
 
 def deferred_done(error=None):
@@ -1080,7 +1109,7 @@ def handle_live(message):
     checked_image(message.get("mask"), session)  # obligatoire pour un aperçu
     layers, note = _uv_message(message, session)
     _latest[session["session_id"]] = message
-    return _apply_or_defer(session, lambda: _apply_live(session, layers)) + note
+    return apply_or_defer(session, lambda: _apply_live(session, layers)) + note
 
 
 def _apply_live(session, layers):
@@ -1090,19 +1119,8 @@ def _apply_live(session, layers):
     layers, warning = _match_krita(session, layers, FIX_LIVE_SIZE)
     if warning:
         sp.logging.warning("[Krita Bridge] " + warning)
-    resources = []
-    for image_path, mask_path, _ in layers:
-        name = os.path.splitext(os.path.basename(image_path))[0]
-        resources.append([
-            sp.resource.import_session_resource(path, sp.resource.Usage.TEXTURE, name + suffix, "krita_bridge")
-            for path, suffix in ((image_path, "_color"), (mask_path, "_mask"))])
+    items = [(item, import_preview(image_path, mask_path)) for image_path, mask_path, item in layers]
     imported = time.perf_counter()
-    channel_id = _session_channel(session)
-    prepared = _uv_layers(session, [item for _, _, item in layers])
-    for (key, options), images, (_, _, item) in zip(prepared, resources, layers):
-        mode = item["blend"]
-        _set_layer(key, session["texture_set"], session.get("stack", ""), _blend_layer_name(channel_id, item),
-                   *images, blend_mode=mode, channel_id=channel_id, **options)
-    _delete_replaced(session)
+    _apply(session, items)
     sp.logging.info("[Krita Bridge] Live preview: import {:.0f} ms, layer {:.0f} ms.".format(
         (imported - start) * 1000, (time.perf_counter() - imported) * 1000))

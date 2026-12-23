@@ -55,8 +55,8 @@ blanc partout où un calque est peint. La couleur pleine évite le liseré sombr
 Il est soumis au même contrôle de chemin que `image`.
 
 `layers` (facultatif) : `[{"image": "<chemin>", "blend": "color"}, ...]`, de bas en haut, 64 au maximum.
-En mode UV et Live, chaque entrée a aussi `ids` (identifiants des calques Krita réunis, 20 au maximum) et `name` (nom du
-premier), facultatifs, pour reconnaître un calque d'un envoi à l'autre, et un `mask`, et `image` / `mask` à la racine restent obligatoires : c'est l'image
+Chaque entrée a aussi `ids` (identifiants des calques Krita réunis, 20 au maximum) et `name` (nom du
+premier), facultatifs, pour reconnaître un calque d'un envoi à l'autre. En mode UV et en Live, elle a aussi un `mask`, et `image` / `mask` à la racine restent obligatoires : c'est l'image
 complète vue dans Krita, utilisée si un mode n'existe pas dans Painter et pour reconstruire un document perdu.
 Une image RGBA par calque ayant un mode de fusion ; les calques Normal qui se suivent sont réunis. `blend` est
 l'identifiant Krita, traduit par `blend_modes.py`. En vue 3D, quand `layers` est présent, `image` est ignorée ; sinon `image`
@@ -68,8 +68,16 @@ uniquement) : `image` (RGB, ou niveaux de gris en Roughness) et `mask` (niveaux 
 ressources de **session**. Un masque vide est accepté (tout a été effacé). Si Painter est occupé, seul le
 dernier envoi UV de la session (aperçu ou complet) est appliqué.
 
+### `live_view_paintover`
+Mêmes champs que `live_uv_paintover`, pour une session vue 3D. Si `layers` est présent, seules ses images sont utilisées ; sinon,
+`image` et `mask` de la racine, en Normal. Les images ont les proportions du document et toutes la même taille : Painter les
+projette sur des textures de 1K (image de 1024 pixels au plus) ou 2K. Le premier aperçu prépare la projection, les suivants la réutilisent.
+
+Krita écrit aussi la liste des images de chaque envoi vue 3D dans `krita_return_<ms>.json` ou `krita_live_<ms>.json`. Elle n'est pas
+dans le message : elle sert à reconstruire un document perdu (`storage.last_view_sent`).
+
 ### Réponses
-La réponse à `apply_uv_paintover` et `apply_view_paintover` arrive une fois les images préparées et appliquées. Si un message plus récent de la même
+La réponse à `apply_uv_paintover`, `apply_view_paintover` et `live_view_paintover` arrive une fois les images préparées et appliquées. Si un message plus récent de la même
 session arrive pendant la préparation, l'envoi est abandonné : `ok: true`, `Remplacé par un envoi plus récent.`
 
 `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et

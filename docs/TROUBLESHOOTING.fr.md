@@ -40,18 +40,19 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 |---|---|
 | `Krita est introuvable` / `Chemin de Krita invalide` | Clique sur *Choisir krita.exe* dans le panneau (ou *Réglages > Emplacement*, bouton `...`). |
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
-| `Le texture set … n'a pas de canal Base Color` / `Roughness` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal UV* dans le panneau. |
+| `Le texture set … n'a pas de canal Base Color` / `Roughness` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal* dans le panneau. |
+| `Aucun texture set n'a de canal Roughness` | Vue 3D : ajoute le canal à au moins un texture set (*Texture Set Settings*), ou choisis Base Color dans le panneau. |
 | `Export du canal … échoué` / `L'export du canal … n'a produit aucun fichier` | Painter n'a pas pu exporter le canal. Vérifie l'espace disque et le log Painter, puis réessaie. |
 | La roughness est plus claire ou plus sombre que dans Krita, ou log : `No raw color space for this image` | Dans Painter, sélectionne le fill layer et règle l'espace colorimétrique de son image Roughness sur *Data* ou *Raw*. Signale-le avec le log. |
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
 | UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou son dossier a été supprimé. Un nouveau document est créé. |
-| `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque. |
-| `Painter n'a pas répondu` | Painter a été fermé ou est resté occupé trop longtemps. Si tu fermais Krita, rouvre le document avec UV Paint Over (ou depuis Krita pour une vue 3D) et fais Ctrl+S. |
+| `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque (vue 3D : les calques Normal qui se suivent sont réunis). |
+| `Painter n'a pas répondu` | Painter a été fermé ou est resté occupé trop longtemps. Si tu fermais Krita, rouvre le document avec le même bouton Paint Over et fais Ctrl+S. |
 | `Le plugin Krita Bridge a été arrêté dans Painter` | Le plugin a été désactivé ou rechargé pendant l'envoi. Réactive-le dans le menu *Python* de Painter, puis renvoie. |
 | `Remplacé par un envoi plus récent` | Ce n'est pas une erreur : tu as renvoyé avant que Painter ait fini, et il utilise la peinture la plus récente. |
-| `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec UV Paint Over et fais Ctrl+S. |
+| `Painter n'a qu'un aperçu de ta peinture` | Krita a été fermé alors que Painter était fermé ou occupé. Si Krita le demande, enregistre le document. Rouvre-le ensuite avec le même bouton Paint Over et fais Ctrl+S. |
 | Painter n'arrive pas à enregistrer le projet (`can't move project file` dans son log), ou plante en enregistrant | Avec la version 0.3.3 ou plus ancienne, Krita bloque le fichier du projet quand il a été ouvert depuis Painter : mets le plugin à jour, ou ferme Krita avant d'enregistrer. Après un plantage, cherche à côté du projet `<projet>.spp.tmpsave` et les fichiers `_autosave_` : copie le plus récent, et renomme la copie pour qu'elle finisse par `.spp`. |
 | `Krita n'a pas pu enregistrer le document` | Disque plein ou dossier supprimé. Fais *Fichier > Enregistrer sous* dans Krita avant de fermer. |
 | `Vue 3D introuvable` / mauvaise capture | Passe en vue 3D seule (pas de split 2D/3D). La liste des candidats est dans le log (`3D view candidates`). |
@@ -93,7 +94,10 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Le projet Painter de cette session n'est plus ouvert` | Rouvre le même projet dans Painter, puis renvoie. |
 | `Rien à envoyer : tous les calques hors références sont vides` | Rien n'a été peint sur un calque **visible** autre que les références. |
 | `Le paint over ne touche aucune surface visible du mesh` | Vue 3D : la peinture est hors du modèle, ou la caméra est mal calibrée (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)). |
-| `Calques de filtre ignorés` | En vue 3D, un calque de filtre ne peut pas être combiné avec des modes de fusion : fusionne-le avec le calque du dessous. |
+| `Calques de filtre placés au-dessus d'un mode de fusion ignorés` | En vue 3D, un filtre ne marche que si tous les calques en dessous sont en mode Normal : descends-le, ou fusionne-le avec le calque du dessous. |
+| `Plus rien n'est peint` | Pas une erreur : tous les calques sont vides ou masqués dans Krita. Ceux de Painter restent, mais vides : réaffiche tes calques Krita et renvoie. |
+| Vue 3D : un calque de filtre manque en *Live* | Le *Live* ignore les calques de filtre en vue 3D. Fais Ctrl+S pour les voir dans Painter. |
+| `Action inconnue : live_view_paintover` | Painter utilise encore l'ancienne version du plugin : redémarre Painter. |
 
 ## Isoler le problème
 

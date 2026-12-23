@@ -17,14 +17,14 @@ import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
-from .uv_paintover import (CHANNELS, DEFAULT_CHANNEL, FIX_SIZE, BridgeError, MAX_LAYERS, PAINT_GROUP_NAME,
-                           _empty_image, _export_channel, _export_mesh_obj, _png_bytes, apply_texture, check_ready,
-                           checked_image, color_fixes, deferred_done, deferred_sends, delete_empty_group,
-                           delete_layers, fix_size, layer_exists, load_numpy, message_layers, new_session, open_in_krita, prepare_texture,
-                           qimage_to_rgba, run_send, safe_name, save_png, session_for_message)
+from .uv_paintover import (CAPTURE_NAME, CHANNELS, DEFAULT_CHANNEL, FIX_LIVE_SIZE, FIX_SIZE, BridgeError, MAX_LAYERS,
+                           PAINT_GROUP_NAME, _empty_image, _export_channel, _export_mesh_obj, _png_bytes,
+                           apply_or_defer, base_layer_name, check_ready, checked_image, color_fixes, delete_empty_group,
+                           fix_size, import_preview, layer_exists, layer_identity, load_numpy, message_layers,
+                           new_session, open_in_krita, prepare_texture, qimage_to_rgba, reopen_document, run_send,
+                           safe_name, save_png, sent_paint, session_channel, session_for_message, update_layers)
 
 LAYER_NAME = "Krita View Paint Over"
-FIX_INDEX = MAX_LAYERS - 2  # numéros des deux calques « match Krita », toujours au-dessus des autres
 CHECK_COLOR = QColor(255, 60, 200)
 WIRE_COLOR = QColor(80, 255, 140)
 WIRE_ZBUFFER_MAX = 900  # taille max (px) du z-buffer servant à cacher les arêtes masquées
@@ -41,8 +41,11 @@ MAX_PROJECTION_SIZE = 8192
 MAX_DOCUMENT_SIZE = 8192  # plus grand côté du document Krita en vue 3D
 VIEW_SCALES = [(tr("1x (screen)"), 1), ("2x", 2), ("3x", 3), ("4x", 4)]
 DEFAULT_VIEW_SCALE = 2
+LIVE_SIZES = (1024, 2048)  # plus grand côté d'une texture projetée en Live, selon la taille de l'aperçu
+LIVE_KEPT = 20  # aperçus projetés gardés sur le disque
 
 _mesh_cache = {}
+_live_maps = {}  # projections préparées du dernier document en Live : {(session, largeur, hauteur): [ProjectionMap]}
 
 
 def _pow2_at_least(value):
@@ -608,8 +611,17 @@ def load_scene_mesh(obj_path, align=None):
     return result
 
 
-def _texture_targets(mesh):
-    """Associe chaque texture set Painter (sans UDIM) à ses index de matériaux dans l'OBJ."""
+def _has_channel(texture_set, channel_id):
+    try:
+        stack = sp.textureset.Stack.from_name(str(texture_set.name), "")
+        return stack.has_channel(getattr(sp.textureset.ChannelType, channel_id))
+    except Exception:  # pylint: disable=broad-except
+        return False  # texture set à plusieurs stacks
+
+
+def _texture_targets(mesh, channel_id):
+    """Associe chaque texture set Painter (sans UDIM) à ses index de matériaux dans l'OBJ. Hors Base Color, seulement
+    ceux qui ont le canal."""
     targets = []
     all_sets = sp.textureset.all_texture_sets()
     for ts in all_sets:
@@ -626,6 +638,10 @@ def _texture_targets(mesh):
             continue
         if ts.has_uv_tiles():
             sp.logging.warning("[Krita Bridge] Texture set '{}' uses UDIMs, skipped.".format(str(ts.name)))
+            continue
+        if channel_id != DEFAULT_CHANNEL and not _has_channel(ts, channel_id):
+            sp.logging.warning("[Krita Bridge] Texture set '{}' has no {} channel, skipped.".format(
+                str(ts.name), CHANNELS[channel_id].label))
             continue
         res = ts.get_resolution()
         targets.append({"texture_set": str(ts.name), "stack": "", "materials": idx,
@@ -671,11 +687,27 @@ def _wireframe_image(mesh, cam, cam_info, width, height, radius, scale=1.0):
     return _lines_image(segments, width, height, WIRE_COLOR, _line_width(1.0, scale))
 
 
-def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=None):
+def _channel_image(mesh, cam, session):
+    """Le canal peint, plaqué sur le modèle sans éclairage : l'éclairage de la capture fausserait les gris à choisir."""
+    from . import reproject  # pylint: disable=import-outside-toplevel
+    np = load_numpy()
+    # 4K au plus, puis agrandi : un document 8K demanderait plusieurs Go de mémoire.
+    width, height = fix_size(cam.width, cam.height, MAX_TEXTURE_SET_SIZE)
+    small = reproject.CameraModel.from_dict(session["camera"], width=width, height=height)
+    textures = []
+    for target in session["targets"]:
+        image = QImage(_base_path(session, target))
+        if not image.isNull():  # export échoué : la capture reste visible à cet endroit
+            textures.append((target["materials"], qimage_to_rgba(np, image, image.width(), image.height())[..., :3]))
+    return _rgba_to_qimage(reproject.render_textures(mesh, small, textures)).scaled(
+        cam.width, cam.height, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=None, channel_id=DEFAULT_CHANNEL):
     """``scale`` : agrandissement du document Krita par rapport au viewport (1, 2, 3, 4).
     La capture est agrandie comme référence ; on peint ainsi plus finement que l'écran.
     ``capture_size`` : résolution (plus grand côté) des texture sets pendant la capture, remise
-    ensuite comme avant ; None : résolution actuelle.
+    ensuite comme avant ; None : résolution actuelle. ``channel_id`` : clé de ``CHANNELS``, le canal à peindre.
 
     Renvoie le chemin du .ora. Si les texture sets doivent changer de résolution, la capture
     est différée (Painter doit recalculer) : renvoie None et appelle ``on_done(ora_path, erreur)``
@@ -686,10 +718,13 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     if _pending_capture is not None:
         raise BridgeError(tr("A capture is already in progress."))
 
+    if channel_id != DEFAULT_CHANNEL and not any(_has_channel(ts, channel_id) for ts in sp.textureset.all_texture_sets()):
+        raise BridgeError(tr("No texture set has a {} channel.").format(CHANNELS[channel_id].label))
+
     rect, viewport_desc, candidates = find_viewport_rect()
     sp.logging.info("[Krita Bridge] 3D view candidates:\n"
                     "  " + "\n  ".join(candidates))
-    session_args = (krita_path, port, scale, rect, viewport_desc)
+    session_args = (krita_path, port, scale, channel_id, rect, viewport_desc)
     if capture_size and on_done is not None:
         reference = capture_rect(rect)
         changed = _raise_resolutions(capture_size)
@@ -715,9 +750,8 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     return _build_view_session(*session_args, capture_rect(rect))
 
 
-def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
+def _build_view_session(krita_path, port, scale, channel_id, rect, viewport_desc, capture):
     """Suite de ``start_view_paintover`` une fois la capture faite."""
-    from . import reproject  # pylint: disable=import-outside-toplevel
     check_ready(krita_path)  # le projet a pu être fermé pendant l'attente
     capture_w, capture_h = capture.width(), capture.height()
     scale = max(1.0, min(float(scale), MAX_DOCUMENT_SIZE / float(max(capture_w, capture_h))))
@@ -736,45 +770,93 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
     obj_path = os.path.join(session_dir, "mesh.obj")
     shutil.copyfile(_export_mesh_obj(), obj_path)
     mesh, align = load_scene_mesh(obj_path)
-    targets = _texture_targets(mesh)
+    targets = _texture_targets(mesh, channel_id)
     if not targets:
         raise BridgeError(tr("No compatible texture set found (UDIMs are not supported)."))
 
     # Vue orthographique : la hauteur donnée par Painter est relative au rayon de la scène.
     cam_info["orthographic_scale"] = float(align["radius"])
-    cam = reproject.CameraModel.from_dict(cam_info)
-    check = _silhouette_image(mesh, cam, width, height, scale)
-    t0 = time.time()
-    wire = _wireframe_image(mesh, cam, cam_info, width, height, align["radius"], scale)
-    sp.logging.info("[Krita Bridge] Wireframe computed in {:.1f}s".format(time.time() - t0))
-
-    capture_png = _png_bytes(capture)
-    tree = [
-        {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": [
-            {"type": "layer", "name": "Paint 1", "png": _png_bytes(_empty_image(1, 1)),
-             "selected": True},
-        ]},
-        {"type": "layer", "name": tr("Mesh (visible edges)"), "png": _png_bytes(wire), "opacity": 0.45},
-        {"type": "layer", "name": tr("Alignment check"), "png": _png_bytes(check), "opacity": 0.6,
-         "visible": False},  # à afficher depuis le panneau Krita
-        {"type": "layer", "name": tr("3D View (Painter)"), "png": capture_png},
-    ]
-    thumb = capture.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
-                           Qt.TransformationMode.SmoothTransformation)
-    ora_path = os.path.join(session_dir, "view_paintover.ora")
-    ora.write_ora(ora_path, width, height, tree, capture_png, _png_bytes(thumb))
-
+    references = [tr("Mesh (visible edges)"), tr("Alignment check"), tr("3D View (Painter)")]
+    if channel_id != DEFAULT_CHANNEL:
+        references.insert(2, base_layer_name(channel_id))
     session.update({
         # Calques de référence : tout le reste du document est envoyé à Painter.
-        "reference_layers": [tr("Mesh (visible edges)"), tr("Alignment check"), tr("3D View (Painter)")],
+        "reference_layers": references,
+        "channel": channel_id,
         "camera": cam_info,
         "alignment": align,
         "targets": targets,
         "viewport_widget": viewport_desc,
     })
     _export_bases(session)
+    save_png(capture, os.path.join(session_dir, CAPTURE_NAME))
+    ora_path = _write_document(session, session_dir)
     open_in_krita(session, ora_path, krita_path)
     return ora_path
+
+
+def _write_document(session, session_dir, sent=(), ora_path=None):
+    """Écrit le document Krita d'une session, à partir des fichiers de son dossier. Renvoie son chemin.
+
+    ``sent`` : calques d'un envoi précédent à y remettre (voir ``storage.last_view_sent``). ``ora_path`` : où l'écrire,
+    si ce n'est pas l'emplacement habituel."""
+    from . import reproject  # pylint: disable=import-outside-toplevel
+    capture_path = os.path.join(session_dir, CAPTURE_NAME)
+    capture = QImage(capture_path)
+    if capture.isNull():
+        raise BridgeError(tr("Could not read back {}").format(capture_path))
+    cam_info = session["camera"]
+    width, height, scale = cam_info["width"], cam_info["height"], cam_info.get("document_scale", 1.0)
+    mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"), session["alignment"])
+    cam = reproject.CameraModel.from_dict(cam_info)
+    check = _silhouette_image(mesh, cam, width, height, scale)
+    t0 = time.time()
+    wire = _wireframe_image(mesh, cam, cam_info, width, height, align["radius"], scale)
+    sp.logging.info("[Krita Bridge] Wireframe computed in {:.1f}s".format(time.time() - t0))
+
+    paint = [{"type": "layer", "name": "Paint 1", "png": _png_bytes(_empty_image(1, 1)), "selected": True}]
+    for layer in reversed(sent):  # un .ora commence par le calque du dessus
+        paint.append({"type": "layer", "name": layer["name"] or tr("Recovered paint"),
+                      "png": _png_bytes(_sent_image(layer, width, height)),
+                      "composite": "svg:src-over" if layer["blend"] == "normal" else "krita:" + layer["blend"]})
+    names = session["reference_layers"]
+    with open(capture_path, "rb") as f:
+        capture_png = f.read()
+    tree = [
+        {"type": "group", "name": PAINT_GROUP_NAME, "pass_through": True, "children": paint},
+        {"type": "layer", "name": names[0], "png": _png_bytes(wire), "opacity": 0.45},
+        {"type": "layer", "name": names[1], "png": _png_bytes(check), "opacity": 0.6,
+         "visible": False},  # à afficher depuis le panneau Krita
+    ]
+    if session_channel(session) != DEFAULT_CHANNEL:
+        tree.append({"type": "layer", "name": names[2], "png": _png_bytes(_channel_image(mesh, cam, session))})
+    tree.append({"type": "layer", "name": names[-1], "png": capture_png})
+    thumb = capture.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio,
+                           Qt.TransformationMode.SmoothTransformation)
+    channel_id = session_channel(session)
+    ora_path = ora_path or os.path.join(session_dir, "view_paintover{}.ora".format(
+        "" if channel_id == DEFAULT_CHANNEL else "_" + channel_id))
+    ora.write_ora(ora_path, width, height, tree, capture_png, _png_bytes(thumb))
+    return ora_path
+
+
+def _sent_image(layer, width, height):
+    """Calque d'un envoi précédent : couleur et masque séparés pour un aperçu Live, une seule image sinon."""
+    if layer["mask"]:
+        return sent_paint((layer["image"], layer["mask"]), width, height)
+    image = QImage(layer["image"])
+    if image.isNull():
+        raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
+    return image
+
+
+def recover_document(found, krita_path, port):
+    """Comme ``uv_paintover.recover_document``, mais avec un calque par mode de fusion."""
+    load_numpy()
+    session = found["session"]
+    path = _write_document(session, os.path.dirname(found["path"]), found["sent"], storage.recovery_path(found))
+    session["ora_time"] = os.path.getmtime(path)
+    return reopen_document(dict(found, path=path), krita_path, port)
 
 
 # --------------------------------------------------------------------------- retour
@@ -795,78 +877,98 @@ def _base_path(session, target):
 
 
 def _export_bases(session):
-    """Exporte la Base Color de chaque texture set, sur laquelle ``_match_krita`` calcule les couleurs vues dans Krita.
+    """Exporte le canal peint de chaque texture set : ``_match_krita`` y calcule les couleurs vues dans Krita, et
+    ``_channel_image`` le montre dans le document.
 
     Rien si elle existe déjà, ou si le paint over est déjà dans le projet : il serait compté deux fois. Un échec
     n'empêche pas de peindre : il va dans le log, et le premier envoi réessaie."""
+    channel = CHANNELS[session_channel(session)]
+    limit = MAX_TEXTURE_SET_SIZE if channel.gray else FIX_SIZE
     for target in session["targets"]:
         path = _base_path(session, target)
-        if os.path.exists(path) or any(layer_exists(_layer_key(session, target, i)) for i in range(MAX_LAYERS)):
+        if os.path.exists(path) or _has_layers(session, target):
             continue
         try:
-            size = min(FIX_SIZE, max(target["width"], target["height"]))
-            os.replace(_export_channel(CHANNELS[DEFAULT_CHANNEL], target["texture_set"], os.path.dirname(path), size),
-                       path)
+            size = min(limit, max(target["width"], target["height"]))
+            os.replace(_export_channel(channel, target["texture_set"], os.path.dirname(path), size), path)
         except Exception as exc:  # pylint: disable=broad-except
-            sp.logging.warning("[Krita Bridge] Could not export the Base Color of '{}', used to match Krita's "
-                               "colors: {}".format(target["texture_set"], exc))
+            sp.logging.warning("[Krita Bridge] Could not export the {} of '{}': {}".format(
+                channel.label, target["texture_set"], exc))
 
 
-def _match_krita(session, target, items, krita_modes):
-    """Calques « match Krita » d'un texture set (voir ``color_fixes``), sous la même forme que ``items`` (voir
-    ``_project``). Renvoie (calques, avertissement pour le log)."""
-    if all(item[3] == "Normal" for item in items) or items[-1][0] >= FIX_INDEX:
+def _has_layers(session, target):
+    return any(layer_exists(_layer_key(session, target, i)) for i in range(MAX_LAYERS))
+
+
+def _match_krita(session, target, items, limit, prefix):
+    """Calques « match Krita » d'un texture set (voir ``color_fixes``) : (``[(réglages, image, masque)]``, avertissement
+    pour le log). ``items`` : même forme, de bas en haut. Rien pour un canal de données : Painter y mélange les valeurs
+    brutes, comme Krita."""
+    if (all(item["blend"] == "Normal" for item, _, _ in items) or len(items) > MAX_LAYERS - 2
+            or CHANNELS[session_channel(session)].gray):
         return [], ""
     base_path = _base_path(session, target)
     if not os.path.exists(base_path):
         return [], ("Colors not matched to Krita on '{0}': its original Base Color is missing. Delete the '{1}' layers in "
                     "Painter, then send again.".format(target["texture_set"], LAYER_NAME))
     try:
-        size = fix_size(target["width"], target["height"], FIX_SIZE)
-        prefix = os.path.join(os.path.dirname(base_path), "projected_" + safe_name(target["texture_set"]))
-        fixes = color_fixes(base_path, [(images["color"], images["mask"], krita_modes[index])
-                                        for index, images, _, _ in items], size, prefix)
-        return [(FIX_INDEX + (mode == "Divide"),
-                 prepare_texture(session["session_id"], target["texture_set"], *size, path, white, mode,
-                                 "_fix_" + mode.lower()), size[0], mode) for mode, path, white in fixes], ""
+        size = fix_size(target["width"], target["height"], limit)
+        fixes = color_fixes(base_path, [(image, mask, item["krita"]) for item, image, mask in items], size, prefix)
+        return [({"ids": ["fix/" + mode], "name": "fix/" + mode, "blend": mode, "label": "match Krita, " + mode,
+                  "size": size}, path, white) for mode, path, white in fixes], ""
     except Exception as exc:  # pylint: disable=broad-except
         return [], "Colors not matched to Krita on '{}': {}".format(target["texture_set"], exc)
 
 
+def _scene(session, width=None, height=None):
+    """(mesh, caméra, z-buffer, sa caméra, sommets vus par la caméra, rayon). ``width``, ``height`` : taille de l'image à
+    projeter, celle du document par défaut."""
+    from . import reproject  # pylint: disable=import-outside-toplevel
+    cam_info = session["camera"]
+    mesh, align = load_scene_mesh(os.path.join(storage.session_dir(session["session_id"]), "mesh.obj"),
+                                  session.get("alignment"))
+    if "orthographic_scale" not in cam_info:  # sessions créées avant ce champ
+        cam_info = dict(cam_info, orthographic_scale=float(align["radius"]))
+    zsize = cam_info.get("zbuffer_size") or [cam_info["width"], cam_info["height"]]
+    cam = reproject.CameraModel.from_dict(cam_info, width=width or cam_info["width"], height=height or cam_info["height"])
+    zcam = reproject.CameraModel.from_dict(cam_info, width=zsize[0], height=zsize[1])
+    zbuf, _ = reproject.build_zbuffer(mesh, zcam)
+    return mesh, cam, zbuf, zcam, cam.to_camera(mesh.positions), align["radius"]
+
+
+def _painter_modes(session, layers):
+    """Ajoute à chaque calque ses modes Painter (``blend``) et Krita (``krita``). Renvoie les modes sans équivalent,
+    remplacés par Normal."""
+    unknown = blend_modes.unsupported((layer["blend"] for layer in layers), CHANNELS[session_channel(session)].gray)
+    for layer in layers:
+        mode = "normal" if layer["blend"] in unknown else layer["blend"]
+        layer.update(krita=mode, blend=blend_modes.painter_mode(mode))
+    return unknown
+
+
 def _project(session, layers, factor, check):
-    """Projette chaque image de ``layers`` (``[(chemin, mode Krita)]``, de bas en haut) sur les texture sets, et écrit les
+    """Projette chaque calque de ``layers`` (voir ``_message_layers``) sur les texture sets, et écrit les
     images à importer. ``factor`` : voir ``projection_scale``. Renvoie ((images, tailles idéales, modes inconnus),
     avertissement pour le log).
 
     Sans l'API de Painter : tourne dans un thread. ``check()`` l'interrompt si le résultat ne sert plus."""
     np = load_numpy()
     from . import reproject  # pylint: disable=import-outside-toplevel
-    cam_info = session["camera"]
-    session_dir = storage.session_dir(session["session_id"])
-    mesh, align = load_scene_mesh(os.path.join(session_dir, "mesh.obj"), session.get("alignment"))
-    if "orthographic_scale" not in cam_info:  # sessions créées avant ce champ
-        cam_info = dict(cam_info, orthographic_scale=float(align["radius"]))
-    cam = reproject.CameraModel.from_dict(cam_info)
-    zsize = cam_info.get("zbuffer_size") or [cam_info["width"], cam_info["height"]]
-    zcam = reproject.CameraModel.from_dict(cam_info, width=zsize[0], height=zsize[1])
-    zbuf, _ = reproject.build_zbuffer(mesh, zcam)
-    pc = cam.to_camera(mesh.positions)
+    session_id, session_dir = session["session_id"], storage.session_dir(session["session_id"])
+    mesh, cam, zbuf, zcam, pc, radius = _scene(session)
+    unknown = _painter_modes(session, layers)
 
     # Tout projeter avant de toucher au projet : une erreur ne laisse pas un résultat partiel.
-    projected = {}  # numéro du texture set -> [(numéro de calque, images à importer, largeur, mode)]
-    ideals, unknown, krita_modes = {}, set(), {}
-    for index, (image_path, krita_mode) in enumerate(layers):
-        mode = blend_modes.painter_mode(krita_mode)
-        if mode is None:
-            unknown.add(krita_mode)
-            mode = krita_mode = "Normal"
-        krita_modes[index] = krita_mode
-        image = QImage(image_path)
+    projected = {}  # numéro du texture set -> [(réglages, images à importer)]
+    ideals, painted = {}, False
+    for index, layer in enumerate(layers):
+        image = QImage(layer["image"])
         if image.isNull():
-            raise BridgeError(tr("Unreadable image: {}").format(image_path))
-        paint = qimage_to_rgba(np, image, cam_info["width"], cam_info["height"])
+            raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
+        paint = qimage_to_rgba(np, image, cam.width, cam.height)
         if not paint[..., 3].any():
             continue
+        painted = True
         for t_index, target in enumerate(session["targets"]):
             check()
             # Projection plus fine que le texture set : Painter réduit proprement, et le détail est
@@ -877,54 +979,73 @@ def _project(session, layers, factor, check):
             proj_w = min(int(target["width"] * scale), MAX_PROJECTION_SIZE)
             proj_h = min(int(target["height"] * scale), MAX_PROJECTION_SIZE)
             out = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, target["materials"],
-                                            proj_w, proj_h, align["radius"], zbuf_cam=zcam, check=check)
+                                            proj_w, proj_h, radius, zbuf_cam=zcam, check=check)
             if not out[..., 3].any():
                 continue
             uv_path = os.path.join(session_dir, "projected_{}_{}.png".format(
                 safe_name(target["texture_set"]), index))
             save_png(_rgba_to_qimage(out), uv_path)
-            images = prepare_texture(session["session_id"], target["texture_set"], proj_w, proj_h, uv_path,
-                                     blend_mode=mode, file_suffix="_{}".format(index))
-            projected.setdefault(t_index, []).append((index, images, proj_w, mode))
+            images = prepare_texture(session_id, target["texture_set"], proj_w, proj_h, uv_path,
+                                     blend_mode=layer["blend"], file_suffix="_{}".format(index),
+                                     channel_id=session_channel(session))
+            projected.setdefault(t_index, []).append((dict(layer, width=proj_w), images))
             ideals[t_index] = max(ideals.get(t_index, 0), min(
                 _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
-    if not projected:
+    if painted and not projected:
         raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
+    if not painted:  # tout a été effacé ou masqué : garder les calques de Painter, vides
+        blank = os.path.join(session_dir, "projected_blank.png")
+        _write_blank(blank)
+        for t_index, target in enumerate(session["targets"]):
+            projected[t_index] = [({"blend": "Normal"}, prepare_texture(
+                session_id, target["texture_set"], 16, 16, blank, blank, channel_id=session_channel(session)))]
+        return (projected, None, unknown), ""
     warnings = []
     for t_index, items in projected.items():
         check()
-        fixes, warning = _match_krita(session, session["targets"][t_index], items, krita_modes)
-        items += fixes
+        target = session["targets"][t_index]
+        fixes, warning = _match_krita(session, target, [(item, images["color"], images["mask"]) for item, images in items],
+                                      FIX_SIZE, os.path.join(session_dir, "projected_" + safe_name(target["texture_set"])))
+        items += [(item, prepare_texture(session_id, target["texture_set"], *item["size"], path, white, item["blend"],
+                                         "_fix_" + item["blend"].lower())) for item, path, white in fixes]
         warnings += [warning] if warning else []
     return (projected, ideals, unknown), " ".join(warnings)
 
 
+def _write_blank(path):
+    """Image noire, qui sert de couleur et de masque à un texture set sans peinture."""
+    image = QImage(16, 16, QImage.Format.Format_Grayscale8)
+    image.fill(0)
+    save_png(image, path)
+
+
+def _update_target(session, target, items):
+    """Calques d'un texture set : voir ``update_layers``."""
+    update_layers(session["session_id"], _layer_key(session, target, 0), target["texture_set"], target["stack"],
+                  LAYER_NAME, session_channel(session), items)
+
+
 def _apply(session, result):
-    """Crée ou met à jour un fill layer par image et par texture set, à partir du résultat de ``_project``."""
+    """Crée ou met à jour un fill layer par calque et par texture set, à partir du résultat de ``_project``."""
     projected, ideals, unknown = result
+    if ideals is None:  # rien n'est peint
+        for t_index, target in enumerate(session["targets"]):
+            if _has_layers(session, target):
+                _update_target(session, target, projected[t_index])
+        return tr("Nothing is painted anymore: the layers in Painter are now empty.")
     applied = []
     for t_index, target in enumerate(session["targets"]):
         items = projected.get(t_index, [])
-        existing = [i for i in range(MAX_LAYERS) if layer_exists(_layer_key(session, target, i))]
-        stale = blend_modes.layers_to_delete(existing, [item[0] for item in items])
-        if stale:
-            delete_layers([_layer_key(session, target, i) for i in sorted(stale)])
+        if items or _has_layers(session, target):
+            _update_target(session, target, items)
         if not items:
             delete_empty_group(_layer_key(session, target, 0))
             continue
-        below = None
-        for index, images, _, mode in items:
-            key, is_fix = _layer_key(session, target, index), index >= FIX_INDEX
-            label = "match Krita, " + mode if is_fix else mode
-            name = LAYER_NAME if mode == "Normal" else "{} ({})".format(LAYER_NAME, label)
-            apply_texture(session["session_id"], key, target["texture_set"], target["stack"], images, name,
-                          blend_mode=mode, options={"below": below} if is_fix else None)
-            below = key
         label = target["texture_set"]
-        modes = [item[3] for item in items if item[3] != "Normal" and item[0] < FIX_INDEX]
+        modes = [item["blend"] for item, _ in items if item["blend"] != "Normal" and "label" not in item]
         if modes:
             label += " [{}]".format(", ".join(modes))
-        proj_w, ideal = max(item[2] for item in items), ideals[t_index]
+        proj_w, ideal = max(item.get("width", 0) for item, _ in items), ideals[t_index]
         if ideal > target["width"] and target["width"] < MAX_TEXTURE_SET_SIZE:
             label += tr(" (projected at {}, switch the texture set to {} to see more detail)").format(
                 _res_label(proj_w), _res_label(min(ideal, MAX_TEXTURE_SET_SIZE)))
@@ -935,47 +1056,128 @@ def _apply(session, result):
     sp.logging.info("[Krita Bridge] Projection applied to: {}".format(", ".join(applied)))
     message = tr("Projection applied to: {}.").format(", ".join(applied))
     if unknown:
-        warning = tr("Blending mode with no equivalent in Painter, applied as Normal: {}.").format(
-            ", ".join(sorted(unknown)))
+        warning = tr("Blending mode with no equivalent in Painter, applied as Normal: {}.").format(", ".join(unknown))
         sp.logging.warning("[Krita Bridge] " + warning)
         message += " " + warning
     return message
 
 
-def _message_layers(message, session):
-    """Images du message, chemins contrôlés : ``layers`` ou, à défaut, la seule ``image``."""
-    raw = message_layers(message) or [{"image": message.get("image", ""), "blend": "normal"}]
-    return [(checked_image(entry.get("image"), session), str(entry.get("blend", "normal"))) for entry in raw]
+def _message_layers(message, session, preview=False):
+    """Calques du message, chemins contrôlés : ``layers`` ou, à défaut, la seule ``image``. ``[{"image", "mask", "ids",
+    "name", "blend": mode Krita}]``. ``preview`` : aperçu Live, avec un masque séparé obligatoire."""
+    raw = message_layers(message) or [{"image": message.get("image", ""), "mask": message.get("mask")}]
+    return [dict(layer_identity(entry), image=checked_image(entry.get("image"), session),
+                 mask=checked_image(entry.get("mask"), session) if preview else None) for entry in raw]
+
+
+def _prepare_session(session, layers):
+    """Ce qui demande l'API de Painter avant de projeter dans un thread."""
+    load_numpy()
+    if not session.get("alignment"):  # ancienne session : l'alignement se calcule avec l'API de Painter
+        session["alignment"] = load_scene_mesh(
+            os.path.join(storage.session_dir(session["session_id"]), "mesh.obj"))[1]
+    if any(blend_modes.painter_mode(layer["blend"]) not in (None, "Normal") for layer in layers):
+        _export_bases(session)
 
 
 def handle_return(message, done):
     """Callback du serveur TCP pour ``action == "apply_view_paintover"``. Voir ``run_send``."""
     session = session_for_message(message, "view")
     layers = _message_layers(message, session)
-    load_numpy()
-    if not session.get("alignment"):  # ancienne session : l'alignement se calcule avec l'API de Painter
-        session["alignment"] = load_scene_mesh(
-            os.path.join(storage.session_dir(session["session_id"]), "mesh.obj"))[1]
-    if any(blend_modes.painter_mode(mode) not in (None, "Normal") for _, mode in layers):
-        _export_bases(session)
+    _prepare_session(session, layers)
     factor = projection_scale()
     run_send(message, session, lambda check: _project(session, layers, factor, check),
-             lambda result: _apply_or_defer(session, result), done)
+             lambda result: apply_or_defer(session, lambda: _apply(session, result)), done)
 
 
-def _apply_or_defer(session, result):
-    if not sp.project.is_busy():
-        return _apply(session, result)
+# --------------------------------------------------------------------------- mode Live
 
-    def deferred():
-        try:
-            _apply(session, result)
-        except Exception as exc:  # pylint: disable=broad-except
-            sp.logging.error("[Krita Bridge] Deferred projection failed: {}".format(exc))
-            deferred_done(exc)
-        else:
-            deferred_done()
+def handle_live(message, done):
+    """Callback du serveur TCP pour ``action == "live_view_paintover"`` : aperçu réduit, après chaque trait."""
+    session = session_for_message(message, "view")
+    layers = _message_layers(message, session, preview=True)
+    _prepare_session(session, layers)
+    run_send(message, session, lambda check: _project_live(session, layers, check),
+             lambda projected: apply_or_defer(session, lambda: _apply_live(session, projected)), done, "Live preview")
 
-    deferred_sends.append(session["session_id"])
-    sp.project.execute_when_not_busy(deferred)
-    return tr("Painter is busy: the projection will be applied as soon as possible.")
+
+def _projection_maps(session, width, height, check):
+    """Une ``ProjectionMap`` par texture set, gardées en mémoire pour les aperçus suivants de ce document."""
+    from . import reproject  # pylint: disable=import-outside-toplevel
+    key = session["session_id"], width, height
+    if key not in _live_maps:
+        start = time.perf_counter()
+        limit = LIVE_SIZES[max(width, height) > LIVE_SIZES[0]]
+        mesh, cam, zbuf, zcam, pc, radius = _scene(session, width, height)
+        maps = [reproject.ProjectionMap(mesh, cam, zbuf, pc, target["materials"], *fix_size(
+            target["width"], target["height"], limit), radius, zcam, check) for target in session["targets"]]
+        _live_maps.clear()  # un seul document à la fois : plusieurs dizaines de Mo
+        _live_maps[key] = maps
+        sp.logging.info("[Krita Bridge] Live projection prepared in {:.1f} s.".format(time.perf_counter() - start))
+    return _live_maps[key]
+
+
+def _project_live(session, layers, check):
+    """Projette un aperçu et écrit les images à importer. Renvoie (``[[(réglages, couleur, masque)]]`` par texture set,
+    avertissement pour le log). Un texture set sans peinture reçoit une image vide : ses calques ne sont pas supprimés à
+    chaque annulation. Sans l'API de Painter : tourne dans un thread."""
+    np = load_numpy()
+    session_dir = storage.session_dir(session["session_id"])
+    _painter_modes(session, layers)
+    stamp = "projected_live_{}".format(int(time.time() * 1000))
+
+    paints = []
+    for layer in layers:
+        color, mask = QImage(layer["image"]), QImage(layer["mask"])
+        if color.isNull() or mask.isNull() or color.size() != mask.size():
+            raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
+        paint = qimage_to_rgba(np, color, color.width(), color.height()).copy()
+        paint[..., 3] = qimage_to_rgba(np, mask, mask.width(), mask.height())[..., 0]
+        paints.append(paint)
+    maps = _projection_maps(session, paints[0].shape[1], paints[0].shape[0], check)
+
+    blank = os.path.join(session_dir, stamp + "_blank.png")
+    _write_blank(blank)
+    projected, warnings = [], []
+    for t_index, (target, projection) in enumerate(zip(session["targets"], maps)):
+        items = []
+        for index, (layer, paint) in enumerate(zip(layers, paints)):
+            check()
+            if paint.shape[:2] != projection.screen[::-1]:
+                raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
+            out = projection.project(paint)
+            if not out[..., 3].any():
+                continue
+            height, width = out.shape[:2]
+            paths = [os.path.join(session_dir, "{}_{}_{}{}.png".format(stamp, t_index, index, end)) for end in ("", "_mask")]
+            save_png(QImage(out[..., :3].tobytes(), width, height, width * 3, QImage.Format.Format_RGB888), paths[0])
+            save_png(QImage(out[..., 3].tobytes(), width, height, width, QImage.Format.Format_Grayscale8), paths[1])
+            items.append((layer, *paths))
+        if items:
+            fixes, warning = _match_krita(session, target, items, FIX_LIVE_SIZE,
+                                          os.path.join(session_dir, "{}_{}".format(stamp, t_index)))
+            items += fixes
+            warnings += [warning] if warning else []
+        projected.append(items or [({"blend": "Normal"}, blank, blank)])
+    _remove_old_previews(session_dir)
+    return projected, " ".join(warnings)
+
+
+def _remove_old_previews(session_dir):
+    """Garde les ``LIVE_KEPT`` derniers aperçus projetés."""
+    names = [name for name in os.listdir(session_dir) if name.startswith("projected_live_")]
+    stamp = lambda name: name[:-4].split("_")[2]  # plusieurs fichiers par aperçu
+    kept = sorted(set(map(stamp, names)))[-LIVE_KEPT:]
+    for name in names:
+        if stamp(name) not in kept:
+            try:
+                os.remove(os.path.join(session_dir, name))
+            except OSError:
+                pass  # encore lu par Painter : il partira au prochain aperçu
+
+
+def _apply_live(session, projected):
+    for target, items in zip(session["targets"], projected):
+        if "name" in items[0][0] or _has_layers(session, target):  # sans nom : texture set sans peinture
+            _update_target(session, target, [(item, import_preview(image, mask)) for item, image, mask in items])
+    return tr("Projection applied to: {}.").format(", ".join(target["texture_set"] for target in session["targets"]))

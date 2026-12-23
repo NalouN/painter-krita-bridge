@@ -8,12 +8,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Painter layers are grouped in one folder per Krita document, named with its type and date, e.g. *Krita 3D View (2026-12-23
   13:47)*. You can rename, color, move or collapse the folder: it is reused by the next sends. Documents that already have layers in
   Painter keep them where they are.
+- 3D view: *Live* (experimental) shows each stroke on the model, as in UV. *Save automatically when closing* works there too.
+- 3D view: paint the Roughness. Krita shows its values on your model, without lighting, so you can pick your grays.
+- 3D view: *3D View Paint Over* offers to reopen your latest 3D documents, and can recover strokes that were not saved in Krita.
 
 ### Changed
+- *UV channel* is now *Channel*, and applies to both Paint Over buttons.
+- *Undock with UV Paint Over* is now *Undock the 3D view*, and also works with *3D View Paint Over*.
+- 3D view: the opacity, visibility and blending mode you set in Painter stay with the right layer when you reorder, add or hide
+  Krita layers.
+- 3D view: a filter layer above Normal layers is now sent even if other layers have blending modes.
 - The download is about 5 MB smaller: the zip has a short `README.txt` (English and French) instead of the full documentation,
   which stays on GitHub.
 
 ### Fixed
+- Recovering strokes a second time could overwrite the Krita document you had saved. Recovered documents now always get a new name.
 - Krita: everything visible in the `PaintOver` group is now sent, whatever the layer names. A painted copy of a reference layer
   that kept its name, e.g. `Base Color (Painter)`, was silently left out.
 - 3D view: layers with blending modes (*Color*, *Multiply*...) now mix in Painter the way they do in Krita, with the same *match

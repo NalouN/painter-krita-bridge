@@ -13,7 +13,7 @@ Krita Bridge is a free, open-source plugin that connects Substance 3D Painter an
 texture (or your 3D view) to Krita, paint with your usual brushes, and Painter picks up the result as an editable
 layer. No more exporting, reimporting and realigning textures by hand.
 
-- **Live preview** (experimental, UV mode). Tick **Live** and Painter updates after each stroke, without saving. You can
+- **Live preview** (experimental). Tick **Live** and Painter updates after each stroke, without saving. You can
   even show Painter's 3D view inside Krita.
 - **Or send when you are ready.** Press Ctrl+S in Krita to send your paint in full resolution.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
@@ -29,7 +29,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 | Mode | What it does | Status |
 |---|---|---|
 | **UV Paint Over** | Opens the Base Color or Roughness and the UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (no UDIM). Roughness is new |
-| **3D View Paint Over** | Captures the 3D view, you paint over it, the plugin projects it onto the UVs of each texture set | 🧪 Experimental |
+| **3D View Paint Over** | Captures the 3D view, you paint its Base Color or Roughness, the plugin projects it onto the UVs of each texture set | 🧪 Experimental |
 
 ## Install
 
@@ -61,7 +61,7 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 
 ### UV Paint Over
 
-1. In Painter, select the texture set, choose the **UV channel** (Base Color or Roughness) and click **UV Paint Over → Krita**.
+1. In Painter, select the texture set, choose the **Channel** (Base Color or Roughness) and click **UV Paint Over → Krita**.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
    `Roughness (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
@@ -70,10 +70,10 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
 
 **Live (experimental):** Painter updates after each stroke, without saving. It is a 1K or 2K preview, and
-the UV guide is hidden meanwhile. Untick **Live** or press **Ctrl+S** to send the full
+the UV guide is hidden meanwhile. In the 3D view, the first stroke takes a second or two longer. Untick **Live** or press **Ctrl+S** to send the full
 resolution, always before you save and close your Painter project. Closing Krita with **Live** ticked does it
 for you: the document is sent, and saved without asking (untick *Save automatically when closing* to be asked). If Krita stutters after each stroke, start the
-session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K).
+session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K), or choose the 1K preview.
 
 **Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
 Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
@@ -84,14 +84,15 @@ its own Krita document and comes back as its own fill layer, so you can keep bot
 
 **Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
 reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
-into one layer. Documents are never deleted automatically: to free some space, click
+into one layer. **3D View Paint Over → Krita** does the same: it lists your latest 3D documents, or starts a new one for
+another angle. Documents are never deleted automatically: to free some space, click
 **Clean up...** in the Painter panel settings.
 
 **Masks, filter, fill or vector layers:** the document opens as `.ora`, a format that cannot keep them. When you use one, the
 plugin offers to save the document as `.kra`: accept, and everything is kept. Ctrl+S still sends your paint to Painter.
 
-**Second screen:** in the Painter settings, tick **Undock with UV Paint Over** and Painter's 3D view opens in its own
-window when you start a session. Move it to your other screen.
+**Second screen:** in the Painter settings, tick **Undock the 3D view** and Painter's 3D view opens in its own
+window when a document opens in Krita. Move it to your other screen.
 
 ### 3D View Paint Over
 
@@ -100,10 +101,13 @@ window when you start a session. Move it to your other screen.
    go back to their original resolution.
 2. In the Krita panel, tick **Show the alignment check**: the pink outline should match your model.
    If it doesn't, see [camera calibration](docs/CAMERA_CALIBRATION.md) (in French).
-3. Paint, then press **Ctrl+S**. Painter creates a **Krita View Paint Over** layer on each texture set you painted.
+3. Paint with **Live** ticked, or press **Ctrl+S** when you are ready. Painter creates a **Krita View Paint Over** layer on each texture set you painted.
    Hidden and back-facing areas receive nothing, and grazing angles fade out.
 
 You can move the Painter camera after the capture: the original camera is saved with the session.
+
+**Roughness on the model:** choose *Roughness* in **Channel** before you click. Krita shows the Roughness values on your model,
+without lighting, in the `Roughness (Painter)` layer: you can pick your grays from it. Hide it to see the capture.
 
 ### Folders in Painter
 
@@ -124,6 +128,10 @@ In the 3D view, Krita mixes your paint with the lit image, while Painter mixes i
 **UV:** with a filter layer, a layer style, inherited alpha or a mode Painter does not have, Painter receives what you see in
 Krita instead, limited to the areas you painted.
 
+**3D view:** this is not possible, because what you see includes the lighting of the capture. A mode Painter does not have
+is applied as Normal. A filter layer works when there are only Normal layers below it; otherwise it is skipped, and *Live* always
+skips it.
+
 ## The panels
 
 ### In Painter
@@ -132,7 +140,7 @@ Krita instead, limited to the areas you painted.
 
 | | Control | What it does |
 |---|---|---|
-| 1 | **UV channel** | The channel you paint in UV mode: Base Color or Roughness |
+| 1 | **Channel** | The channel you paint, in UV and in the 3D view: Base Color or Roughness |
 | 2 | **UV Paint Over → Krita** | Opens the texture of the selected texture set in Krita, with its UVs (hidden at first, see 5) |
 | 3 | **3D View Paint Over → Krita** | Captures the 3D view and opens it in Krita |
 | 4 | **Settings** | Click to show or hide the settings below. The defaults work for most projects |
@@ -156,14 +164,14 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 | 1 | **Linked document** | The mode, and in UV the Painter texture set this document belongs to |
 | 2 | **Send to Painter** | Sends your visible layers now |
 | 3 | **Send automatically with Ctrl+S** | Each save also sends your paint. Untick it to save without sending |
-| 4 | **Live** (UV only) | Updates Painter after each stroke with a 1K or 2K preview. **Save automatically when closing**: with Live, closing Krita saves the document without asking |
+| 4 | **Live** | Updates Painter after each stroke with a 1K or 2K preview. **Save automatically when closing**: with Live, closing Krita saves the document without asking |
 | 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
 | 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
 | 7 | **Status** | When your paint was last sent, or what went wrong |
 
 ## Current limits
 
-- UV: Base Color and Roughness only. 3D view: Base Color only. No UDIM.
+- Base Color and Roughness only. No UDIM.
 - The Krita document must stay in 8-bit RGBA.
 - Windows only.
 - The Painter project file grows with each new send, because Painter keeps the previous images. When your paint is final,

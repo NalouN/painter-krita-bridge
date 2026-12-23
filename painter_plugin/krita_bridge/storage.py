@@ -103,6 +103,41 @@ def last_sent(folder):
     return max(pairs, key=lambda pair: os.path.getmtime(pair[0]), default=None)
 
 
+def last_view_sent(folder):
+    """Images du dernier envoi vue 3D de Krita, de bas en haut : ``[{"image", "mask" ou None, "blend", "name"}]``, ou None.
+
+    Krita écrit leur liste dans un .json, après les images : sans lui, l'envoi a été interrompu."""
+    names = os.listdir(folder)
+    lists = sorted(((int(match.group(1)), match.group()) for match in
+                    (re.fullmatch(r"krita_(?:return|live)_([0-9]+)\.json", name) for name in names) if match), reverse=True)
+    for _, name in lists:
+        try:
+            with open(os.path.join(folder, name), "r", encoding="utf-8") as f:
+                layers = [{"image": os.path.join(folder, os.path.basename(entry["image"])),
+                           "mask": os.path.join(folder, os.path.basename(entry["mask"])) if entry.get("mask") else None,
+                           "blend": str(entry.get("blend", "normal")), "name": str(entry.get("name") or "")}
+                          for entry in json.load(f)]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if layers and all(os.path.isfile(path) for layer in layers for path in (layer["image"], layer["mask"]) if path):
+            return layers
+    return None
+
+
+def recovery_path(found):
+    """Où écrire un document reconstruit. ``found`` : voir ``uv_paintover.documents``.
+
+    Un document que Krita n'a jamais enregistré est remplacé. Sinon il contient les calques de l'utilisateur : nouveau nom."""
+    if found["saved"] is None:
+        return found["path"]
+    folder, name = os.path.split(found["path"])
+    base = re.sub(r"_recovered\d*$", "", os.path.splitext(name)[0])
+    number = 1
+    while os.path.exists(os.path.join(folder, "{}_recovered{}.ora".format(base, number))):
+        number += 1
+    return os.path.join(folder, "{}_recovered{}.ora".format(base, number))
+
+
 def latest_document(folder):
     """Document Krita enregistré le plus récemment, ou None."""
     # .kra : l'utilisateur a fait « Enregistrer sous ». Un point au début : sauvegarde automatique de Krita.
@@ -156,7 +191,7 @@ def is_unused(folder):
     """Vrai si l'utilisateur n'a rien peint : document jamais enregistré, rien d'envoyé, aucun fichier inconnu."""
     session, path = _load(folder), latest_document(folder)
     return (bool(session) and path is not None and saved_time(session, path) is None and
-            all(re.fullmatch(r"session\.json|krita_open\.txt|mesh\.obj|(basecolor|roughness|base_.*)\.png|"
+            all(re.fullmatch(r"session\.json|krita_open\.txt|mesh\.obj|capture\.png|(basecolor|roughness|base_.*)\.png|"
                              r"(uv|view)_paintover.*\.ora", name) for name in os.listdir(folder)))
 
 
@@ -171,7 +206,10 @@ def work_files(folder):
                 ((name, re.match(r"krita_(?:return|live)_([0-9]+)", name)) for name in names) if match}
         keep = {name for name, stamp in sent.items() if stamp == max(sent.values())}
         keep.update(map(os.path.basename, last_sent(folder) or ()))
+        for layer in last_view_sent(folder) or ():
+            image = os.path.basename(layer["image"])
+            keep.update((image, os.path.basename(layer["mask"] or ""), "_".join(image[:-4].split("_")[:3]) + ".json"))
     return [os.path.join(folder, name) for name in names if name not in keep and (
-        re.fullmatch(r"(krita_live|krita_return|return_color|return_mask|projected)_.*\.png", name) or
+        re.fullmatch(r"(krita_live|krita_return|return_color|return_mask|projected)_.*\.(png|json)", name) or
         (name.endswith((".ora~", ".kra~")) and name[:-1] in names and
          zipfile.is_zipfile(os.path.join(folder, name[:-1]))))]  # sinon, la copie est peut-être la seule bonne

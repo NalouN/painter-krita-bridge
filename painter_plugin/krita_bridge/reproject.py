@@ -21,6 +21,7 @@ DEFAULT_FOV_AXIS = "vertical"    # à confirmer avec le calque de contrôle (per
 FADE_COS_START = 0.08   # ~85° : en dessous, rien n'est projeté
 FADE_COS_FULL = 0.26    # ~75° : au-dessus, projection pleine
 MAX_CANDIDATES = 1 << 22
+RENDER_PIXELS = 1 << 19  # pixels échantillonnés à la fois par render_textures
 COLOR_BLEED = 8         # texels de couleur sans alpha autour du paint over
 
 
@@ -364,28 +365,9 @@ def required_scale(mesh, cam, pc, paint_rgba, material_indices, tex_width, tex_h
     return float(2.0 ** np.percentile(lod, 90))
 
 
-def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width, tex_height,
-                    scene_radius, padding=2, zbuf_cam=None, check=None):
-    """Projette ``paint_rgba`` (H, W, 4) uint8 ou float [0..1] sur les UV des matériaux donnés.
-
-    Seuls les triangles situés sous la zone peinte sont traités. Chaque texel moyenne les pixels
-    écran qu'il couvre (mipmaps), ce qui évite le crénelage quand un texel couvre plusieurs pixels.
-    Si des UV se superposent, chaque texel garde la face visible la plus peinte.
-    Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
-    ``check`` : appelée régulièrement ; une exception de sa part interrompt le calcul.
-    """
-    result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
-    paint_rgba = np.asarray(paint_rgba)
-    paint = paint_rgba.astype(np.float32)
-    if np.issubdtype(paint_rgba.dtype, np.integer):
-        paint /= 255.0
-    alpha = paint[..., 3] > 0
-    if not alpha.any():
-        return result
-    paint[..., :3] *= paint[..., 3:4]  # prémultiplié
-    levels = _mip_pyramid(paint)
-
-    # Triangles du texture set, avec UV, devant la caméra et sous la zone peinte.
+def _uv_triangles(mesh, cam, pc, material_indices, area, tex_width, tex_height):
+    """Triangles de ces matériaux ayant des UV, devant la caméra et sous ``area`` (gauche, haut, droite, bas, en pixels
+    écran) : (indices, u et v en texels, niveau de mipmap)."""
     sel = np.nonzero(np.isin(mesh.tri_material, list(material_indices)))[0]
     tuv = mesh.tri_uv[sel]
     ok = (tuv >= 0).all(axis=1)
@@ -393,36 +375,35 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     vsx, vsy, vdepth = cam.project_camera(pc)
     tp = mesh.tri_pos[sel]
     tsx, tsy = vsx[tp], vsy[tp]
-    rows, cols = np.nonzero(alpha)
-    margin = 2.0
-    ok = ((tsx.max(axis=1) >= cols.min() - margin) & (tsx.min(axis=1) <= cols.max() + 1 + margin)
-          & (tsy.max(axis=1) >= rows.min() - margin) & (tsy.min(axis=1) <= rows.max() + 1 + margin)
+    ok = ((tsx.max(axis=1) >= area[0]) & (tsx.min(axis=1) <= area[2])
+          & (tsy.max(axis=1) >= area[1]) & (tsy.min(axis=1) <= area[3])
           & np.isfinite(tsx).all(axis=1) & np.isfinite(tsy).all(axis=1))
     if cam.perspective:
         ok &= (vdepth[tp] > 0).all(axis=1)
     sel, tuv, tsx, tsy = sel[ok], tuv[ok], tsx[ok], tsy[ok]
-    if sel.size == 0:
-        return result
-
     wuv = wrapped_tri_uvs(mesh, tuv)
     us = wuv[..., 0] * tex_width
     vs = (1.0 - wuv[..., 1]) * tex_height
-    tri_lod = _footprint_lod(us, vs, tsx, tsy)
+    return sel, us, vs, _footprint_lod(us, vs, tsx, tsy)
 
-    # Fenêtre UV couvrant ces triangles (+ marge de padding) : on ne travaille que là.
-    pad = padding + COLOR_BLEED + 1
-    x0 = int(max(np.floor(us.min()) - pad, 0))
-    y0 = int(max(np.floor(vs.min()) - pad, 0))
-    x1 = int(min(np.ceil(us.max()) + pad, tex_width))
-    y1 = int(min(np.ceil(vs.max()) + pad, tex_height))
-    if x1 <= x0 or y1 <= y0:
-        return result
-    ww, wh = x1 - x0, y1 - y0
+
+def _uv_window(left, top, right, bottom, pad, tex_width, tex_height):
+    """Fenêtre (x0, y0, x1, y1) de la texture autour de ces texels, marge ``pad`` comprise. None si elle est vide."""
+    x0, y0 = int(max(np.floor(left) - pad, 0)), int(max(np.floor(top) - pad, 0))
+    x1, y1 = int(min(np.ceil(right) + pad, tex_width)), int(min(np.ceil(bottom) + pad, tex_height))
+    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+
+def _visible_texels(mesh, cam, zbuf, pc, triangles, width, height, scene_radius, zbuf_cam=None, check=None):
+    """Texels qui voient la caméra : génère ``(lignes, colonnes, sx, sy, niveau de mipmap, poids)``.
+
+    ``triangles`` : (indices, u, v, niveau) de ``_uv_triangles``, u et v relatifs à une fenêtre de ``width`` x ``height``
+    texels. ``poids`` : fondu sur les angles rasants. Un texel sort plusieurs fois si des UV se superposent."""
+    sel, us, vs, tri_lod = triangles
     # Le z-buffer peut avoir été calculé à une autre résolution (même caméra, même cadrage).
     zc = zbuf_cam or cam
     zfg = np.where(np.isfinite(zbuf), zbuf, np.inf)
-    out = np.zeros((wh, ww, 4), dtype=np.float32)
-    for local, tx, ty, b0, b1, b2 in rasterize(us - x0, vs - y0, ww, wh):
+    for local, tx, ty, b0, b1, b2 in rasterize(us, vs, width, height):
         if check is not None:
             check()
         tri = sel[local]
@@ -470,22 +451,173 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
         keep = np.nonzero(in_frame & visible & (weight > 0))[0]
         if keep.size == 0:
             continue
-        col = _sample_trilinear(levels, sx[keep], sy[keep], tri_lod[local[keep]])
-        a = col[:, 3] * weight[keep]
-        # UV superposées (symétrie, pièces dupliquées) : plusieurs triangles visent le même texel.
-        # On garde celui qui reçoit le plus de peinture, jamais une face cachée ou non peinte.
-        better = a > out[ty[keep], tx[keep], 3]
-        order = np.nonzero(better)[0]
-        order = order[np.argsort(a[order], kind="stable")]  # texel en double : le dernier écrit gagne
-        rows, cols = ty[keep[order]], tx[keep[order]]
-        out[rows, cols, :3] = col[order, :3] / np.maximum(col[order, 3:4], 1e-8)
-        out[rows, cols, 3] = a[order]
+        yield ty[keep], tx[keep], sx[keep], sy[keep], tri_lod[local[keep]], weight[keep]
+
+
+def _keep_most_painted(out, rows, cols, color, alpha):
+    """UV superposées (symétrie, pièces dupliquées) : plusieurs triangles visent le même texel. On garde celui qui
+    reçoit le plus de peinture, jamais une face cachée ou non peinte. ``color`` : prémultipliée (N, 4)."""
+    order = np.nonzero(alpha > out[rows, cols, 3])[0]
+    order = order[np.argsort(alpha[order], kind="stable")]  # texel en double : le dernier écrit gagne
+    rows, cols = rows[order], cols[order]
+    out[rows, cols, :3] = color[order, :3] / np.maximum(color[order, 3:4], 1e-8)
+    out[rows, cols, 3] = alpha[order]
+
+
+def _finish_texture(result, out, window, padding):
+    """Prolonge la peinture autour des îlots et l'écrit dans la fenêtre de ``result`` (uint8)."""
     filled = out[..., 3] > 0
     _spread(out, filled, padding, 4)  # padding des îlots
     # Couleur seule, alpha nul : sans elle, le noir voisin assombrit les bords quand Painter
     # redimensionne la texture.
     _spread(out, filled, COLOR_BLEED, 3)
+    x0, y0, x1, y1 = window
     result[y0:y1, x0:x1] = np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
+    return result
+
+
+def _premultiplied(paint_rgba):
+    """Peinture (H, W, 4) uint8 ou float [0..1] en float prémultiplié."""
+    paint_rgba = np.asarray(paint_rgba)
+    paint = paint_rgba.astype(np.float32)
+    if np.issubdtype(paint_rgba.dtype, np.integer):
+        paint /= 255.0
+    paint[..., :3] *= paint[..., 3:4]
+    return paint
+
+
+def _painted_box(alpha):
+    """Rectangle (gauche, haut, droite, bas) des pixels peints, ou None."""
+    rows, cols = np.nonzero(alpha.any(axis=1))[0], np.nonzero(alpha.any(axis=0))[0]
+    return (cols[0], rows[0], cols[-1] + 1, rows[-1] + 1) if rows.size else None
+
+
+def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width, tex_height,
+                    scene_radius, padding=2, zbuf_cam=None, check=None):
+    """Projette ``paint_rgba`` (H, W, 4) uint8 ou float [0..1] sur les UV des matériaux donnés.
+
+    Seuls les triangles situés sous la zone peinte sont traités. Chaque texel moyenne les pixels
+    écran qu'il couvre (mipmaps), ce qui évite le crénelage quand un texel couvre plusieurs pixels.
+    Si des UV se superposent, chaque texel garde la face visible la plus peinte.
+    Renvoie une image (tex_height, tex_width, 4) uint8 (couleurs non prémultipliées).
+    ``check`` : appelée régulièrement ; une exception de sa part interrompt le calcul.
+    """
+    result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
+    paint = _premultiplied(paint_rgba)
+    box = _painted_box(paint[..., 3] > 0)
+    if box is None:
+        return result
+    levels = _mip_pyramid(paint)
+    margin = 2.0
+    sel, us, vs, tri_lod = _uv_triangles(mesh, cam, pc, material_indices, (
+        box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin), tex_width, tex_height)
+    if sel.size == 0:
+        return result
+    # Fenêtre UV couvrant ces triangles (+ marge de padding) : on ne travaille que là.
+    window = _uv_window(us.min(), vs.min(), us.max(), vs.max(), padding + COLOR_BLEED + 1, tex_width, tex_height)
+    if window is None:
+        return result
+    x0, y0, x1, y1 = window
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.float32)
+    for rows, cols, sx, sy, lod, weight in _visible_texels(
+            mesh, cam, zbuf, pc, (sel, us - x0, vs - y0, tri_lod), x1 - x0, y1 - y0, scene_radius, zbuf_cam, check):
+        color = _sample_trilinear(levels, sx, sy, lod)
+        _keep_most_painted(out, rows, cols, color, color[:, 3] * weight)
+    return _finish_texture(result, out, window, padding)
+
+
+class ProjectionMap:
+    """Projection préparée pour une caméra et un texture set : retient quel pixel écran voit chaque texel.
+
+    La préparer prend quelques secondes ; ``project`` est ensuite assez rapide pour le mode Live. Même résultat que
+    ``reproject_to_uv`` à la même taille."""
+
+    def __init__(self, mesh, cam, zbuf, pc, material_indices, tex_width, tex_height, scene_radius, zbuf_cam=None,
+                 check=None):
+        self.size = tex_width, tex_height
+        self.screen = cam.width, cam.height
+        triangles = _uv_triangles(mesh, cam, pc, material_indices, (0, 0, cam.width, cam.height), tex_width, tex_height)
+        kinds = np.int32, np.int32, np.float32, np.float32, np.float32, np.float32
+        parts = [[np.asarray(values, dtype=kind) for values, kind in zip(texels, kinds)] for texels in _visible_texels(
+            mesh, cam, zbuf, pc, triangles, tex_width, tex_height, scene_radius, zbuf_cam, check)]
+        self.texels = ([np.concatenate(column) for column in zip(*parts)] if parts else
+                       [np.zeros(0, dtype=kind) for kind in kinds])
+
+    def project(self, paint_rgba, padding=2):
+        """Voir ``reproject_to_uv``. ``paint_rgba`` : à la taille de la caméra."""
+        width, height = self.size
+        result = np.zeros((height, width, 4), dtype=np.uint8)
+        paint = _premultiplied(paint_rgba)
+        box = _painted_box(paint[..., 3] > 0)
+        if box is None:
+            return result
+        rows, cols, sx, sy, lod, weight = self.texels
+        reach = 2.0 * np.exp2(np.ceil(lod)) + 1.0  # pixels lus autour d'un texel par le mipmap le plus flou
+        near = np.nonzero((sx >= box[0] - reach) & (sx <= box[2] + reach)
+                          & (sy >= box[1] - reach) & (sy <= box[3] + reach))[0]
+        color = _sample_trilinear(_mip_pyramid(paint), sx[near], sy[near], lod[near])
+        alpha = color[:, 3] * weight[near]
+        painted = np.nonzero(alpha > 0)[0]
+        if painted.size == 0:
+            return result
+        rows, cols = rows[near[painted]], cols[near[painted]]
+        window = _uv_window(cols.min(), rows.min(), cols.max() + 1, rows.max() + 1, padding + COLOR_BLEED + 1, width, height)
+        x0, y0, x1, y1 = window
+        out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.float32)
+        _keep_most_painted(out, rows - y0, cols - x0, color[painted], alpha[painted])
+        return _finish_texture(result, out, window, padding)
+
+
+def render_textures(mesh, cam, textures):
+    """Vue du mesh avec ses textures, sans éclairage : image (hauteur, largeur, 4) uint8, transparente hors du mesh.
+
+    ``textures`` : ``[(matériaux, image (H, W, 3) uint8)]``. Montre les vraies valeurs d'un canal sous la peinture."""
+    pc = cam.to_camera(mesh.positions)
+    sx, sy, depth = cam.project_camera(pc)
+    close = cam.closeness(depth)
+    result = np.zeros((cam.height, cam.width, 4), dtype=np.uint8)
+    zbuf = np.full((cam.height, cam.width), -np.inf, dtype=np.float32)
+    owner = np.full((cam.height, cam.width), -1, dtype=np.int16)  # numéro de texture, -1 : aucune
+    uvs = np.zeros((cam.height, cam.width, 2), dtype=np.float32)
+    lods = np.zeros((cam.height, cam.width), dtype=np.float32)
+    near = 1e-6 * max(float(np.abs(mesh.positions).max()), 1.0)
+    front = depth[mesh.tri_pos].min(axis=1) > near if cam.perspective else np.ones(len(mesh.tri_pos), dtype=bool)
+    # Les autres matériaux sont dessinés aussi : ils cachent ce qui est derrière eux.
+    kinds = [(-1, ~np.isin(mesh.tri_material, [m for materials, _ in textures for m in materials]), (1, 1))]
+    kinds += [(i, np.isin(mesh.tri_material, list(materials)), image.shape[:2])
+              for i, (materials, image) in enumerate(textures)]
+    for number, chosen, (tex_h, tex_w) in kinds:
+        tris = np.nonzero(front & chosen)[0]
+        has_uv = (mesh.tri_uv[tris] >= 0).all(axis=1)
+        tuv = wrapped_tri_uvs(mesh, np.maximum(mesh.tri_uv[tris], 0)) if len(mesh.uvs) else np.zeros((len(tris), 3, 2))
+        us, vs = tuv[..., 0] * tex_w, (1.0 - tuv[..., 1]) * tex_h
+        tp = mesh.tri_pos[tris]
+        tri_lod = _footprint_lod(sx[tp], sy[tp], us, vs)
+        for t, px, py, w0, w1, w2 in rasterize(sx[tp], sy[tp], cam.width, cam.height):
+            weights = np.stack([w0, w1, w2], axis=1)
+            corners = close[tp[t]]
+            value = (weights * corners).sum(axis=1)
+            shown = np.nonzero(value > zbuf[py, px])[0]
+            shown = shown[np.argsort(value[shown], kind="stable")]  # le plus proche est écrit en dernier
+            t, px, py = t[shown], px[shown], py[shown]
+            if cam.perspective:  # une UV n'est pas linéaire à l'écran
+                weights = weights[shown] * corners[shown] / value[shown, None]
+            else:
+                weights = weights[shown]
+            zbuf[py, px] = value[shown]
+            owner[py, px] = np.where(has_uv[t], number, -1)
+            uvs[py, px, 0] = (weights * us[t]).sum(axis=1)
+            uvs[py, px, 1] = (weights * vs[t]).sum(axis=1)
+            lods[py, px] = tri_lod[t]
+    for number, (_, image) in enumerate(textures):
+        levels = _mip_pyramid(image.astype(np.float32))
+        band = max(1, RENDER_PIXELS // cam.width)
+        for top in range(0, cam.height, band):  # par bandes, pour limiter la mémoire
+            rows, cols = np.nonzero(owner[top:top + band] == number)
+            rows += top
+            color = _sample_trilinear(levels, uvs[rows, cols, 0], uvs[rows, cols, 1], lods[rows, cols])
+            result[rows, cols, :3] = np.clip(np.rint(color), 0, 255)
+            result[rows, cols, 3] = 255
     return result
 
 

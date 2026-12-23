@@ -46,7 +46,7 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
 
 ## Mode UV
 
-1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans le canal choisi dans « Canal UV » : `CHANNELS`).
+1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans le canal choisi dans « Canal » : `CHANNELS`).
 2. Export du canal (Base Color ou Roughness), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
    OBJ (`export_mesh`, mis en cache par projet dans `%TEMP%\KritaBridge\mesh\`).
 3. Tracé du wireframe UV (`obj_uv.read_uv_edges`) filtré sur le matériau du texture set ; si le nom n'existe pas
@@ -84,6 +84,8 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
 
 ### Live (expérimental)
 
+Dans les deux modes. En vue 3D, voir aussi « Live en vue 3D » plus bas.
+
 `LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après 60 ms de pause (150 ms si la lecture du document est lente, 30 ms
 si des traits enchaînés attendent depuis 0,3 s et que lire l'image prend moins de 60 ms) :
 
@@ -110,20 +112,32 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 4. `camera_dict()` lit `sp.display.Camera.get_default_camera()` (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)).
 5. Le mesh exporté est aligné sur la scène (`reproject.scene_alignment`) : gardé tel quel si l'échelle est la même,
    sinon mis à l'échelle et recentré. Au-delà de 2 % d'écart de proportions, un avertissement va dans le log.
-6. Chaque texture set (sans UDIM) est associé à ses matériaux OBJ (`_texture_targets`).
+6. Chaque texture set (sans UDIM) est associé à ses matériaux OBJ (`_texture_targets`). En Roughness, ceux sans ce canal sont écartés.
 7. Le `.ora` contient `PaintOver` › `Paint 1`, puis les références : maillage visible, contrôle d'alignement
-   (masqué par défaut), capture. Le panneau Krita les affiche ou les masque (`GUIDES` suit l'ordre de `reference_layers`).
+   (masqué par défaut), capture. En Roughness, un calque `Roughness (Painter)` cache la capture : le canal exporté, plaqué sur
+   le modèle sans éclairage (`reproject.render_textures`), pour voir et prélever les vraies valeurs. Le panneau Krita les affiche ou les masque (`GUIDES` suit l'ordre de `reference_layers`).
 8. Dans Krita, les calques de l'utilisateur partent seuls, sur fond transparent. Si l'un d'eux a un mode de fusion,
-   `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis).
+   `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis). Un calque de filtre
+   est appliqué par Krita s'il n'a que des calques Normal dessous (`_split_at_filters`), sinon ignoré.
 9. Retour (`_project`, dans un thread) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
    résolution (8K au plus). Chaque texel visible prend la couleur du paint over (mipmaps contre le crénelage), avec un
    fondu sur les angles rasants (75° → 85°). Le résultat est étendu de 2 texels, puis de 8 texels de couleur sans
    alpha : sans eux, les bords s'assombrissent quand Painter redimensionne la texture.
 10. Dans le thread principal, `_apply()` puis `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
-    mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
+    mode de fusion Painter équivalent (`blend_modes.py`). `update_layers()` est commun aux deux modes : chaque calque est
+    reconnu d'un envoi à l'autre et garde ses réglages. Les calques qui n'ont plus d'image sont supprimés.
     S'il y a des modes de fusion, `_match_krita()` ajoute au-dessus les mêmes calques Multiply et Divide qu'en UV
-    (`color_fixes`, numéros 62 et 63), calculés à 2K sur la Base Color exportée à la capture (`_export_bases`). Si elle
+    (`color_fixes`), sauf en Roughness, calculés à 2K sur la Base Color exportée à la capture (`_export_bases`). Si elle
     manque, le premier envoi l'exporte, tant qu'aucun calque de la session n'est dans le projet.
+
+### Live en vue 3D
+
+- Krita lit les calques un par un (`_read_uv` avec `view` None), jamais l'image à l'écran, qui contient la capture.
+- Painter projette dans un thread (`_project_live`). `reproject.ProjectionMap` retient quel pixel écran voit chaque texel : environ
+  1 s à préparer au premier aperçu, puis 0,1 s par calque en 1K et 0,4 s en 2K (mesuré sur un modèle de 2K). Une seule session
+  est gardée en mémoire (`_live_maps`).
+- Un texture set sans peinture mais qui a déjà un calque reçoit un masque vide, pour ne pas perdre le calque et son dossier à
+  chaque annulation. L'envoi normal supprime ceux des texture sets sans peinture, sauf si plus rien n'est peint du tout.
 
 ## Reprendre un document et fermer Krita
 
@@ -131,6 +145,9 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
   l'identifiant de sa session. Si le document n'a jamais été enregistré dans Krita (date du .ora égale à
   `ora_time`) ou est en retard sur Painter, `recover_document()` le reconstruit : image de départ de la session, et
   dernier envoi (`krita_return_*` ou `krita_live_*`) dans un calque « Peinture retrouvée ».
+  En vue 3D, `documents()` propose les 5 plus récents. `view_paintover.recover_document()` refait le document à partir de
+  `capture.png`, `mesh.obj` et la caméra, avec un calque par image du dernier envoi (`storage.last_view_sent`).
+  Une session créée avant `capture.png` se rouvre, mais ne peut pas être reconstruite.
   `reopen_document()` réécrit `port` et `project_uuid`, qui peuvent changer quand Painter redémarre.
 - `krita_open.txt` : le plugin Krita garde ce fichier ouvert tant que le document l'est. Painter sait donc s'il peut le
   rouvrir (suppression refusée par Windows = ouvert) et y lit la fenêtre de Krita.
@@ -174,19 +191,22 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | Fichier | Créé par | Contenu |
 |---|---|---|
 | `session.json` | Painter | voir ci-dessous |
-| `uv_paintover_<ts>.ora` / `view_paintover.ora` | Painter | document ouvert dans Krita |
+| `uv_paintover_<ts>.ora` / `view_paintover.ora` (ou `view_paintover_Roughness.ora`) | Painter | document ouvert dans Krita |
 | `basecolor.png` ou `roughness.png` | Painter (UV) | canal exporté |
-| `base_<ts>.png` | Painter (vue 3D) | Base Color au moment de la capture (2K au plus), pour les calques « match Krita » |
+| `base_<ts>.png` | Painter (vue 3D) | canal peint au moment de la capture : Base Color (2K au plus) pour les calques « match Krita », Roughness (4K au plus) pour la montrer sur le modèle |
+| `capture.png` | Painter (vue 3D) | image de départ, pour reconstruire le document |
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png`, `krita_return_<ms>_mask_<n>.png` (et `krita_live_...`) | Krita | UV : calques ayant un mode de fusion |
 | `krita_return_<ms>_1_fix_<mode>.png`, `..._fix_white.png` (et `krita_live_...`) | Painter | calques « match Krita » et leur masque |
 | `krita_return_<ms>_<n>.png` | Krita | vue 3D : images suivantes quand des calques ont un mode de fusion |
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (alpha de la peinture, ou blanc là où l'utilisateur a peint) |
-| `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | UV : aperçus du mode Live (les 20 derniers) |
+| `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | aperçus du mode Live (les 20 derniers) |
+| `krita_return_<ms>.json`, `krita_live_<ms>.json` | Krita | vue 3D : liste des images de l'envoi, avec leur mode et leur nom |
 | `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
 | `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
+| `projected_live_<ms>_*.png` | Painter (vue 3D) | aperçus Live projetés (les 20 derniers) |
 | `projected_<ts>_fix_<mode>.png`, `..._fix_white.png` | Painter (vue 3D) | calques « match Krita » et leur masque |
 
 `session.json` commun : `version` (1), `mode` (`"uv"` \| `"view"`), `session_id`, `token` (32 hex), `port`,
@@ -195,7 +215,7 @@ sauf dans le groupe `PaintOver`, dont tout le contenu visible est envoyé ;
 en UV, l'ordre compte : le guide, puis l'image de départ).
 
 - UV : `texture_set`, `stack`, `channel` (`"BaseColor"` \| `"Roughness"`, `BaseColor` si absent), `width`, `height` (taille du document Krita).
-- Vue 3D : `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
+- Vue 3D : `channel` (comme en UV), `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
   width, height, euler_order, fov_axis, zbuffer_size, document_scale, orthographic_scale), `alignment` (scale, offset,
   mismatch, radius ; réutilisé au retour), `targets` (`[{texture_set, stack, materials, width, height}]`),
   `viewport_widget`.
@@ -209,9 +229,9 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
 
 ## Persistance côté Painter
 
-- Métadonnées du projet, contexte `krita_bridge`, clé `removed` : `{session: [{ids, name, blend, settings}]}`, réglages des
-  calques UV retirés, redonnés s'ils reviennent.
-- Métadonnées du projet, contexte `krita_bridge`, clé `layers` (en UV, avec aussi `ids` et `name` du calque Krita) : `{clé: {layer: uid, mask_fill: uid, blend: mode,
+- Métadonnées du projet, contexte `krita_bridge`, clé `removed` : `{clé de calque sans "#n": [{ids, name, blend, settings}]}`, réglages des
+  calques retirés, redonnés s'ils reviennent.
+- Métadonnées du projet, contexte `krita_bridge`, clé `layers` (avec aussi `ids` et `name` du calque Krita) : `{clé: {layer: uid, mask_fill: uid, blend: mode,
   digest, images}}`. `digest` et `images` (absents après un aperçu Live) évitent de réimporter un envoi identique au précédent.
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
