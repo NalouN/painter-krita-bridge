@@ -2,6 +2,6 @@ __pycache__/
 *.py[cod]
 *.ora
 krita_return_*.png
-dist/
-vendor/
 _vendor/
+# Local folders, never published
+/_*/

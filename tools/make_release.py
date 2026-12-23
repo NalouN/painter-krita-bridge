@@ -1,6 +1,6 @@
 """Construit le zip distribuable (GitHub Releases, Gumroad).
 
-    python tools/make_release.py 0.1.0          # -> dist/krita-bridge-0.1.0.zip
+    python tools/make_release.py 0.1.0          # -> _dist/krita-bridge-0.1.0.zip
 
 À la racine du zip : Install.bat, Uninstall.bat et la doc. Le reste est rangé dans files/, avec numpy (requis par
 la vue 3D) pour que l'installation marche sans connexion. Les outils de dev et les tests en sont exclus.
@@ -44,8 +44,8 @@ def iter_files(items):
 
 
 def numpy_wheel():
-    """Chemin du wheel numpy, téléchargé une fois dans vendor/ et vérifié à chaque fois."""
-    path = os.path.join(c.ROOT, "vendor", NUMPY_WHEEL)
+    """Chemin du wheel numpy, téléchargé une fois dans _vendor/ et vérifié à chaque fois."""
+    path = os.path.join(c.ROOT, "_vendor", NUMPY_WHEEL)
     if not os.path.isfile(path):
         print("Téléchargement de", NUMPY_WHEEL)
         with urllib.request.urlopen(NUMPY_URL, timeout=60) as response:
@@ -69,7 +69,7 @@ def main():
                          "construire le zip.".format(VERSION, args.version))
 
     top = "krita-bridge-{}".format(args.version)
-    out_dir = os.path.join(c.ROOT, "dist")
+    out_dir = os.path.join(c.ROOT, "_dist")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
     wheel = numpy_wheel()

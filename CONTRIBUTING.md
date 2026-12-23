@@ -37,7 +37,7 @@ python tools/bridge_doctor.py             # install, Painter server, logs, sessi
 python tools/fake_krita.py send           # simulates Krita sending to Painter (changes the open project!)
 python tools/inspect_ora.py               # checks the .ora of the latest session
 python tools/reproject_preview.py --session <id> --out test.png   # replays a 3D projection
-python tools/make_release.py 0.1.0        # builds the zip to distribute (dist/)
+python tools/make_release.py 0.1.0        # builds the zip to distribute (_dist/)
 ```
 
 ## Code rules

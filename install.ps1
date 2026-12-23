@@ -177,7 +177,7 @@ function Install-Numpy($painterDir) {
     }
     if (Test-Path -LiteralPath $vendor) { Remove-Item -LiteralPath $vendor -Recurse -Force }
 
-    $wheel = Get-ChildItem -LiteralPath (Join-Path $root 'vendor') -Filter "numpy-*-$tag-$tag-win_amd64.whl" -ErrorAction SilentlyContinue |
+    $wheel = Get-ChildItem -LiteralPath (Join-Path $root 'vendor'), (Join-Path $root '_vendor') -Filter "numpy-*-$tag-$tag-win_amd64.whl" -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($wheel) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
