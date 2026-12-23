@@ -448,9 +448,9 @@ def _export_images(doc, session, width, height, allow_empty=False):
         raise BridgeError(tr("No visible layer to send: paint on a layer other than the reference "
                              "layers ({}).").format(", ".join(references)))
     note = ""
-    units, composed = [], []
+    stack, units, composed = [], [], []
     if mode != "uv":
-        composed = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
+        stack = composed = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
         if any(blend != "normal" for _, blend, _ in composed):  # sinon, l'image composée par Krita suffit
             composed, units, skipped = _split_at_filters(composed)
             if skipped:
@@ -464,7 +464,8 @@ def _export_images(doc, session, width, height, allow_empty=False):
         if units:
             passes = _blend_passes(units, width, height)
             if composed:
-                above = [n for n, _, _ in units if n.visible()]
+                # Filtres ignorés compris : visibles, ils agiraient sur le bas de la pile.
+                above = [n for n, _, _ in stack[len(composed):] if n.visible()]
                 hidden += above
                 for node in above:
                     node.setVisible(False)

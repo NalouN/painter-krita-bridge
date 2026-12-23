@@ -1106,14 +1106,12 @@ def _projection_maps(session, width, height, check):
     from . import reproject  # pylint: disable=import-outside-toplevel
     key = session["session_id"], width, height
     if key not in _live_maps:
-        start = time.perf_counter()
         limit = LIVE_SIZES[max(width, height) > LIVE_SIZES[0]]
         mesh, cam, zbuf, zcam, pc, radius = _scene(session, width, height)
         maps = [reproject.ProjectionMap(mesh, cam, zbuf, pc, target["materials"], *fix_size(
             target["width"], target["height"], limit), radius, zcam, check) for target in session["targets"]]
         _live_maps.clear()  # un seul document à la fois : plusieurs dizaines de Mo
         _live_maps[key] = maps
-        sp.logging.info("[Krita Bridge] Live projection prepared in {:.1f} s.".format(time.perf_counter() - start))
     return _live_maps[key]
 
 
