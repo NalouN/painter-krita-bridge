@@ -9,6 +9,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   13:47)*. You can rename, color, move or collapse the folder: it is reused by the next sends. Documents that already have layers in
   Painter keep them where they are.
 
+### Changed
+- The download is about 5 MB smaller: the zip has a short `README.txt` (English and French) instead of the full documentation,
+  which stays on GitHub.
+
 ### Fixed
 - Krita: everything visible in the `PaintOver` group is now sent, whatever the layer names. A painted copy of a reference layer
   that kept its name, e.g. `Base Color (Painter)`, was silently left out.

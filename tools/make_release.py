@@ -2,8 +2,9 @@
 
     python tools/make_release.py 0.1.0          # -> _dist/krita-bridge-0.1.0.zip
 
-À la racine du zip : Install.bat, Uninstall.bat et la doc. Le reste est rangé dans files/, avec numpy (requis par
-la vue 3D) pour que l'installation marche sans connexion. Les outils de dev et les tests en sont exclus.
+À la racine du zip : Install.bat, Uninstall.bat, LICENSE et README.txt (tiré de release_readme.txt). Le reste est
+rangé dans files/, avec numpy (requis par la vue 3D) pour que l'installation marche sans connexion. La doc, les outils
+de dev et les tests restent sur GitHub.
 """
 import argparse
 import hashlib
@@ -16,7 +17,8 @@ import _common as c
 c.use_pure_modules()
 from version import VERSION  # noqa: E402
 
-ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "README.md", "README.fr.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "docs"]
+ROOT_ITEMS = ["Install.bat", "Uninstall.bat", "LICENSE"]
+README = os.path.join(c.ROOT, "tools", "release_readme.txt")
 FILES_ITEMS = ["install.ps1", "painter_plugin", "krita_plugin"]
 SKIP_DIRS = {"__pycache__", "_vendor"}
 SKIP_EXT = {".pyc", ".pyo"}
@@ -59,6 +61,13 @@ def numpy_wheel():
     return path
 
 
+def readme(version):
+    """README.txt du zip : BOM et CRLF, pour que tout éditeur de Windows affiche les accents et les lignes."""
+    with open(README, encoding="utf-8") as f:
+        text = f.read().replace("{version}", version)
+    return text.replace("\n", "\r\n").encode("utf-8-sig")
+
+
 def main():
     c.utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -73,13 +82,14 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
     wheel = numpy_wheel()
-    count = 1
+    count = 2  # numpy et README.txt
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for prefix, items in (("", ROOT_ITEMS), ("files/", FILES_ITEMS)):
             for path in iter_files(items):
                 rel = os.path.relpath(path, c.ROOT).replace("\\", "/")
                 z.write(path, "{}/{}{}".format(top, prefix, rel))
                 count += 1
+        z.writestr("{}/README.txt".format(top), readme(args.version), zipfile.ZIP_DEFLATED)
         z.write(wheel, "{}/files/vendor/{}".format(top, NUMPY_WHEEL), zipfile.ZIP_STORED)
     print("{} fichiers -> {} ({:.1f} Mo)".format(count, out, os.path.getsize(out) / 1e6))
 
