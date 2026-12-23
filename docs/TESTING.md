@@ -25,6 +25,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Ctrl+S (envoi auto coché) met à jour **le même** calque, sans en créer un second.
 - [ ] Supprimer le calque dans Painter, puis renvoyer : il est recréé.
 - [ ] Ajouter un calque dans le groupe `PaintOver` et un autre en dehors : les deux sont envoyés.
+- [ ] Dupliquer `Base Color (Painter)` dans `PaintOver`, garder son nom, peindre dessus : il est envoyé (Ctrl+S et Live).
 - [ ] Un calque en mode Color recolore la texture ; pas de liseré sombre autour des traits semi-transparents.
 - [ ] Peindre un trait, l'envoyer (Live, puis Ctrl+S), puis changer la Base Color sous le calque dans Painter : aucun liseré de
       l'ancienne couleur. Un trait à 50 % d'opacité reste proche de ce que montre Krita.

@@ -2,6 +2,12 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+- Krita: everything visible in the `PaintOver` group is now sent, whatever the layer names. A painted copy of a reference layer
+  that kept its name, e.g. `Base Color (Painter)`, was silently left out.
+
 ## 0.3.4 - 2026-12-22
 
 ### Added

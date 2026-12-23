@@ -20,7 +20,7 @@ pages de présentation, à garder synchronisées et lisibles par un artiste qui 
   messages, `apply_texture`), `view_paintover.py` (mode vue 3D). Modules purs : `obj_uv.py`, `ora.py`, `blend_modes.py`,
   `storage.py`, `texts.py`, `version.py`, `orbit.py` (caméra), `reproject.py` (numpy). `background.py` : préparation des images dans un thread (sans l'API Painter). `cleanup.py` : fenêtre « Nettoyer ». `updates.py` : recherche d'une nouvelle release GitHub.
 - `krita_plugin/krita_bridge/` : docker Krita (PyQt5, `krita`) qui renvoie tous les calques visibles sauf les
-  références (`reference_layers` de `session.json`). `live_area.py`, `fast_png.py` : modules purs du mode Live (`LiveSender`).
+  références (`reference_layers` de `session.json`, ignorées dans le groupe `PaintOver` : `references.py`, module pur). `live_area.py`, `fast_png.py` : modules purs du mode Live (`LiveSender`).
   `view_docker.py` + `window_capture.py` : panneau « Vue Painter » (image de la vue 3D).
 - `Install.bat` / `Uninstall.bat` : lancent `install.ps1` (activation dans les deux logiciels, numpy dans `_vendor/`,
   chemin de Krita). `install.ps1` reste en ASCII ; messages anglais/français via `T`.

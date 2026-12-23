@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLa
                              QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from . import fast_png, live_area
+from .references import is_reference
 from .texts import tr
 
 SETTINGS_GROUP = "krita_bridge"
@@ -138,9 +139,14 @@ def _walk(nodes, parent_visible=True):
         yield from _walk(node.childNodes(), visible)
 
 
-def _is_reference(name, references):
-    # startswith : une référence dupliquée par Krita (« ... Copy ») reste une référence.
-    return any(name == ref or name.startswith(ref + " ") for ref in references)
+def _is_reference(node, references):
+    """Voir ``references.is_reference`` : un calque rangé dans PaintOver n'est jamais une référence."""
+    parents = []
+    parent = node.parentNode()
+    while parent is not None:
+        parents.append(parent.name())
+        parent = parent.parentNode()
+    return is_reference(node.name(), parents, references)
 
 
 def _references(session):
@@ -152,7 +158,7 @@ def _guide_layers(doc, session, index):
     references = _references(session)
     if doc is None or index >= min(len(references), len(GUIDES.get(session.get("mode"), ()))):
         return []
-    return [n for n, _ in _walk(doc.topLevelNodes()) if _is_reference(n.name(), references[index:index + 1])]
+    return [n for n, _ in _walk(doc.topLevelNodes()) if _is_reference(n, references[index:index + 1])]
 
 
 def _bgra_image(raw, width, height):
@@ -230,14 +236,14 @@ def _separable_units(doc, references):
     """Calques à envoyer sans l'image de départ, ou None si Painter ne peut pas reproduire leur rendu : calque de
     filtre, alpha hérité, style de calque, ou calque sous l'image de départ."""
     def is_base(node):
-        return _is_reference(node.name(), references[1:2])
+        return _is_reference(node, references[1:2])
 
     painted = False
     for node, visible in _walk(doc.topLevelNodes()):
         if visible and is_base(node) and painted:
             return None
-        painted = painted or (visible and node.type() != "grouplayer" and not _is_reference(node.name(), references))
-    units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n.name(), references)))
+        painted = painted or (visible and node.type() != "grouplayer" and not _is_reference(node, references))
+    units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
     for node, _, _ in units:
         if node.type() == "filterlayer" or node.inheritAlpha() or node.layerStyleToAsl():
             return None
@@ -394,17 +400,18 @@ def _export_images(doc, session, width, height, allow_empty=False):
       viewport, elle ne doit pas partir dans la texture). Les calques ayant un mode de fusion
       partent séparément : Painter l'applique lui-même sur sa Base Color.
 
-    Les calques de référence sont masqués le temps de la lecture puis réaffichés, même rangés
-    dans un groupe ou dupliqués. ``allow_empty`` (mode UV) : tout a été effacé, envoyer un masque vide.
+    Les calques de référence sont masqués le temps de la lecture puis réaffichés, même dupliqués ou
+    rangés dans un groupe autre que PaintOver (dont tout le contenu visible est envoyé).
+    ``allow_empty`` (mode UV) : tout a été effacé, envoyer un masque vide.
     """
     mode = session.get("mode")
     references = _references(session)
     # Mode UV : la seconde référence est l'image de départ (Base Color ou Roughness), gardée visible à l'envoi.
     keep = references[1:2] if mode == "uv" else ()
     nodes = list(_walk(doc.topLevelNodes()))
-    refs = [n for n, _ in nodes if _is_reference(n.name(), references)]
+    refs = [n for n, _ in nodes if _is_reference(n, references)]
     ref_ids = {id(n) for n in refs}
-    hidden = [n for n in refs if n.visible() and not _is_reference(n.name(), keep)]
+    hidden = [n for n in refs if n.visible() and not _is_reference(n, keep)]
     user = [n for n, vis in nodes if vis and id(n) not in ref_ids and n.type() != "grouplayer"]
     if not user and not allow_empty:
         raise BridgeError(tr("No visible layer to send: paint on a layer other than the reference "
@@ -412,7 +419,7 @@ def _export_images(doc, session, width, height, allow_empty=False):
     note = ""
     units = []
     if mode != "uv":
-        units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n.name(), references)))
+        units = list(_units(doc.topLevelNodes(), lambda n: _is_reference(n, references)))
         if all(blend == "normal" for _, blend, _ in units):
             units = []  # aucun mode particulier : l'image composée par Krita suffit
         elif any(n.type() == "filterlayer" for n, _, _ in units):
@@ -553,7 +560,7 @@ def _live_images(doc, session, limit):
 
     references = _references(session)
     user = [n for n, visible in _walk(doc.topLevelNodes())
-            if visible and n.type() != "grouplayer" and not _is_reference(n.name(), references)]
+            if visible and n.type() != "grouplayer" and not _is_reference(n, references)]
     # Un masque enfant (transformation, filtre...) peut déborder du calque : tout lire dans ce cas.
     active = doc.activeNode()
     active_id = active.uniqueId() if active is not None else None

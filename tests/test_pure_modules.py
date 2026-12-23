@@ -254,6 +254,30 @@ class LiveAreaTests(unittest.TestCase):
         self.assertEqual(area([(-50, -50, 9999, 9999)], 5000, 3000, 3), (0, 0, 5000, 3000))
 
 
+class ReferencesTests(unittest.TestCase):
+    REFS = ("UV Guide", "Base Color (Painter)")
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "references", os.path.join(ROOT, "krita_plugin", "krita_bridge", "references.py"))
+        cls.references = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.references)
+
+    def test_references_outside_paint_group(self):
+        check = self.references.is_reference
+        self.assertTrue(check("Base Color (Painter)", ["root"], self.REFS))
+        self.assertTrue(check("UV Guide Copy", ["Group 1", "root"], self.REFS))
+        self.assertFalse(check("Paint 1", ["root"], self.REFS))
+        self.assertFalse(check("UV Guidelines", ["root"], self.REFS))
+
+    def test_everything_in_paint_group_is_paint(self):
+        check = self.references.is_reference
+        for name in ("Base Color (Painter)", "Base Color (Painter) Copy", "UV Guide", "Paint 1"):
+            self.assertFalse(check(name, ["PaintOver", "root"], self.REFS))
+            self.assertFalse(check(name, ["Group 1", "PaintOver", "root"], self.REFS))
+
+
 class WindowCaptureTests(unittest.TestCase):
     def test_fit(self):
         spec = importlib.util.spec_from_file_location(

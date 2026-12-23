@@ -64,7 +64,7 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 1. Dans Painter, sélectionne le texture set, choisis le **Canal UV** (Base Color ou Roughness), puis clique sur **UV Paint Over → Krita**.
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
    visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)` ou
-   `Roughness (Painter)`).
+   `Roughness (Painter)`). Dans le groupe `PaintOver`, tout ce qui est visible est envoyé, quel que soit son nom.
 3. Coche **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins (expérimental). Ou
    fais **Ctrl+S**, ou clique sur **Envoyer vers Painter**, quand tu es prêt.
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.

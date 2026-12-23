@@ -35,6 +35,7 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/orbit.py` | Tourner, déplacer et cadrer la caméra de Painter depuis Krita | aucune |
 | `painter_plugin/krita_bridge/reproject.py` | Caméra, rastérisation, z-buffer, projection écran → UV | numpy |
 | `krita_plugin/krita_bridge/fast_png.py` | Mode Live : écriture rapide des aperçus | aucune |
+| `krita_plugin/krita_bridge/references.py` | Reconnaît les calques de référence, à ne pas envoyer | aucune |
 | `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zone à lire | aucune |
 | `krita_plugin/krita_bridge/view_docker.py` | Panneau « Vue Painter » | PyQt5, `krita` |
 | `krita_plugin/krita_bridge/window_capture.py` | Image d'une fenêtre Windows, même recouverte | ctypes |
@@ -184,7 +185,8 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
 
 `session.json` commun : `version` (1), `mode` (`"uv"` \| `"view"`), `session_id`, `token` (32 hex), `port`,
-`paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer ;
+`paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer,
+sauf dans le groupe `PaintOver`, dont tout le contenu visible est envoyé ;
 en UV, l'ordre compte : le guide, puis l'image de départ).
 
 - UV : `texture_set`, `stack`, `channel` (`"BaseColor"` \| `"Roughness"`, `BaseColor` si absent), `width`, `height` (taille du document Krita).

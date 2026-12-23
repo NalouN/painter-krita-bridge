@@ -64,7 +64,7 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 1. In Painter, select the texture set, choose the **UV channel** (Base Color or Roughness) and click **UV Paint Over → Krita**.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
-   `Roughness (Painter)`).
+   `Roughness (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
 3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint (experimental). Or press **Ctrl+S**, or
    click **Send to Painter**, when you are ready.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
