@@ -51,6 +51,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
 | `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |
 | `Invalid layer list` | More than 64 layers with a blending mode: merge some in Krita. |
+| Log: `Colors not matched to Krita` | Layers with blending modes were sent without color correction. 3D view: if the original Base Color is missing, delete the *Krita View Paint Over* layers in Painter, then send again. |
 | Log: `Texture set … not found in the OBJ` | The material name differs from the texture set, so all UVs are drawn. Sending back still works. |
 | Log: `Could not restore '…' to …` | The texture set kept the capture resolution. Set its size back in *Texture Set Settings > Size*. |
 | Log: `The viewport is still changing after 45s` | The 4K update is slow, or something moves in the viewport (brush cursor, animation). The capture was taken anyway. Keep the mouse out of the viewport, or set *Settings > Texture (capture)* to "Current". |

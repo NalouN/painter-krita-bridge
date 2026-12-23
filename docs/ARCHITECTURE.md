@@ -121,6 +121,9 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
    alpha : sans eux, les bords s'assombrissent quand Painter redimensionne la texture.
 10. Dans le thread principal, `_apply()` puis `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
     mode de fusion Painter équivalent (`blend_modes.py`). Les calques qui n'ont plus d'image sont supprimés.
+    S'il y a des modes de fusion, `_match_krita()` ajoute au-dessus les mêmes calques Multiply et Divide qu'en UV
+    (`color_fixes`, numéros 62 et 63), calculés à 2K sur la Base Color exportée à la capture (`_export_bases`). Si elle
+    manque, le premier envoi l'exporte, tant qu'aucun calque de la session n'est dans le projet.
 
 ## Reprendre un document et fermer Krita
 
@@ -173,6 +176,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `session.json` | Painter | voir ci-dessous |
 | `uv_paintover_<ts>.ora` / `view_paintover.ora` | Painter | document ouvert dans Krita |
 | `basecolor.png` ou `roughness.png` | Painter (UV) | canal exporté |
+| `base_<ts>.png` | Painter (vue 3D) | Base Color au moment de la capture (2K au plus), pour les calques « match Krita » |
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
 | `krita_return_<ms>.png` | Krita | UV : couleur pleine vue dans Krita (guide masqué) ; vue 3D : calques hors références (RGBA) |
 | `krita_return_<ms>_<n>.png`, `krita_return_<ms>_mask_<n>.png` (et `krita_live_...`) | Krita | UV : calques ayant un mode de fusion |
@@ -183,6 +187,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
 | `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
 | `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
+| `projected_<ts>_fix_<mode>.png`, `..._fix_white.png` | Painter (vue 3D) | calques « match Krita » et leur masque |
 
 `session.json` commun : `version` (1), `mode` (`"uv"` \| `"view"`), `session_id`, `token` (32 hex), `port`,
 `paint_group` (`"PaintOver"`, informatif), `project_uuid`, `reference_layers` (noms des calques à ne pas envoyer,
@@ -210,6 +215,10 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
   digest, images}}`. `digest` et `images` (absents après un aperçu Live) évitent de réimporter un envoi identique au précédent.
   La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
+- Même contexte, clé `groups` : `{clé: uid}`, dossier Painter de chaque session (clé : celle du calque, sans `#n`). Créé par
+  `_group_position()` au premier envoi, en `Passthrough` (nom réel dans 12.2, la doc écrit `PassThrough`) : en Normal, le
+  réglage par défaut, les modes de fusion n'agiraient pas sur les calques sous le dossier. Une session qui a déjà des
+  calques hors dossier n'en reçoit pas. L'API ne permet pas de choisir la couleur d'un calque.
 - Même contexte, clé `sends` : envois importés depuis le dernier rappel sur la taille du projet (`size_hint()`). L'API de
   Painter ne permet pas de supprimer les anciennes images.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :

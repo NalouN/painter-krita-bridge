@@ -105,14 +105,21 @@ window when you start a session. Move it to your other screen.
 
 You can move the Painter camera after the capture: the original camera is saved with the session.
 
+### Folders in Painter
+
+Each Krita document gets its own folder in Painter, such as *Krita 3D View (2026-12-23 13:47)*. Rename it, color it (right-click),
+move it or collapse it: the next sends still go there. Keep its blending mode on *Passthrough*, otherwise modes such as Color no
+longer act on the layers below.
+
 ### Blending modes
 
 Each layer with a blending mode (Color, Multiply...) becomes its own fill layer in Painter, using the matching mode on your
 real texture: if you change the layers below it in Painter, the effect follows. The result can look slightly different from
 Krita, and each of these layers makes sending slower.
 
-Painter and Krita do not mix colors the same way. In UV and Live, one or two layers named *match Krita* are added on top when
-needed, to get the look you see in Krita. They are based on the texture you opened in Krita: hide them if you change it a lot.
+Painter and Krita do not mix colors the same way. One or two layers named *match Krita* are added on top when needed, to
+get the look you see in Krita. They are based on the texture you had when opening Krita: hide them if you change it a lot.
+In the 3D view, Krita mixes your paint with the lit image, while Painter mixes it with the texture: a difference can remain.
 
 **UV:** with a filter layer, a layer style, inherited alpha or a mode Painter does not have, Painter receives what you see in
 Krita instead, limited to the areas you painted.

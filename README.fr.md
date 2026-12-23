@@ -110,15 +110,22 @@ Painter s'ouvre dans sa propre fenêtre au lancement d'une session. Pose-la sur 
 
 Tu peux bouger la caméra de Painter après la capture : la caméra d'origine est enregistrée avec la session.
 
+### Dossiers dans Painter
+
+Chaque document Krita a son dossier dans Painter, par exemple *Krita 3D View (2026-12-23 13:47)*. Tu peux le renommer, le colorer
+(clic droit), le déplacer ou le replier : les envois suivants y arrivent toujours. Laisse son mode de fusion sur *Passthrough*,
+sinon les modes comme Color n'agissent plus sur les calques du dessous.
+
 ### Modes de fusion
 
 Chaque calque ayant un mode de fusion (Color, Multiply...) devient un fill layer séparé dans Painter, avec le mode
 équivalent, appliqué sur ta vraie texture : si tu changes les calques du dessous dans Painter, l'effet suit. Le rendu peut
 différer un peu de Krita, et chaque calque de ce type rallonge l'envoi.
 
-Painter et Krita ne mélangent pas les couleurs de la même façon. En UV et en Live, un ou deux calques nommés *match Krita*
-sont ajoutés au-dessus si besoin, pour retrouver le rendu de Krita. Ils se basent sur la texture ouverte dans Krita :
-masque-les si tu la changes beaucoup.
+Painter et Krita ne mélangent pas les couleurs de la même façon. Un ou deux calques nommés *match Krita* sont
+ajoutés au-dessus si besoin, pour retrouver le rendu de Krita. Ils se basent sur la texture que tu avais en ouvrant Krita :
+masque-les si tu la changes beaucoup. En vue 3D, Krita mélange ta peinture à l'image éclairée, alors que Painter la mélange
+à la texture : un écart peut rester.
 
 **UV :** avec un calque de filtre, un style de calque, l'alpha hérité ou un mode que Painter n'a pas, Painter reçoit à la
 place ce que tu vois dans Krita, limité aux zones peintes.

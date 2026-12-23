@@ -57,7 +57,7 @@ _latest = {}
 deferred_listener = []
 deferred_sends = []  # non vide si le dernier envoi traité attend que Painter soit libre
 
-# Texture de départ réduite, pour ``_match_krita`` : {(session, largeur, hauteur): pixels}. Une seule à la fois.
+# Texture de départ réduite, pour ``color_fixes`` : {(fichier, largeur, hauteur): pixels}. Une seule à la fois.
 _base_cache = {}
 
 # Non vide si des images ont été ajoutées au projet depuis le dernier ``size_hint``.
@@ -592,10 +592,60 @@ def qimage_to_rgba(np, image, width, height):
     return arr[:, :width * 4].reshape(height, width, 4)
 
 
+def color_fixes(base_path, layers, size, prefix):
+    """Images à mettre au-dessus de ``layers`` (``[(couleur, masque, mode Krita)]``, de bas en haut), en Multiply et
+    Divide, pour retrouver l'image vue dans Krita : Painter ne mélange pas les couleurs comme lui (``blend_fix.py``).
+    ``base_path`` : texture de départ. ``size`` : (largeur, hauteur) du calcul. ``prefix`` : début des fichiers écrits.
+
+    Renvoie ``[(mode Painter, image, masque)]``, vide si les deux rendus sont assez proches. N'utilise pas l'API de
+    Painter : peut tourner dans un thread."""
+    np = load_numpy()
+    from . import blend_fix  # pylint: disable=import-outside-toplevel
+    width, height = size
+
+    def pixels(path, channels, where=None):
+        image = QImage(path)
+        if image.isNull():
+            raise BridgeError(tr("Unreadable image: {}").format(path))
+        values = qimage_to_rgba(np, image, width, height)[..., :channels]
+        return (values if where is None else values[where]).astype(np.float32) / 255
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:  # lire un PNG 8K prend une demi-seconde
+        masks = list(pool.map(lambda layer: pixels(layer[1], 1), layers))
+        where = np.any([mask[..., 0] > 0 for mask in masks], axis=0)
+        if not where.any():
+            return []
+        colors = list(pool.map(lambda layer: pixels(layer[0], 3, where), layers))
+    key = base_path, width, height
+    base = _base_cache.get(key)  # un aperçu Live peut vider le cache pendant ce calcul
+    if base is None:  # un document 8K est long à relire après chaque trait
+        base = (pixels(base_path, 3) * 255).astype(np.uint8)
+        _base_cache.clear()
+        _base_cache[key] = base
+    fixes = blend_fix.corrections(base[where].astype(np.float32) / 255, [
+        (mode, color, mask[where]) for color, mask, (_, _, mode) in zip(colors, masks, layers)])
+
+    result, white = [], prefix + "_fix_white.png"
+    for mode, color in fixes:
+        values = np.full((height, width, 3), 255, np.uint8)
+        values[where] = np.rint(color * 255)
+        path = "{}_fix_{}.png".format(prefix, mode.lower())
+        save_png(QImage(values.tobytes(), width, height, width * 3, QImage.Format.Format_RGB888), path)
+        result.append((mode, path, white))
+    if fixes:
+        blank = np.full((height, width), 255, np.uint8)
+        save_png(QImage(blank.tobytes(), width, height, width, QImage.Format.Format_Grayscale8), white)
+    return result
+
+
+def fix_size(width, height, limit):
+    scale = min(1.0, limit / max(width, height))
+    return max(1, int(width * scale)), max(1, int(height * scale))
+
+
 def _match_krita(session, layers, limit):
-    """Ajoute à ``layers`` (voir ``_uv_message``) un ou deux calques au-dessus, en Multiply et Divide, pour retrouver
-    l'image vue dans Krita : Painter ne mélange pas les couleurs comme lui (``blend_fix.py``). Seulement s'il y a des
-    modes de fusion. Calculé à ``limit`` pixels au plus.
+    """Ajoute à ``layers`` (voir ``_uv_message``) les calques de ``color_fixes``, seulement s'il y a des modes de fusion.
+    Calculé à ``limit`` pixels au plus.
 
     La texture de départ est celle du document Krita, pas celle du projet : la relire demanderait un export à chaque
     envoi. Renvoie (calques, avertissement pour le log) : sans numpy ou en cas d'erreur, les calques partent sans
@@ -605,49 +655,15 @@ def _match_krita(session, layers, limit):
     if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or CHANNELS[_session_channel(session)].gray:
         return layers, ""
     try:
-        np = load_numpy()
-        from . import blend_fix  # pylint: disable=import-outside-toplevel
-        scale = min(1.0, limit / max(session["width"], session["height"]))
-        width, height = (max(1, int(session[side] * scale)) for side in ("width", "height"))
-
-        def pixels(path, channels, where=None):
-            image = QImage(path)
-            if image.isNull():
-                raise BridgeError(tr("Unreadable image: {}").format(path))
-            values = qimage_to_rgba(np, image, width, height)[..., :channels]
-            return (values if where is None else values[where]).astype(np.float32) / 255
-
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:  # lire un PNG 8K prend une demi-seconde
-            masks = list(pool.map(lambda layer: pixels(layer[1], 1), layers))
-            where = np.any([mask[..., 0] > 0 for mask in masks], axis=0)
-            if not where.any():
-                return layers, ""
-            colors = list(pool.map(lambda layer: pixels(layer[0], 3, where), layers))
-        key = session["session_id"], width, height
-        base = _base_cache.get(key)  # un aperçu Live peut vider le cache pendant ce calcul
-        if base is None:  # un document 8K est long à relire après chaque trait
-            path = os.path.join(storage.session_dir(session["session_id"]),
-                                CHANNELS[_session_channel(session)].export + ".png")
-            base = (pixels(path, 3) * 255).astype(np.uint8)
-            _base_cache.clear()
-            _base_cache[key] = base
-        fixes = blend_fix.corrections(base[where].astype(np.float32) / 255, [
-            (item["krita"], color, mask[where]) for color, mask, (_, _, item) in zip(colors, masks, layers)])
-
+        size = fix_size(session["width"], session["height"], limit)
+        base_path = os.path.join(storage.session_dir(session["session_id"]),
+                                 CHANNELS[_session_channel(session)].export + ".png")
         # Début du nom gardé : le nettoyage reconnaît ces fichiers comme ceux de l'envoi.
-        prefix, result = layers[0][0][:-4], list(layers)
-        white = prefix + "_fix_white.png"
-        for mode, color in fixes:
-            values = np.full((height, width, 3), 255, np.uint8)
-            values[where] = np.rint(color * 255)
-            path = "{}_fix_{}.png".format(prefix, mode.lower())
-            save_png(QImage(values.tobytes(), width, height, width * 3, QImage.Format.Format_RGB888), path)
-            result.append((path, white, {"ids": ["fix/" + mode], "name": "fix/" + mode, "blend": mode,
-                                         "label": "match Krita, " + mode, "size": (width, height)}))
-        if fixes:
-            blank = np.full((height, width), 255, np.uint8)
-            save_png(QImage(blank.tobytes(), width, height, width, QImage.Format.Format_Grayscale8), white)
-        return result, ""
+        fixes = color_fixes(base_path, [(color, mask, item["krita"]) for color, mask, item in layers], size,
+                            layers[0][0][:-4])
+        return layers + [(path, white, {"ids": ["fix/" + mode], "name": "fix/" + mode, "blend": mode,
+                                        "label": "match Krita, " + mode, "size": size})
+                         for mode, path, white in fixes], ""
     except Exception as exc:  # pylint: disable=broad-except
         return layers, "Colors not matched to Krita: {}".format(exc)
 
@@ -884,13 +900,49 @@ def _use_raw_values(source):
         ", ".join(map(str, available))))
 
 
+def _group_position(layer_key, layers, stack, channel):
+    """Où créer un calque sans voisin : en haut du dossier de sa session, créé au premier envoi.
+
+    Hors dossier si la session a déjà des calques ailleurs (projet d'avant les dossiers, ou calques sortis par
+    l'utilisateur) : l'API ne sait pas les déplacer, et ils doivent rester ensemble."""
+    root = sp.layerstack.InsertPosition.from_textureset_stack(stack)
+    group_key = layer_key.split("#")[0]
+    metadata = sp.project.Metadata(METADATA_CONTEXT)
+    groups = metadata.get("groups") or {}
+    group = _find_node(groups.get(group_key))
+    if group is None:
+        if any(key.split("#")[0] == group_key and _find_node(entry.get("layer")) is not None
+               for key, entry in layers.items()):
+            return root
+        group = sp.layerstack.insert_group(root)
+        group.set_name(storage.group_name(session_of_layer(layer_key), "/" in layer_key))
+        groups[group_key] = int(group.uid())
+        metadata.set("groups", groups)
+    # Un dossier est en Normal par défaut : les modes de ses calques n'agiraient pas sur ce qu'il y a dessous.
+    # Un autre mode choisi par l'utilisateur est gardé.
+    if group.get_blending_mode(channel) == sp.layerstack.BlendingMode.Normal:
+        group.set_blending_mode(sp.layerstack.BlendingMode.Passthrough, channel)
+    return sp.layerstack.InsertPosition.inside_node(group, sp.layerstack.NodeStack.Substack)
+
+
+def delete_empty_group(group_key):
+    """Supprime le dossier d'une session s'il ne contient plus rien."""
+    metadata = sp.project.Metadata(METADATA_CONTEXT)
+    groups = metadata.get("groups") or {}
+    group = _find_node(groups.get(group_key))
+    if group is not None and not group.sub_layers():
+        sp.layerstack.delete_node(group)
+        del groups[group_key]
+        metadata.set("groups", groups)
+
+
 def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, mask_res, blend_mode="Normal",
                channel_id=DEFAULT_CHANNEL, digest=None, below=None, anchor=None, identity=None, settings=None):
     """Crée ou met à jour le fill layer ``layer_key`` avec ces deux ressources. ``digest`` : voir
     ``_already_applied`` ; None pour un aperçu.
 
     Pour un calque à créer : ``below``, clé du calque juste en dessous ; sinon ``anchor``, identifiant du calque juste
-    au-dessus ; sinon en haut de la pile. ``settings`` : réglages à lui redonner. ``identity`` : voir ``_uv_layers``."""
+    au-dessus ; sinon voir ``_group_position``. ``settings`` : réglages à lui redonner. ``identity`` : voir ``_uv_layers``."""
     layers = _stored_layers()
     under = _find_node(layers.get(below, {}).get("layer"))
     over = _find_node(anchor)
@@ -909,7 +961,7 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
             elif over is not None:
                 position = sp.layerstack.InsertPosition.below_node(over)
             else:
-                position = sp.layerstack.InsertPosition.from_textureset_stack(stack)
+                position = _group_position(layer_key, layers, stack, channel)
             layer = sp.layerstack.insert_fill(position)
             layer.set_name(layer_name)
             layer.active_channels = {channel}

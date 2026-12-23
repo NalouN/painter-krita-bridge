@@ -17,12 +17,14 @@ import substance_painter as sp
 
 from . import blend_modes, obj_uv, ora, orbit, storage
 from .texts import tr
-from .uv_paintover import (BridgeError, MAX_LAYERS, PAINT_GROUP_NAME, _empty_image, _export_mesh_obj, _png_bytes,
-                           apply_texture, check_ready, checked_image, deferred_done, deferred_sends, delete_layers,
-                           layer_exists, load_numpy, message_layers, new_session, open_in_krita, prepare_texture,
+from .uv_paintover import (CHANNELS, DEFAULT_CHANNEL, FIX_SIZE, BridgeError, MAX_LAYERS, PAINT_GROUP_NAME,
+                           _empty_image, _export_channel, _export_mesh_obj, _png_bytes, apply_texture, check_ready,
+                           checked_image, color_fixes, deferred_done, deferred_sends, delete_empty_group,
+                           delete_layers, fix_size, layer_exists, load_numpy, message_layers, new_session, open_in_krita, prepare_texture,
                            qimage_to_rgba, run_send, safe_name, save_png, session_for_message)
 
 LAYER_NAME = "Krita View Paint Over"
+FIX_INDEX = MAX_LAYERS - 2  # numéros des deux calques « match Krita », toujours au-dessus des autres
 CHECK_COLOR = QColor(255, 60, 200)
 WIRE_COLOR = QColor(80, 255, 140)
 WIRE_ZBUFFER_MAX = 900  # taille max (px) du z-buffer servant à cacher les arêtes masquées
@@ -770,6 +772,7 @@ def _build_view_session(krita_path, port, scale, rect, viewport_desc, capture):
         "targets": targets,
         "viewport_widget": viewport_desc,
     })
+    _export_bases(session)
     open_in_krita(session, ora_path, krita_path)
     return ora_path
 
@@ -786,9 +789,54 @@ def _layer_key(session, target, index):
     return key + "#{}".format(index) if index else key
 
 
+def _base_path(session, target):
+    return os.path.join(storage.session_dir(session["session_id"]),
+                        "base_{}.png".format(safe_name(target["texture_set"])))
+
+
+def _export_bases(session):
+    """Exporte la Base Color de chaque texture set, sur laquelle ``_match_krita`` calcule les couleurs vues dans Krita.
+
+    Rien si elle existe déjà, ou si le paint over est déjà dans le projet : il serait compté deux fois. Un échec
+    n'empêche pas de peindre : il va dans le log, et le premier envoi réessaie."""
+    for target in session["targets"]:
+        path = _base_path(session, target)
+        if os.path.exists(path) or any(layer_exists(_layer_key(session, target, i)) for i in range(MAX_LAYERS)):
+            continue
+        try:
+            size = min(FIX_SIZE, max(target["width"], target["height"]))
+            os.replace(_export_channel(CHANNELS[DEFAULT_CHANNEL], target["texture_set"], os.path.dirname(path), size),
+                       path)
+        except Exception as exc:  # pylint: disable=broad-except
+            sp.logging.warning("[Krita Bridge] Could not export the Base Color of '{}', used to match Krita's "
+                               "colors: {}".format(target["texture_set"], exc))
+
+
+def _match_krita(session, target, items, krita_modes):
+    """Calques « match Krita » d'un texture set (voir ``color_fixes``), sous la même forme que ``items`` (voir
+    ``_project``). Renvoie (calques, avertissement pour le log)."""
+    if all(item[3] == "Normal" for item in items) or items[-1][0] >= FIX_INDEX:
+        return [], ""
+    base_path = _base_path(session, target)
+    if not os.path.exists(base_path):
+        return [], ("Colors not matched to Krita on '{0}': its original Base Color is missing. Delete the '{1}' layers in "
+                    "Painter, then send again.".format(target["texture_set"], LAYER_NAME))
+    try:
+        size = fix_size(target["width"], target["height"], FIX_SIZE)
+        prefix = os.path.join(os.path.dirname(base_path), "projected_" + safe_name(target["texture_set"]))
+        fixes = color_fixes(base_path, [(images["color"], images["mask"], krita_modes[index])
+                                        for index, images, _, _ in items], size, prefix)
+        return [(FIX_INDEX + (mode == "Divide"),
+                 prepare_texture(session["session_id"], target["texture_set"], *size, path, white, mode,
+                                 "_fix_" + mode.lower()), size[0], mode) for mode, path, white in fixes], ""
+    except Exception as exc:  # pylint: disable=broad-except
+        return [], "Colors not matched to Krita on '{}': {}".format(target["texture_set"], exc)
+
+
 def _project(session, layers, factor, check):
     """Projette chaque image de ``layers`` (``[(chemin, mode Krita)]``, de bas en haut) sur les texture sets, et écrit les
-    images à importer. ``factor`` : voir ``projection_scale``. Renvoie ((images, tailles idéales, modes inconnus), "").
+    images à importer. ``factor`` : voir ``projection_scale``. Renvoie ((images, tailles idéales, modes inconnus),
+    avertissement pour le log).
 
     Sans l'API de Painter : tourne dans un thread. ``check()`` l'interrompt si le résultat ne sert plus."""
     np = load_numpy()
@@ -806,12 +854,13 @@ def _project(session, layers, factor, check):
 
     # Tout projeter avant de toucher au projet : une erreur ne laisse pas un résultat partiel.
     projected = {}  # numéro du texture set -> [(numéro de calque, images à importer, largeur, mode)]
-    ideals, unknown = {}, set()
+    ideals, unknown, krita_modes = {}, set(), {}
     for index, (image_path, krita_mode) in enumerate(layers):
         mode = blend_modes.painter_mode(krita_mode)
         if mode is None:
             unknown.add(krita_mode)
-            mode = "Normal"
+            mode = krita_mode = "Normal"
+        krita_modes[index] = krita_mode
         image = QImage(image_path)
         if image.isNull():
             raise BridgeError(tr("Unreadable image: {}").format(image_path))
@@ -841,7 +890,13 @@ def _project(session, layers, factor, check):
                 _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
     if not projected:
         raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
-    return (projected, ideals, unknown), ""
+    warnings = []
+    for t_index, items in projected.items():
+        check()
+        fixes, warning = _match_krita(session, session["targets"][t_index], items, krita_modes)
+        items += fixes
+        warnings += [warning] if warning else []
+    return (projected, ideals, unknown), " ".join(warnings)
 
 
 def _apply(session, result):
@@ -855,13 +910,18 @@ def _apply(session, result):
         if stale:
             delete_layers([_layer_key(session, target, i) for i in sorted(stale)])
         if not items:
+            delete_empty_group(_layer_key(session, target, 0))
             continue
+        below = None
         for index, images, _, mode in items:
-            name = LAYER_NAME if mode == "Normal" else "{} ({})".format(LAYER_NAME, mode)
-            apply_texture(session["session_id"], _layer_key(session, target, index),
-                          target["texture_set"], target["stack"], images, name, blend_mode=mode)
+            key, is_fix = _layer_key(session, target, index), index >= FIX_INDEX
+            label = "match Krita, " + mode if is_fix else mode
+            name = LAYER_NAME if mode == "Normal" else "{} ({})".format(LAYER_NAME, label)
+            apply_texture(session["session_id"], key, target["texture_set"], target["stack"], images, name,
+                          blend_mode=mode, options={"below": below} if is_fix else None)
+            below = key
         label = target["texture_set"]
-        modes = [item[3] for item in items if item[3] != "Normal"]
+        modes = [item[3] for item in items if item[3] != "Normal" and item[0] < FIX_INDEX]
         if modes:
             label += " [{}]".format(", ".join(modes))
         proj_w, ideal = max(item[2] for item in items), ideals[t_index]
@@ -896,6 +956,8 @@ def handle_return(message, done):
     if not session.get("alignment"):  # ancienne session : l'alignement se calcule avec l'API de Painter
         session["alignment"] = load_scene_mesh(
             os.path.join(storage.session_dir(session["session_id"]), "mesh.obj"))[1]
+    if any(blend_modes.painter_mode(mode) not in (None, "Normal") for _, mode in layers):
+        _export_bases(session)
     factor = projection_scale()
     run_send(message, session, lambda check: _project(session, layers, factor, check),
              lambda result: _apply_or_defer(session, result), done)

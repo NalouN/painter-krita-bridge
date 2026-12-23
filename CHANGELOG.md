@@ -4,9 +4,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+- Painter layers are grouped in one folder per Krita document, named with its type and date, e.g. *Krita 3D View (2026-12-23
+  13:47)*. You can rename, color, move or collapse the folder: it is reused by the next sends. Documents that already have layers in
+  Painter keep them where they are.
+
 ### Fixed
 - Krita: everything visible in the `PaintOver` group is now sent, whatever the layer names. A painted copy of a reference layer
   that kept its name, e.g. `Base Color (Painter)`, was silently left out.
+- 3D view: layers with blending modes (*Color*, *Multiply*...) now mix in Painter the way they do in Krita, with the same *match
+  Krita* layers as in UV and *Live*. For a document opened before this version, delete its *Krita View Paint Over* layers in
+  Painter, then send again.
 
 ## 0.3.4 - 2026-12-22
 

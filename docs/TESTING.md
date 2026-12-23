@@ -35,6 +35,10 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
       Krita : l'ordre change dans Painter et chacun garde son opacité. Pareil en Live, et en masquant puis réaffichant un calque.
 - [ ] Du gris en mode Saturation, une couleur vive en mode Color et un trait Normal très doux : même rendu dans les deux
       logiciels (Painter en vue Base Color), grâce aux calques **match Krita**. Essayer aussi en Live.
+- [ ] Chaque document Krita a son dossier dans Painter (UV et vue 3D). Le renommer, le colorer et le replier, puis renvoyer :
+      rien ne change, à part les calques à l'intérieur. Un mode Color a le même effet que sans dossier.
+- [ ] Vue 3D : un trait Normal opaque, un trait Color par-dessus, puis un trait Normal : même rendu dans les deux logiciels
+      (Painter en vue Base Color), et les calques **match Krita** sont au-dessus des autres. Renvoyer après un calque de plus.
 - [ ] Un texture set en UDIM affiche le message d'erreur sans planter.
 
 ### Roughness (UV)

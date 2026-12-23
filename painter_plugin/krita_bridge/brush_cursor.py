@@ -11,7 +11,8 @@ import substance_painter as sp
 
 from .uv_paintover import _find_node, _stored_layers
 
-# Sélection à remettre : {"project", "nodes": [uid], "type": SelectionType ou None, "layer": uid du calque Krita}
+# Sélection à remettre : {"project", "nodes": [uid], "type": SelectionType ou None, "layer": uid du calque Krita,
+# "group": uid de son dossier s'il était replié}
 _saved = {}
 
 
@@ -43,6 +44,21 @@ def _selection_type(nodes):
         return None  # un effet n'a pas de partie sélectionnée
 
 
+def _collapsed_group(layer):
+    """Dossier replié qui contient ce calque, ou None : le sélectionner va le déplier."""
+    try:
+        group = layer.get_parent()
+        return int(group.uid()) if group is not None and group.is_collapsed() else None
+    except Exception:  # pylint: disable=broad-except
+        return None  # calque hors d'un dossier
+
+
+def _collapse(uid):
+    group = _find_node(uid) if uid is not None else None
+    if group is not None:
+        group.set_collapsed(True)
+
+
 def hide():
     """Sélectionne un calque de Krita, sauf si l'utilisateur est dans Painter. Simple confort : jamais d'erreur."""
     if QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
@@ -62,12 +78,13 @@ def hide():
             layer = _find_node(uid)
             if layer is None:
                 continue
+            group = _collapsed_group(layer)
             try:
                 sp.layerstack.set_selected_nodes([layer])
             except ValueError:
                 continue  # calque d'un autre texture set
             _saved.clear()
-            _saved.update(before, layer=uid)
+            _saved.update(before, layer=uid, group=group)
             return
     except Exception as exc:  # pylint: disable=broad-except
         sp.logging.warning("[Krita Bridge] Could not hide the Painter brush: {}".format(exc))
@@ -91,5 +108,6 @@ def restore():
             sp.layerstack.set_selected_nodes(nodes)
             if len(nodes) == 1 and saved["type"] is not None:
                 sp.layerstack.set_selection_type(nodes[0], saved["type"])
+        _collapse(saved.get("group"))
     except Exception as exc:  # pylint: disable=broad-except
         sp.logging.warning("[Krita Bridge] Could not restore the layer selection: {}".format(exc))

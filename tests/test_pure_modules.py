@@ -437,9 +437,14 @@ class StorageTests(unittest.TestCase):
 
     def test_unused_documents(self):
         self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990}, saved=False)))
+        self.assertTrue(storage.is_unused(self._session({"mesh.obj": 990, "base_Riffle_Tree.png": 990}, saved=False)))
         self.assertFalse(storage.is_unused(self._session({})))
         for name in ("krita_live_4.png", "krita_return_4.png", "copie.kra", ".uv_paintover_TS.ora-autosave.kra", "notes.txt"):
             self.assertFalse(storage.is_unused(self._session({name: 1000}, saved=False)), name)
+
+    def test_group_name(self):
+        self.assertEqual(storage.group_name("20261223-134704-f1b255", True), "Krita 3D View (2026-12-23 13:47)")
+        self.assertEqual(storage.group_name("ancien", False), "Krita UV")
 
     @unittest.skipUnless(os.name == "nt", "verrouillage de fichiers Windows")
     def test_open_document_stays_usable(self):
