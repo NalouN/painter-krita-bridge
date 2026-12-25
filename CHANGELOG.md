@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 ### Added
 - Painter layers are grouped in one folder per Krita document, named with its type and date, e.g. *Krita 3D View (2026-12-23
   13:47)*. You can rename, color, move or collapse the folder: it is reused by the next sends. Documents that already have layers in
