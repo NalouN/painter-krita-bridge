@@ -100,8 +100,8 @@ Painter s'ouvre dans sa propre fenêtre quand un document s'ouvre dans Krita. Po
 
 ### 3D View Paint Over
 
-1. Dans Painter, passe en **vue 3D seule** (pas de split 2D/3D), cadre ton modèle, puis clique sur
-   **3D View Paint Over → Krita**. Les petits texture sets passent quelques secondes en 4K pour une capture plus
+1. Dans Painter, cadre ton modèle dans la vue 3D, puis clique sur **3D View Paint Over → Krita**. Le split 2D/3D
+   marche aussi, et si la vue 3D est cachée, Painter l'affiche tout seul. Les petits texture sets passent quelques secondes en 4K pour une capture plus
    nette, puis reviennent à leur résolution d'origine.
 2. Dans le panneau de Krita, coche **Afficher le contrôle d'alignement** : le contour rose doit tomber pile sur ton
    modèle. Sinon, voir la

@@ -27,10 +27,10 @@ FRENCH = {
         "Ouvre dans Krita le canal choisi du texture set actif, avec ses UV.\n"
         "Peins sur n'importe quel calque dans Krita, puis fais Ctrl+S ou clique sur 'Envoyer vers Painter'.",
     "Captures the 3D view as displayed and opens it in Krita.\n"
-    "Switch to the 3D view only (no 2D/3D split) before clicking.\n"
+    "Painter switches to the 3D view by itself if it is hidden.\n"
     "The paint-over is projected onto every visible texture set.":
         "Capture la vue 3D telle qu'elle est affichée et l'ouvre dans Krita.\n"
-        "Passe en vue 3D seule (pas de split 2D/3D) avant de cliquer.\n"
+        "Painter passe tout seul en vue 3D si elle est cachée.\n"
         "Le paint over est reprojeté sur tous les texture sets visibles.",
     "Path to krita.exe":
         "Chemin vers krita.exe",
@@ -171,6 +171,12 @@ FRENCH = {
         "Actuelle",
     "Texture (capture)":
         "Texture (capture)",
+    "Painter's 3D view could not be shown. Go back to the painting mode, choose \"3D only\" in the layout menu above "
+    "Painter's view (F2), then try again.":
+        "Impossible d'afficher la vue 3D de Painter. Reviens au mode peinture, choisis « 3D only » dans le menu de "
+        "disposition au-dessus de la vue de Painter (F2), puis réessaie.",
+    "Showing the 3D view for the capture...":
+        "Affichage de la vue 3D pour la capture...",
     "Switching textures to high resolution for the capture...":
         "Texture en haute résolution le temps de la capture...",
     "Painter error: {}":

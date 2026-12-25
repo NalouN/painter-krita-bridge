@@ -33,9 +33,14 @@ WIRE_ZBUFFER_MAX = 900  # taille max (px) du z-buffer servant à cacher les arê
 VIEWPORT_CLASSES = ("QWindowContainer", "QOpenGLWidget", "QQuickWidget", "QVulkanWindow")
 VIEWPORT_NAME_HINTS = ("viewport", "view3d", "3dview", "renderview", "scene")
 
-LAYOUT_SELECTOR, UNDOCK_ACTION = "layout-selector", "Layout3DUndock"  # noms internes dans Painter 12.2
+# Noms internes dans Painter 12.2, et texte anglais des entrées du menu de disposition.
+LAYOUT_SELECTOR, VIEWER_3D, VIEWER_2D = "layout-selector", "Viewer3D", "TextureViewer"
+UNDOCK_ENTRY = ("Layout3DUndock", "Open 3D in window")
+ONLY_3D_ENTRY = ("Layout3DOnly", "3D only")
 UNDOCK_FAILED = tr("The 3D view could not be undocked. Open it in a window from the layout menu above "
                    "Painter's view.")
+VIEW_NOT_SHOWN = tr("Painter's 3D view could not be shown. Go back to the painting mode, choose \"3D only\" in the "
+                    "layout menu above Painter's view (F2), then try again.")
 
 MAX_PROJECTION_SIZE = 8192
 MAX_DOCUMENT_SIZE = 8192  # plus grand côté du document Krita en vue 3D
@@ -149,8 +154,8 @@ def _detached_view():
             rendered = _has_native_child(int(top.winId()))
             described.append("{} title='{}' rendered={} names={}".format(
                 _describe(top), title, rendered, sorted(n for n in names if n)[:20]))
-            is_3d = "Viewer3D" in names or "3D Viewport" in title
-            if not is_3d and ("TextureViewer" in names or "2D Viewport" in title):
+            is_3d = VIEWER_3D in names or "3D Viewport" in title
+            if not is_3d and (VIEWER_2D in names or "2D Viewport" in title):
                 continue
             if is_3d or rendered:
                 found.append((is_3d, top))
@@ -162,14 +167,14 @@ def _detached_view():
     return max(found, key=lambda f: f[0])[1] if found else None
 
 
-def _is_undock(name, text, data=None):
+def _is_entry(entry, name, text, data=None):
     # Nom interne d'abord : le texte dépend de la langue de Painter.
-    return (name == UNDOCK_ACTION or isinstance(data, str) and data == UNDOCK_ACTION
-            or text.replace("&", "").strip() == "Open 3D in window")
+    return (name == entry[0] or isinstance(data, str) and data == entry[0]
+            or text.replace("&", "").strip() == entry[1])
 
 
-def _undock_from(widget, seen):
-    """Déclenche l'entrée « Open 3D in window » si ``widget`` la contient. Renvoie True si c'est fait.
+def _trigger_from(widget, entry, seen):
+    """Déclenche ``entry`` (menu de disposition) si ``widget`` la contient. Renvoie True si c'est fait.
 
     Chaque entrée est lue et déclenchée tout de suite, sans être gardée : PySide invalide les objets
     enfants dès que l'objet Python de leur parent est libéré."""
@@ -179,16 +184,16 @@ def _undock_from(widget, seen):
         menu = widget.menu() if isinstance(widget, (QToolButton, QPushButton)) else None
         if menu is not None:
             menu.aboutToShow.emit()  # menu peut-être rempli seulement à l'ouverture
-            if _undock_from(menu, seen):
+            if _trigger_from(menu, entry, seen):
                 return True
         if isinstance(widget, QComboBox):
             for index in range(widget.count()):
                 seen.append("item '{}' data={!r}".format(widget.itemText(index), widget.itemData(index)))
-                if _is_undock("", widget.itemText(index), widget.itemData(index)):
+                if _is_entry(entry, "", widget.itemText(index), widget.itemData(index)):
                     widget.setCurrentIndex(index)
                     widget.activated.emit(index)
                     return True
-    if isinstance(widget, QAbstractButton) and _is_undock(widget.objectName(), widget.text()):
+    if isinstance(widget, QAbstractButton) and _is_entry(entry, widget.objectName(), widget.text()):
         if widget.isEnabled():
             widget.click()
             return True
@@ -200,7 +205,7 @@ def _undock_from(widget, seen):
             if is_selector or "3D" in text or "2D" in text or "ayout" in name:
                 seen.append("action '{}' '{}' enabled={} in {}".format(name, text, action.isEnabled(),
                                                                      _describe(widget)))
-            if _is_undock(name, text, action.data()) and action.isEnabled():
+            if _is_entry(entry, name, text, action.data()) and action.isEnabled():
                 action.trigger()
                 return True
         except RuntimeError:
@@ -208,10 +213,9 @@ def _undock_from(widget, seen):
     return False
 
 
-def undock_view():
-    """Détache la vue 3D comme le menu « Open 3D in window » de Painter. L'API n'a pas de fonction pour ça."""
-    if _detached_view() is not None:
-        return
+def _trigger_layout(entry):
+    """Choisit ``entry`` dans le menu de disposition de Painter (l'API n'a pas de fonction pour ça).
+    Renvoie False si l'entrée est introuvable."""
     seen = []
     # Le sélecteur de disposition d'abord, puis tout le reste.
     for selector_only in (True, False):
@@ -219,18 +223,56 @@ def undock_view():
             try:
                 if not _alive(widget) or (widget.objectName() == LAYOUT_SELECTOR) != selector_only:
                     continue
-                if _undock_from(widget, seen):
-                    sp.logging.info("[Krita Bridge] 3D view undocked from {}".format(_describe(widget)))
-                    return
+                source = _describe(widget)  # avant : le widget peut disparaître avec l'ancienne disposition
+                if _trigger_from(widget, entry, seen):
+                    sp.logging.info("[Krita Bridge] Layout '{}' chosen from {}".format(entry[0], source))
+                    return True
             except RuntimeError:
                 continue  # widget détruit pendant le parcours
-    sp.logging.warning("[Krita Bridge] Undock action not found. Seen: {}".format(
-        "; ".join(dict.fromkeys(seen)) or "nothing"))
-    raise BridgeError(UNDOCK_FAILED)
+    sp.logging.warning("[Krita Bridge] Layout '{}' not found. Seen: {}".format(
+        entry[0], "; ".join(dict.fromkeys(seen)) or "nothing"))
+    return False
+
+
+def undock_view():
+    """Détache la vue 3D, comme le menu « Open 3D in window » de Painter."""
+    if _detached_view() is None and not _trigger_layout(UNDOCK_ENTRY):
+        raise BridgeError(UNDOCK_FAILED)
 
 
 def _global_rect(widget):
     return QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+
+
+def _docked_view():
+    """``(rect global, description)`` de la vue 3D dans la fenêtre principale, seule ou à côté de la vue 2D.
+    None si elle est cachée, réduite à presque rien, ou si Painter la nomme autrement."""
+    main = sp.ui.get_main_window()  # à garder : sans cette variable, PySide invalide aussitôt ``central``
+    central = main.centralWidget()
+    if central is None or not _alive(central):
+        return None
+    for w in central.findChildren(QWidget, VIEWER_3D):
+        try:
+            if _alive(w) and w.isVisible() and w.width() >= 200 and w.height() >= 150:
+                return _global_rect(w), _describe(w)
+        except RuntimeError:
+            continue  # widget détruit pendant le parcours
+    return None
+
+
+def _view_hidden():
+    """Vrai si la vue 3D n'est pas à l'écran (2D seule). Faux si Painter ne nomme pas ses vues comme sur 12.2 :
+    on ne sait pas, et ``find_viewport_rect`` cherche autrement."""
+    if _detached_view() is not None or _docked_view() is not None:
+        return False
+    main = sp.ui.get_main_window()
+    if main.findChildren(QWidget, VIEWER_3D):
+        return True
+    return any(_alive(w) and w.isVisible() for w in main.findChildren(QWidget, VIEWER_2D))
+
+
+def _in_edition_mode():
+    return sp.ui.get_current_mode() == sp.ui.UIMode.Edition
 
 
 def find_viewport_rect():
@@ -243,7 +285,11 @@ def find_viewport_rect():
     if detached is not None:
         desc = "detached window " + _describe(detached)
         return _global_rect(detached), desc, [desc]
+    docked = _docked_view()
+    if docked is not None:
+        return docked[0], docked[1], [docked[1]]
 
+    # Autre version de Painter : recherche par type de rendu.
     main = sp.ui.get_main_window()
     central = main.centralWidget()
     central_rect = None
@@ -551,7 +597,74 @@ class _DeferredCapture:
         self.on_capture(capture, error)
 
 
-_pending_capture = None
+class _ViewSwitch:
+    """Affiche la vue 3D (mode peinture, puis disposition « 3D only » si elle est cachée), puis appelle
+    ``on_ready(erreur)``. Painter change de disposition dans sa boucle d'événements et ne signale pas la fin : on
+    attend que la zone de la vue, puis son image, ne bougent plus."""
+    STEP_MS = 250
+    HIDDEN_S = 0.5    # la vue peut mettre un instant à revenir après un changement de mode
+    STABLE_S = 1.0
+    REDRAW_S = 5.0    # l'image bouge toujours (curseur, animation) : on continue quand même
+    MAX_STEPS = 60    # 15 s, sans compter le temps où Painter est figé
+
+    def __init__(self, on_ready):
+        self.on_ready = on_ready
+        self.changed = []  # même interface que _DeferredCapture : aucune résolution à remettre
+        self.layout_chosen = False
+        self.hidden_since = self.rect = self.rect_since = self.image = None
+        self.steps = 0
+        if not _in_edition_mode():
+            sp.logging.info("[Krita Bridge] Back to the painting mode for the capture.")
+            sp.ui.switch_to_mode(sp.ui.UIMode.Edition)
+        self.timer = QTimer()
+        self.timer.setInterval(self.STEP_MS)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start()
+
+    def _tick(self):
+        global _pending_capture  # pylint: disable=global-statement
+        error = None
+        try:
+            if not self._ready():
+                return
+        except Exception as exc:  # pylint: disable=broad-except
+            error = exc
+        self.timer.stop()
+        _pending_capture = None
+        self.on_ready(error)
+
+    def _keep_waiting(self):
+        """La vue n'est pas encore là, ou change de taille. Erreur si cela dure trop longtemps."""
+        if self.steps > self.MAX_STEPS:
+            main = sp.ui.get_main_window()
+            sp.logging.warning("[Krita Bridge] 3D view not ready: mode={}, last area={}, central area:\n  {}".format(
+                sp.ui.get_current_mode(), self.rect, "\n  ".join(_central_children(main.centralWidget(), 4)) or "empty"))
+            raise BridgeError(VIEW_NOT_SHOWN)
+        return False
+
+    def _ready(self):
+        now = time.monotonic()
+        self.steps += 1
+        if not _in_edition_mode():
+            return self._keep_waiting()
+        if _view_hidden():
+            self.rect = None
+            self.hidden_since = self.hidden_since or now
+            if not self.layout_chosen and now - self.hidden_since >= self.HIDDEN_S:
+                self.layout_chosen = True
+                if not _trigger_layout(ONLY_3D_ENTRY):
+                    raise BridgeError(VIEW_NOT_SHOWN)
+            return self._keep_waiting()
+        rect = find_viewport_rect()[0]
+        if rect != self.rect:
+            self.rect, self.rect_since, self.image = rect, now, None
+            return self._keep_waiting()
+        previous, self.image = self.image, capture_rect(rect)
+        waited = now - self.rect_since
+        return waited >= self.STABLE_S and (self.image == previous or waited >= self.REDRAW_S)
+
+
+_pending_capture = None  # _ViewSwitch, puis _DeferredCapture
 
 
 def cancel_pending_capture():
@@ -703,15 +816,16 @@ def _channel_image(mesh, cam, session):
         cam.width, cam.height, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
 
-def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=None, channel_id=DEFAULT_CHANNEL):
+def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=None, channel_id=DEFAULT_CHANNEL,
+                         on_status=lambda _text: None):
     """``scale`` : agrandissement du document Krita par rapport au viewport (1, 2, 3, 4).
     La capture est agrandie comme référence ; on peint ainsi plus finement que l'écran.
     ``capture_size`` : résolution (plus grand côté) des texture sets pendant la capture, remise
     ensuite comme avant ; None : résolution actuelle. ``channel_id`` : clé de ``CHANNELS``, le canal à peindre.
 
-    Renvoie le chemin du .ora. Si les texture sets doivent changer de résolution, la capture
-    est différée (Painter doit recalculer) : renvoie None et appelle ``on_done(ora_path, erreur)``
-    plus tard."""
+    Renvoie le chemin du .ora. Si Painter doit d'abord afficher la vue 3D, ou si les texture sets doivent
+    changer de résolution, la capture est différée : renvoie None et appelle ``on_done(ora_path, erreur)``
+    plus tard. ``on_status(texte)`` annonce chaque attente."""
     global _pending_capture  # pylint: disable=global-statement
     load_numpy()
     check_ready(krita_path)
@@ -721,6 +835,30 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     if channel_id != DEFAULT_CHANNEL and not any(_has_channel(ts, channel_id) for ts in sp.textureset.all_texture_sets()):
         raise BridgeError(tr("No texture set has a {} channel.").format(CHANNELS[channel_id].label))
 
+    capture_args = (krita_path, port, scale, capture_size, on_done, channel_id, on_status)
+    if on_done is None or _in_edition_mode() and not _view_hidden():
+        return _capture_view(*capture_args)
+
+    def on_ready(error):
+        ora_path = None
+        if error is None:
+            try:
+                ora_path = _capture_view(*capture_args)
+                if ora_path is None:
+                    return  # la capture en haute résolution appellera on_done
+            except Exception as exc:  # pylint: disable=broad-except
+                error = exc
+        on_done(ora_path, error)
+
+    on_status(tr("Showing the 3D view for the capture..."))
+    _pending_capture = _ViewSwitch(on_ready)
+    return None
+
+
+def _capture_view(krita_path, port, scale, capture_size, on_done, channel_id, on_status):
+    """Suite de ``start_view_paintover`` une fois la vue 3D affichée."""
+    global _pending_capture  # pylint: disable=global-statement
+    check_ready(krita_path)  # le projet a pu être fermé pendant l'attente
     rect, viewport_desc, candidates = find_viewport_rect()
     sp.logging.info("[Krita Bridge] 3D view candidates:\n"
                     "  " + "\n  ".join(candidates))
@@ -746,6 +884,7 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
             except Exception:
                 _restore_resolutions(changed)
                 raise
+            on_status(tr("Switching textures to high resolution for the capture..."))
             return None
     return _build_view_session(*session_args, capture_rect(rect))
 

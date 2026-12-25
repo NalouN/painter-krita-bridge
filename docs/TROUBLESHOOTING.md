@@ -47,7 +47,8 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Painter only has a preview of your painting` | Krita was closed while Painter was closed or busy. If Krita asks, save the document. Then reopen it with the same Paint Over button and press Ctrl+S. |
 | Painter cannot save the project (`can't move project file` in its log), or crashes while saving | With version 0.3.3 or older, Krita keeps the project file locked when it was opened from Painter: update the plugin, or close Krita before saving. After a crash, look next to the project for `<project>.spp.tmpsave` and the `_autosave_` files: copy the most recent one, and rename the copy so that it ends in `.spp`. |
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
-| `3D view not found` / wrong capture | Switch to the 3D view only (no 2D/3D split). The candidates are listed in the log (`3D view candidates`). |
+| `Painter's 3D view could not be shown` | Painter could not switch to the 3D view by itself. Leave the Baking or Rendering (Iray) mode, press F2 (*3D only*), then click again. |
+| `3D view not found` / wrong capture | Switch to the 3D view only (F2). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
 | `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |

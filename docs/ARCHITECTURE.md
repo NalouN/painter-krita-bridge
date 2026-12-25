@@ -102,7 +102,10 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 ## Mode vue 3D
 
 1. Si l'utilisateur a détaché la vue 3D, `_detached_view()` la reconnaît à sa fenêtre sans titre contenant un rendu ;
-   les fenêtres séparées sont notées dans le log. Sinon, `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
+   les fenêtres séparées sont notées dans le log. Sinon, `_docked_view()` prend le widget `Viewer3D` de la zone centrale, y compris en split 2D/3D.
+   Si la vue 3D est cachée (2D seule), ou en mode Baking ou Rendering, `_ViewSwitch` repasse en mode peinture, choisit l'entrée
+   interne `Layout3DOnly` du menu de disposition, puis attend que la vue soit stable. La disposition n'est pas remise ensuite.
+   Si Painter ne nomme pas ses vues ainsi, `find_viewport_rect()` cherche la zone écran du rendu 3D : widgets et fenêtres natives de la zone centrale, classés
    par type de rendu puis par taille. À défaut, la zone centrale sans ses barres d'outils. Les candidats sont dans le log.
 2. Les texture sets de moins de 4K passent en 4K (`_raise_resolutions`). Painter ne signale pas la fin du recalcul :
    `_DeferredCapture` compare des captures successives et garde l'image quand le viewport est stable. Les résolutions

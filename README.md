@@ -96,8 +96,8 @@ window when a document opens in Krita. Move it to your other screen.
 
 ### 3D View Paint Over
 
-1. In Painter, switch to the **3D view only** (no 2D/3D split), frame your model and click
-   **3D View Paint Over → Krita**. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
+1. In Painter, frame your model in the 3D view and click **3D View Paint Over → Krita**. The 2D/3D split works too, and
+   if the 3D view is hidden, Painter switches to it by itself. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
    go back to their original resolution.
 2. In the Krita panel, tick **Show the alignment check**: the pink outline should match your model.
    If it doesn't, see [camera calibration](docs/CAMERA_CALIBRATION.md) (in French).

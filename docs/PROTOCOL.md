@@ -83,6 +83,9 @@ session arrive pendant la préparation, l'envoi est abandonné : `ok: true`, `Re
 `ok: true` avec un message de réussite. Si Painter est occupé, la réponse est aussi `ok: true` et
 l'application est différée (le résultat est alors écrit dans le log Painter).
 
+Pendant que Painter enregistre le projet, celui-ci est verrouillé : les quatre messages de peinture attendent la fin de
+l'enregistrement avant d'être contrôlés et appliqués, et la réponse arrive ensuite.
+
 ## Contrôles de sécurité (côté Painter)
 
 | Contrôle | Message d'erreur |

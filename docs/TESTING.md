@@ -109,6 +109,10 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 
 ### Mode vue 3D
 - [ ] La capture correspond au viewport (pas de barre d'outils, bonne taille).
+- [ ] Split 2D/3D, puis vues inversées (*Swap 3D/2D*) : seule la vue 3D est capturée, la disposition ne change pas, le contrôle
+      d'alignement colle, y compris en perspective avec une vue 3D plus haute que large.
+- [ ] 2D seule : Painter passe en 3D seule, puis capture. Avec « Texture (capture) » en 4K et en « Actuelle ».
+- [ ] Depuis Rendering (Iray) et Baking, si le panneau y est visible : retour au mode peinture, puis capture.
 - [ ] Le calque `Contrôle alignement` colle à la silhouette, en perspective **et** en orthographique.
 - [ ] Une caméra inclinée sur deux axes donne aussi une silhouette juste (ordre d'Euler).
 - [ ] « Texture (capture) » en 4K : la capture est nette et les texture sets retrouvent leur résolution.
@@ -162,6 +166,8 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Autre projet ouvert dans Painter : le message « n'est plus ouvert » s'affiche.
 - [ ] `python tools/fake_krita.py send --bad-token` → « Jeton de session invalide ».
 - [ ] Painter occupé (calcul en cours) : l'application est différée et le log l'indique.
+- [ ] Ctrl+S dans Krita, puis tout de suite dans Painter (gros projet) : pas de « The project is locked », la peinture
+  est appliquée après l'enregistrement.
 
 Avant de demander un test manuel, l'agent `bridge-reviewer` peut relire la modification et lancer les tests
 automatiques.

@@ -32,6 +32,9 @@ UV_RESOLUTIONS = [("Texture set", 0), ("2K", 2048), ("4K", 4096), ("8K", 8192)]
 DEFAULT_UV_RESOLUTION = 8192
 VIEW_DOCUMENTS = 5  # documents vue 3D proposés à la réouverture
 
+# Messages qui modifient le projet : ils attendent la fin d'un enregistrement.
+PAINT_ACTIONS = ("apply_uv_paintover", "apply_view_paintover", "live_uv_paintover", "live_view_paintover")
+
 # Couleurs lisibles sur le thème sombre de Painter.
 COLOR_OK, COLOR_WARNING, COLOR_MUTED = "#5fd3c7", "#ffa033", "#a5a5a5"
 
@@ -115,6 +118,13 @@ def _handle_message(message, reply):
     if action == "ping":
         reply(True, tr("Painter is connected."))
         return
+    if action in PAINT_ACTIONS:
+        uv_paintover.when_unlocked(lambda: _dispatch(action, message, reply))
+    else:
+        _dispatch(action, message, reply)
+
+
+def _dispatch(action, message, reply):
     # Ces actions répondent plus tard : les images sont préparées dans un thread.
     if action == "apply_uv_paintover":
         _receive(message, uv_paintover.handle_return, reply, tr("Receiving from Krita..."))
@@ -201,7 +211,7 @@ class BridgeWidget(QWidget):
 
         self.view_button = QPushButton("3D View Paint Over  \u2192  Krita")
         self.view_button.setToolTip(tr("Captures the 3D view as displayed and opens it in Krita.\n"
-                                       "Switch to the 3D view only (no 2D/3D split) before clicking.\n"
+                                       "Painter switches to the 3D view by itself if it is hidden.\n"
                                        "The paint-over is projected onto every visible texture set."))
         self.view_button.clicked.connect(self._on_view)
 
@@ -544,7 +554,8 @@ class BridgeWidget(QWidget):
         def start(krita, port, done):
             if open_existing is not None:
                 return open_existing(document, krita, port)
-            return view_paintover.start_view_paintover(krita, port, scale, capture, done, channel_id)
+            return view_paintover.start_view_paintover(krita, port, scale, capture, done, channel_id,
+                                                       lambda text: self.set_status(text, COLOR_WARNING))
 
         self._run(self.view_button, start)
 
@@ -594,10 +605,8 @@ class BridgeWidget(QWidget):
         except Exception as exc:  # pylint: disable=broad-except
             done(None, exc)
             return
-        if ora_path is None:
-            self.set_status(tr("Switching textures to high resolution for the capture..."), COLOR_WARNING)
-            return
-        done(ora_path, None)
+        if ora_path is not None:
+            done(ora_path, None)
 
 
 def _move_old_sessions():
@@ -628,6 +637,7 @@ def close_plugin():
     brush_cursor.stop()
     view_paintover.cancel_pending_capture()
     background.stop()
+    uv_paintover.cancel_waiting()
     uv_paintover.deferred_listener.clear()
     _receiving.clear()
     if _state["server"] is not None:

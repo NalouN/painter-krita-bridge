@@ -12,7 +12,7 @@ import tempfile
 import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 import substance_painter as sp
@@ -53,6 +53,10 @@ _pending = {}
 
 # Dernier message reçu de chaque session : un envoi encore en préparation ne doit pas remplacer un plus récent.
 _latest = {}
+
+# Fonctions en attente de la fin d'un enregistrement du projet, dans l'ordre. Voir ``when_unlocked``.
+_until_unlocked = []
+UNLOCK_POLL_MS = 100
 
 # Fonction du panneau, appelée avec l'erreur ou None quand un envoi différé (Painter occupé) est terminé.
 deferred_listener = []
@@ -167,6 +171,50 @@ def session_for_message(message, mode=None):
 def _check_project(session):
     if not sp.project.is_open() or str(sp.project.get_uuid()) != session.get("project_uuid"):
         raise BridgeError(tr("This session's Painter project is no longer open."))
+
+
+def _project_locked():
+    """Vrai pendant que Painter enregistre le projet : son API refuse alors même de donner l'identifiant du projet."""
+    if not sp.project.is_open():
+        return False
+    try:
+        sp.project.get_uuid()
+    except sp.exception.ProjectError:
+        return True
+    return False
+
+
+def when_unlocked(call):
+    """Exécute ``call()``, tout de suite ou dès que le projet n'est plus verrouillé. L'ordre des appels est gardé.
+
+    Pas ``execute_when_not_busy`` : Painter vide sa file à la fermeture du projet, et Krita n'aurait jamais de réponse."""
+    if not _until_unlocked and not _project_locked():
+        call()
+        return
+    _until_unlocked.append(call)
+    if len(_until_unlocked) == 1:
+        sp.logging.info("[Krita Bridge] Painter is saving the project: waiting for it to finish.")
+        QTimer.singleShot(UNLOCK_POLL_MS, _run_unlocked)
+
+
+def _run_unlocked():
+    while _until_unlocked:
+        if _project_locked():
+            QTimer.singleShot(UNLOCK_POLL_MS, _run_unlocked)
+            return
+        call = _until_unlocked[0]
+        try:
+            call()
+        except Exception as exc:  # pylint: disable=broad-except
+            sp.logging.error("[Krita Bridge] Unexpected error: {}".format(exc))
+        # Retiré après : un appel ajouté entre-temps se met à la suite, sans lancer un deuxième minuteur.
+        if _until_unlocked and _until_unlocked[0] is call:
+            _until_unlocked.pop(0)
+
+
+def cancel_waiting():
+    """Oublie les fonctions en attente, à l'arrêt du plugin."""
+    _until_unlocked.clear()
 
 
 def checked_image(path, session):
@@ -1063,7 +1111,7 @@ def run_send(message, session, prepare, apply, done, label="Full send"):
             return
         done(text, None)
 
-    background.run(lambda: prepare(check), ready)
+    background.run(lambda: prepare(check), lambda result, error: when_unlocked(lambda: ready(result, error)))
 
 
 def apply_or_defer(session, apply):

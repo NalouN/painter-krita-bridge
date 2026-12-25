@@ -13,6 +13,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 3D view: *3D View Paint Over* offers to reopen your latest 3D documents, and can recover strokes that were not saved in Krita.
 
 ### Changed
+- *3D View Paint Over* no longer needs the 3D view alone: with the 2D/3D split, only the 3D side is captured. If the 3D view is
+  hidden, or Painter is in Baking or Rendering mode, Painter switches to the 3D view by itself.
 - *UV channel* is now *Channel*, and applies to both Paint Over buttons.
 - *Undock with UV Paint Over* is now *Undock the 3D view*, and also works with *3D View Paint Over*.
 - 3D view: the opacity, visibility and blending mode you set in Painter stay with the right layer when you reorder, add or hide
@@ -22,6 +24,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which stays on GitHub.
 
 ### Fixed
+- A send from Krita no longer fails with `The project is locked` while Painter is saving the project: it is applied right after.
 - Recovering strokes a second time could overwrite the Krita document you had saved. Recovered documents now always get a new name.
 - Krita: everything visible in the `PaintOver` group is now sent, whatever the layer names. A painted copy of a reference layer
   that kept its name, e.g. `Base Color (Painter)`, was silently left out.
