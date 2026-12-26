@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-26
+
 ### Changed
 - *Live*, the *Painter View* and *3D View Paint Over* are no longer experimental. The 3D view projection was checked in
   Painter 12.2 with perspective cameras: several fields of view, tilted, in wide and tall views.

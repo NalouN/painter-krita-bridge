@@ -5,7 +5,7 @@
 import json
 import re
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 
 def parse(text):
