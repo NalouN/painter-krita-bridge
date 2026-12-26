@@ -20,7 +20,7 @@ FIRST STEPS
 2. Select a texture set and click "UV Paint Over → Krita".
 3. Paint in Krita, then press Ctrl+S.
 4. Your paint comes back in Painter as a "Krita Paint Over" fill layer.
-"3D View Paint Over" does the same on the 3D view (experimental).
+"3D View Paint Over" does the same on the 3D view.
 
 IF SOMETHING GOES WRONG
 - No panel in Painter, or no numpy: close Painter and Krita, then run Install.bat again.
@@ -50,7 +50,7 @@ PREMIERS PAS
 2. Sélectionne un texture set et clique sur « UV Paint Over → Krita ».
 3. Peins dans Krita, puis fais Ctrl+S.
 4. Ta peinture revient dans Painter en fill layer « Krita Paint Over ».
-« 3D View Paint Over » fait pareil sur la vue 3D (expérimental).
+« 3D View Paint Over » fait pareil sur la vue 3D.
 
 EN CAS DE PROBLÈME
 - Pas de panneau dans Painter, ou numpy manquant : ferme Painter et Krita, puis relance Install.bat.

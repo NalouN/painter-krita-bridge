@@ -1384,7 +1384,7 @@ class KritaBridgeDocker(DockWidget):
         self.auto_check = QCheckBox(tr("Send automatically with Ctrl+S"))
         self.auto_check.setChecked(_auto_send_enabled())
         self.auto_check.toggled.connect(_set_auto_send)
-        self.live_check = QCheckBox(tr("Live (experimental)"))
+        self.live_check = QCheckBox(tr("Live"))
         self.live_check.setToolTip(tr("Updates Painter after each stroke, at a reduced size.\n"
                                       "In UV, the guide is hidden meanwhile. Untick to send at full resolution."))
         self.live_check.clicked.connect(lambda checked: _live().start() if checked else _live().stop())

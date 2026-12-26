@@ -34,8 +34,8 @@ FRENCH = {
         "Envoyer vers Painter",
     "Send automatically with Ctrl+S":
         "Envoi auto avec Ctrl+S",
-    "Live (experimental)":
-        "Live (expérimental)",
+    "Live":
+        "Live",
     "Updates Painter after each stroke, at a reduced size.\n"
     "In UV, the guide is hidden meanwhile. Untick to send at full resolution.":
         "Met Painter à jour après chaque trait, en taille réduite.\n"

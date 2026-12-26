@@ -82,7 +82,7 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
   (`_latest`) est abandonné. `run_send()` est commun aux deux modes : `_prepare()` en UV, `_project()` en vue 3D. Une projection
   peut durer près d'une minute : `check()` l'interrompt si le plugin s'arrête ou si un envoi plus récent arrive.
 
-### Live (expérimental)
+### Live
 
 Dans les deux modes. En vue 3D, voir aussi « Live en vue 3D » plus bas.
 
@@ -166,7 +166,7 @@ utilisées depuis moins de 10 minutes, le dernier envoi s'il n'est pas dans le d
 `recover_document()`), l'image de départ (même usage), et une copie `.ora~` dont le `.ora` est illisible. Les documents vont à la Corbeille, sauf ceux liés à un calque du projet ouvert ;
 ceux où rien n'a été peint (`is_unused()`) y vont avec les fichiers de travail.
 
-## Panneau « Vue Painter » (Krita, expérimental)
+## Panneau « Vue Painter » (Krita)
 
 Caché à chaque démarrage de Krita, même s'il était ouvert à la fermeture (`_wanted`) : il s'ouvre avec le bouton ou le
 menu des panneaux de Krita.

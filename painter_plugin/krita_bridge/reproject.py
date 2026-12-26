@@ -16,7 +16,7 @@ import numpy as np
 
 # Conventions de la caméra Painter.
 DEFAULT_EULER_ORDER = "ZYX"      # Z appliquée en premier : R = Rx @ Ry @ Rz (vérifié sur Painter 12.2)
-DEFAULT_FOV_AXIS = "vertical"    # à confirmer avec le calque de contrôle (perspective)
+DEFAULT_FOV_AXIS = "vertical"    # vérifié sur Painter 12.2, vues large et haute
 
 FADE_COS_START = 0.08   # ~85° : en dessous, rien n'est projeté
 FADE_COS_FULL = 0.26    # ~75° : au-dessus, projection pleine

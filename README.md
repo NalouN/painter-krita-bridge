@@ -13,7 +13,7 @@ Krita Bridge is a free, open-source plugin that connects Substance 3D Painter an
 texture (or your 3D view) to Krita, paint with your usual brushes, and Painter picks up the result as an editable
 layer. No more exporting, reimporting and realigning textures by hand.
 
-- **Live preview** (experimental). Tick **Live** and Painter updates after each stroke, without saving. You can
+- **Live preview**. Tick **Live** and Painter updates after each stroke, without saving. You can
   even show Painter's 3D view inside Krita.
 - **Or send when you are ready.** Press Ctrl+S in Krita to send your paint in full resolution.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
@@ -29,7 +29,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 | Mode | What it does | Status |
 |---|---|---|
 | **UV Paint Over** | Opens the Base Color or Roughness and the UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (no UDIM). Roughness is new |
-| **3D View Paint Over** | Captures the 3D view, you paint its Base Color or Roughness, the plugin projects it onto the UVs of each texture set | 🧪 Experimental |
+| **3D View Paint Over** | Captures the 3D view, you paint its Base Color or Roughness, the plugin projects it onto the UVs of each texture set | ✅ Working (no UDIM) |
 
 ## Install
 
@@ -65,17 +65,17 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
    `Roughness (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
-3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint (experimental). Or press **Ctrl+S**, or
+3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint. Or press **Ctrl+S**, or
    click **Send to Painter**, when you are ready.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
 
-**Live (experimental):** Painter updates after each stroke, without saving. It is a 1K or 2K preview, and
+**Live:** Painter updates after each stroke, without saving. It is a 1K or 2K preview, and
 the UV guide is hidden meanwhile. In the 3D view, the first stroke takes a second or two longer. Untick **Live** or press **Ctrl+S** to send the full
 resolution, always before you save and close your Painter project. Closing Krita with **Live** ticked does it
 for you: the document is sent, and saved without asking (untick *Save automatically when closing* to be asked). If Krita stutters after each stroke, start the
 session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K), or choose the 1K preview.
 
-**Painter View (experimental):** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
+**Painter View:** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
 Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
 wheel to zoom, and double-click to frame it. The camera moves in Painter too.
 

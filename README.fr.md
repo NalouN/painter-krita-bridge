@@ -13,7 +13,7 @@ Krita Bridge est un plugin gratuit et open source qui relie Substance 3D Painter
 Tu envoies ta texture (ou ta vue 3D) dans Krita, tu peins avec tes brosses habituelles, et Painter récupère le
 résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter et de recaler les textures à la main.
 
-- **Aperçu en direct** (expérimental). Coche **Live** et Painter se met à jour après chaque trait, sans
+- **Aperçu en direct**. Coche **Live** et Painter se met à jour après chaque trait, sans
   enregistrer. Tu peux même afficher la vue 3D de Painter dans Krita.
 - **Ou envoie quand tu es prêt.** Fais Ctrl+S dans Krita pour envoyer ta peinture en pleine résolution.
 - **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
@@ -29,7 +29,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 | Mode | Ce que ça fait | État |
 |---|---|---|
 | **UV Paint Over** | Ouvre la Base Color ou la Roughness et le wireframe UV dans Krita ; le retour devient un fill layer masqué | ✅ Fonctionne (sans UDIM). La Roughness est nouvelle |
-| **3D View Paint Over** | Capture la vue 3D, tu peins sa Base Color ou sa Roughness, le plugin projette sur les UV de chaque texture set | 🧪 Expérimental |
+| **3D View Paint Over** | Capture la vue 3D, tu peins sa Base Color ou sa Roughness, le plugin projette sur les UV de chaque texture set | ✅ Fonctionne (sans UDIM) |
 
 ## Installation
 
@@ -65,11 +65,11 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
    visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)` ou
    `Roughness (Painter)`). Dans le groupe `PaintOver`, tout ce qui est visible est envoyé, quel que soit son nom.
-3. Coche **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins (expérimental). Ou
+3. Coche **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins. Ou
    fais **Ctrl+S**, ou clique sur **Envoyer vers Painter**, quand tu es prêt.
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.
 
-**Live (expérimental) :** Painter se met à jour après chaque trait, sans enregistrer. C'est un
+**Live :** Painter se met à jour après chaque trait, sans enregistrer. C'est un
 aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. En vue 3D, le premier trait prend une ou deux secondes de plus. Décoche **Live** ou fais
 **Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
 Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregistré sans question
@@ -77,7 +77,7 @@ Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregi
 saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
 ou 4K au lieu de 8K), ou choisis l'aperçu en 1K.
 
-**Vue Painter (expérimental) :** clique sur **Afficher la vue de Painter** dans le panneau de Krita pour voir la vue 3D
+**Vue Painter :** clique sur **Afficher la vue de Painter** dans le panneau de Krita pour voir la vue 3D
 de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
 Glisse pour tourner le modèle, glisse avec le clic droit pour le déplacer, zoome à la molette et double-clique pour le
 cadrer. La caméra bouge aussi dans Painter.

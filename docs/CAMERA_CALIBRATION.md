@@ -1,7 +1,7 @@
 # Calibrer la caméra (vue 3D)
 
-La reprojection doit reconstruire exactement la caméra de Painter. L'API ne documente pas deux conventions. L'ordre
-d'Euler a été vérifié avec Painter 12.2 ; l'axe du FOV (vue en perspective) reste à confirmer.
+La reprojection doit reconstruire exactement la caméra de Painter. L'API ne documente pas deux conventions : l'ordre
+d'Euler et l'axe du FOV (vue en perspective). Les deux ont été vérifiés avec Painter 12.2.
 
 | Réglage | Défaut | Autres valeurs | Effet si faux |
 |---|---|---|---|
@@ -51,6 +51,12 @@ Pour revenir aux valeurs par défaut : `Remove-ItemProperty $K euler_order, fov_
 
 Si une nouvelle version de Painter impose d'autres valeurs, change-les dans `reproject.py` (`DEFAULT_EULER_ORDER`,
 `DEFAULT_FOV_AXIS`) et dans `view_paintover.camera_dict()`, puis note-le dans le CHANGELOG.
+
+## Caméra en perspective (confirmé le 2026-12-25)
+
+`Camera.field_of_view` est l'angle **vertical**, que la vue soit large ou haute. Mesure sur le projet d'exemple MeetMat, caméra
+inclinée sur trois axes : FOV de 30, 45 et 80°, vues de 1733×1274 et 657×1274. Dans les six cas, la silhouette colle le mieux
+à la capture à l'échelle 1,000 avec `vertical` ; `horizontal` ne colle jamais.
 
 ## Caméra orthographique (confirmé le 2026-12-21)
 
