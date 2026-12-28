@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-28
+
 ### Added
 - UV: paint the Normal channel. Choose *Normal* in *Channel*, then pick directions on the new sphere in the Krita panel, with any brush.
   Works with *Live*, with the *Combine Normal* blending mode, and with OpenGL and DirectX projects.
