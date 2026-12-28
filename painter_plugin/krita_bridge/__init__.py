@@ -1,7 +1,9 @@
 """Krita Bridge : paint over Substance 3D Painter <-> Krita.
 
 Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
-  - UV Paint Over : ouvre un canal (Base Color, Roughness) + les UV dans Krita, et le renvoie en fill layer.
+  - UV Paint Over : ouvre un canal (Base Color, Roughness, Normal) + les UV dans Krita, et le renvoie en fill layer.
+  - Paintover material, Roughness from Base Color : calques calculés par Painter (sans Krita).
+  - Normal from Base Color : calcule un relief à partir de la Base Color et des maps bakées (sans Krita).
   - 3D View Paint Over : capture la vue 3D, et reprojette le paint over dans les UV.
 """
 import html
@@ -10,13 +12,13 @@ import os
 import time
 import traceback
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDockWidget, QFileDialog, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 import substance_painter as sp
 
-from . import background, brush_cursor, cleanup, storage, uv_paintover, view_paintover
+from . import background, brush_cursor, cleanup, generators, icons, normal_from_color, storage, uv_paintover, view_paintover
 from .bridge_server import BridgeServer
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
@@ -37,6 +39,24 @@ PAINT_ACTIONS = ("apply_uv_paintover", "apply_view_paintover", "live_uv_paintove
 
 # Couleurs lisibles sur le thème sombre de Painter.
 COLOR_OK, COLOR_WARNING, COLOR_MUTED = "#5fd3c7", "#ffa033", "#a5a5a5"
+COLOR_ICON = "#d6d6d6"
+
+# Styles complets : Painter encadre les boutons et limite parfois leur largeur.
+BUTTON_STYLE = """
+QPushButton {{ background: {0}; color: {1}; border: 1px solid #222222; border-radius: 3px; padding: 6px 10px;
+               max-width: 2000px; text-align: {4}; }}
+QPushButton:hover {{ background: {2}; }}
+QPushButton:pressed {{ background: {3}; }}
+QPushButton:focus {{ border-color: #5fd3c7; }}
+QPushButton:disabled {{ background: #3a3a3a; color: #808080; }}
+"""
+PAINT_BUTTON = BUTTON_STYLE.format("#2f7a72", "white", "#37897f", "#28685f", "center")
+GENERATE_BUTTON = BUTTON_STYLE.format("#4a4a4a", "#e0e0e0", "#585858", "#3f3f3f", "left")
+GEAR_BUTTON = """
+QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px; }
+QToolButton:hover, QToolButton:checked { background: rgba(255, 255, 255, 25); }
+QToolButton:focus { border-color: #5fd3c7; }
+"""
 
 _state = {"dock": None, "widget": None, "server": None}
 
@@ -194,8 +214,12 @@ class BridgeWidget(QWidget):
         self.setObjectName("KritaBridge")
         self.setWindowTitle("Krita Bridge")
         self._port = port
+        # Après les événements en cours : Painter place et dimensionne la fenêtre juste après l'avoir affichée.
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._fit_window)
 
-        self.uv_button = QPushButton("UV Paint Over  \u2192  Krita")
+        self.uv_button = self._button("UV", "uv", PAINT_BUTTON)
         self.uv_button.setToolTip(tr("Opens the chosen channel of the active texture set and its UVs in Krita.\n"
                                      "Paint on any layer in Krita, then press Ctrl+S or click "
                                      "'Send to Painter'."))
@@ -207,13 +231,40 @@ class BridgeWidget(QWidget):
             channel_row, tr("Channel"), "uv_channel",
             [(channel.label, key) for key, channel in uv_paintover.CHANNELS.items()], uv_paintover.DEFAULT_CHANNEL,
             tr("Channel to paint, in UV and in the 3D view.\n"
-               "Roughness: paint in gray. Black is glossy, white is matte."))
+               "Roughness: paint in gray. Black is glossy, white is matte.\n"
+               "Normal (UV only): choose directions on the sphere of the Krita Bridge panel in Krita."))
 
-        self.view_button = QPushButton("3D View Paint Over  \u2192  Krita")
+        self.view_button = self._button(tr("3D view"), "cube", PAINT_BUTTON)
         self.view_button.setToolTip(tr("Captures the 3D view as displayed and opens it in Krita.\n"
                                        "Painter switches to the 3D view by itself if it is hidden.\n"
                                        "The paint-over is projected onto every visible texture set."))
         self.view_button.clicked.connect(self._on_view)
+
+        self.material_button = self._button(tr("Paintover material"), "brush", GENERATE_BUTTON)
+        self.material_button.setToolTip(tr("Adds a hand-painted base to the active texture set: light, shadows and edges from its\n"
+                                           "baked maps. Choose a preset and the colors in Properties, then paint over it."))
+        self.material_button.clicked.connect(lambda: self._on_generator(self.material_button, generators.add_paintover))
+
+        self.roughness_button = self._button(tr("Roughness from Base Color"), "drop", GENERATE_BUTTON)
+        self.roughness_button.setToolTip(tr("Adds a filter to the active texture set that turns its Base Color into Roughness, and follows\n"
+                                            "your changes. Adjust it in Properties. Click again to find it."))
+        self.roughness_button.clicked.connect(lambda: self._on_generator(self.roughness_button, generators.add_roughness))
+
+        self.normal_button = self._button(tr("Normal from Base Color..."), "relief", GENERATE_BUTTON)
+        self.normal_button.setToolTip(tr("Creates relief in the Normal channel of the active texture set, from its Base Color\n"
+                                         "and its baked maps. Click again to change it. Krita is not needed."))
+        self.normal_button.clicked.connect(self._on_normal)
+
+        paint_row = QHBoxLayout()
+        paint_row.addWidget(self.uv_button, 1)
+        paint_row.addWidget(self.view_button, 1)
+        paint_card, paint_layout = self._card(tr("Paint in Krita"))
+        paint_layout.addLayout(channel_row)
+        paint_layout.addLayout(paint_row)
+
+        generate_card, generate_layout = self._card(tr("Generate in Painter"))
+        for button in (self.material_button, self.roughness_button, self.normal_button):
+            generate_layout.addWidget(button)
 
         # Message long (erreur) : affiché en entier sous les boutons, caché le reste du temps.
         self.message = QLabel()
@@ -224,12 +275,14 @@ class BridgeWidget(QWidget):
 
         self.krita_missing = self._build_krita_missing()
         self.settings_box = self._build_settings()
-        # Style explicite : Painter encadre les boutons et agrandit les flèches de Qt.
-        self.settings_toggle = QPushButton()
-        self.settings_toggle.setStyleSheet(
-            "QPushButton {{ background: transparent; border: none; padding: 4px 0; text-align: left; color: {}; }}"
-            "QPushButton:hover, QPushButton:focus {{ color: white; }}".format(COLOR_MUTED))
-        self.settings_toggle.clicked.connect(lambda: self._show_settings(self.settings_box.isHidden()))
+        self.settings_toggle = QToolButton()
+        self.settings_toggle.setCheckable(True)
+        self.settings_toggle.setIcon(icons.icon("gear", COLOR_MUTED, COLOR_OK))
+        self.settings_toggle.setIconSize(QSize(icons.GRID, icons.GRID))
+        self.settings_toggle.setStyleSheet(GEAR_BUTTON)
+        self.settings_toggle.setToolTip(tr("Settings"))
+        self.settings_toggle.setAccessibleName(tr("Settings"))
+        self.settings_toggle.clicked.connect(self._show_settings)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -239,14 +292,13 @@ class BridgeWidget(QWidget):
         footer = QHBoxLayout()
         footer.addWidget(self.status, 1)
         footer.addWidget(self.version)
+        footer.addWidget(self.settings_toggle)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(channel_row)
-        layout.addWidget(self.uv_button)
-        layout.addWidget(self.view_button)
+        layout.addWidget(paint_card)
+        layout.addWidget(generate_card)
         layout.addWidget(self.message)
         layout.addWidget(self.krita_missing)
-        layout.addWidget(self.settings_toggle)
         layout.addWidget(self.settings_box)
         layout.addStretch(1)
         layout.addWidget(self._separator())
@@ -332,6 +384,27 @@ class BridgeWidget(QWidget):
         return box
 
     @staticmethod
+    def _button(text, icon, style):
+        button = QPushButton(text)
+        button.setIcon(icons.icon(icon, COLOR_ICON))
+        button.setIconSize(QSize(icons.GRID, icons.GRID))
+        button.setStyleSheet(style)
+        return button
+
+    @staticmethod
+    def _card(title):
+        """Bloc un peu plus clair que le panneau, avec un titre. Renvoie (widget, layout)."""
+        card = QWidget()
+        card.setObjectName("KritaBridgeCard")
+        card.setStyleSheet("#KritaBridgeCard { background: rgba(255, 255, 255, 12); border-radius: 4px; }")
+        label = QLabel(title)
+        label.setStyleSheet("color: {};".format(COLOR_MUTED))
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.addWidget(label)
+        return card, layout
+
+    @staticmethod
     def _container():
         """Widget sans fond : par défaut, Painter peint les conteneurs en gris clair."""
         box = QWidget()
@@ -357,12 +430,41 @@ class BridgeWidget(QWidget):
         header.addWidget(self._separator(), 1)
         grid.addLayout(header, grid.rowCount(), 0, 1, 2)
 
+    def showEvent(self, event):  # pylint: disable=invalid-name
+        super().showEvent(event)
+        if not event.spontaneous():  # pas au retour d'une fenêtre réduite
+            self._fit_timer.start(0)
+
+    def _fit_window(self):
+        """Donne à la fenêtre flottante la hauteur de son contenu. Ancré, le panneau suit la mise en page de Painter."""
+        parents, dock = [], self.parentWidget()
+        while dock is not None and not isinstance(dock, QDockWidget):
+            parents.append(dock)
+            dock = dock.parentWidget()
+        if dock is None or not dock.isFloating() or not self.isVisible():
+            return
+        layout = self.layout()
+        layout.activate()
+        for parent in parents + [dock]:  # sinon la fenêtre garde son ancienne hauteur minimale et ne rétrécit pas
+            if parent.layout() is not None:
+                parent.layout().activate()
+        needed = layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
+        screen = dock.screen().availableGeometry()
+        frame = dock.frameGeometry().height() - dock.height()
+        height = min(dock.height() - self.height() + needed, screen.height() - frame)
+        dock.resize(dock.width(), height)
+        # Les réglages ouverts ne doivent pas dépasser en bas de l'écran.
+        overflow = dock.frameGeometry().bottom() - screen.bottom()
+        if overflow > 0:
+            dock.move(dock.x(), max(screen.top(), dock.y() - overflow))
+
     def _show_settings(self, visible):
         self.settings_box.setVisible(visible)
-        self.settings_toggle.setText("{}  {}".format("\u25be" if visible else "\u25b8", tr("Settings")))
+        self.settings_toggle.setChecked(visible)
         _settings().setValue("settings_open", bool(visible))
         if visible:
             self._show_documents_size()
+        self._fit_timer.start(0)
 
     def _show_documents_size(self):
         self.documents.setText(tr("Open ({})").format(
@@ -559,6 +661,49 @@ class BridgeWidget(QWidget):
 
         self._run(self.view_button, start)
 
+    def _on_generator(self, button, add):
+        """Ajoute un calque calculé par Painter. ``add()`` renvoie (état, avertissement)."""
+        button.setEnabled(False)
+        try:
+            text, warning = add()
+            self.set_status(text, COLOR_WARNING if warning else COLOR_OK, warning)
+        except Exception as exc:  # pylint: disable=broad-except
+            self._show_failure(exc)
+        finally:
+            button.setEnabled(True)
+
+    def _on_normal(self):
+        self.normal_button.setEnabled(False)
+        self.set_status(tr("Exporting the maps..."), COLOR_WARNING)
+        QApplication.processEvents()
+
+        def done(text, exc):
+            try:
+                if exc is None:
+                    self.set_status(text or tr("Ready"), message=uv_paintover.size_hint().strip())
+                else:
+                    self._show_failure(exc)
+                self.normal_button.setEnabled(True)
+            except RuntimeError:  # panneau fermé entre-temps
+                pass
+
+        try:
+            normal_from_color.start(self, lambda text: self.set_status(text, COLOR_WARNING), done)
+        except Exception as exc:  # pylint: disable=broad-except
+            done(None, exc)
+
+    def _show_failure(self, exc):
+        if isinstance(exc, MemoryError):
+            exc = uv_paintover.BridgeError(
+                tr("Not enough memory. Close other programs or lower the texture set resolution, then try again."))
+        if isinstance(exc, uv_paintover.BridgeError):
+            self.set_status(tr("Failed"), COLOR_WARNING, str(exc))
+            sp.logging.warning("[Krita Bridge] {}".format(exc))
+        else:
+            self.set_status(tr("Failed"), COLOR_WARNING, tr("Error: {}").format(exc))
+            sp.logging.error("[Krita Bridge] Unexpected error: {}".format("".join(
+                traceback.format_exception(type(exc), exc, exc.__traceback__))))
+
     def _undock(self):
         """Détache la vue 3D si l'option est cochée. Renvoie le message d'erreur : la session, elle, est bien ouverte."""
         if not self.undock.isChecked():
@@ -589,13 +734,8 @@ class BridgeWidget(QWidget):
                 if exc is None:
                     self.set_status(tr("Opened in Krita"), message=self._undock(), detail=os.path.basename(ora_path))
                     self._show_documents_size()
-                elif isinstance(exc, uv_paintover.BridgeError):
-                    self.set_status(tr("Failed"), COLOR_WARNING, str(exc))
-                    sp.logging.warning("[Krita Bridge] {}".format(exc))
                 else:
-                    self.set_status(tr("Failed"), COLOR_WARNING, tr("Error: {}").format(exc))
-                    sp.logging.error("[Krita Bridge] Unexpected error: {}".format("".join(
-                        traceback.format_exception(type(exc), exc, exc.__traceback__))))
+                    self._show_failure(exc)
                 button.setEnabled(True)
             except RuntimeError:  # panneau fermé entre-temps
                 pass
@@ -637,6 +777,7 @@ def close_plugin():
     brush_cursor.stop()
     view_paintover.cancel_pending_capture()
     background.stop()
+    normal_from_color.cleanup()
     uv_paintover.cancel_waiting()
     uv_paintover.deferred_listener.clear()
     _receiving.clear()

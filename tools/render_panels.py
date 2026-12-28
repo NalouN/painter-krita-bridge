@@ -55,9 +55,10 @@ def painter_panels():
     panel.krita_missing.hide()
     panel.set_status(plugin.tr("Ready"))
     panel.setStyleSheet(PAINTER_STYLE)
-    return [(panel, 330, [panel.channel, panel.uv_button, panel.view_button, panel.settings_toggle,
+    return [(panel, 330, [panel.channel, panel.uv_button, panel.view_button,
+                          panel.material_button, panel.roughness_button, panel.normal_button,
                           panel.uv_res, panel.view_scale, panel.capture_res, panel.krita_edit,
-                          panel.documents, panel.status, panel.version])]
+                          panel.documents, panel.status, panel.settings_toggle])]
 
 
 class _Node:
@@ -88,11 +89,12 @@ def krita_panels():
     docker = importlib.import_module("krita_bridge.docker")
 
     panels = []
-    for mode, visible in (("uv", (False, True)), ("view", (True, False, True))):
+    for mode, channel, visible in (("uv", "BaseColor", (False, True)), ("uv", "Normal", (False, True)),
+                                   ("view", "BaseColor", (True, False, True))):
         folder = tempfile.mkdtemp()
         path = os.path.join(folder, "session.json")
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"session_id": mode, "mode": mode, "texture_set": "Body"}, f)
+            json.dump({"session_id": mode, "mode": mode, "texture_set": "Body", "channel": channel}, f)
         doc = MagicMock()
         doc.fileName.return_value = os.path.join(folder, "paint.ora")
         doc.topLevelNodes.return_value = [_Node(n, v) for n, v in zip(docker.DEFAULT_REFERENCES[mode], visible)]
@@ -106,6 +108,8 @@ def krita_panels():
         content.setStyleSheet(KRITA_STYLE)
         marks = [panel.title, panel.send_button, panel.auto_check, panel.live_check, panel.guide_checks[0],
                  panel.view_button, panel.status]
+        if channel == "Normal":  # seul élément en plus : la sphère
+            marks = [None] * len(marks) + [panel.normal_picker]
         panels.append((content, 290, marks))
     return panels
 

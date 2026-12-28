@@ -38,16 +38,25 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 | Message | Cause / solution |
 |---|---|
-| `Krita est introuvable` / `Chemin de Krita invalide` | Clique sur *Choisir krita.exe* dans le panneau (ou *Réglages > Emplacement*, bouton `...`). |
+| `Krita est introuvable` / `Chemin de Krita invalide` | Clique sur *Choisir krita.exe* dans le panneau (ou l'engrenage, puis *Emplacement*, bouton `...`). |
 | `Les UDIM ne sont pas encore gérés…` | Limite connue du mode UV. |
-| `Le texture set … n'a pas de canal Base Color` / `Roughness` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal* dans le panneau. |
+| `Le générateur de normal ne gère pas encore les UDIM` | Limite connue. |
+| `Le canal Normal se peint seulement en UV` | Ses couleurs dépendent du sens des UV, pas de l'écran. Clique sur *UV*, ou choisis un autre *Canal* pour la vue 3D. |
+| `Pas assez de mémoire` | Windows n'a plus de mémoire pour le calcul. Enregistre, ferme d'autres logiciels lourds ou baisse la résolution du texture set, puis réessaie. |
+| `Maps bakées manquantes` | *Matériau Paintover* : il manque la lumière, les ombres ou les arêtes qui viennent de ces maps. Fais le bake dans Painter : le calque se met à jour tout seul. *Normal depuis la Base Color* marche sans elles, mais le relief vient seulement de la Base Color. Fais le bake des mesh maps dans Painter, puis reclique sur le bouton. |
+| `Il manque un fichier du plugin` | L'installation est incomplète. Ferme Painter et Krita, puis relance `Install.bat`. |
+| `Ce filtre cache la Roughness que tu as peinte dans Krita` | *Roughness depuis la Base Color* a été créé au-dessus de ta Roughness peinte. Dans la pile de calques, glisse au-dessus le dossier Krita qui contient ta Roughness. |
+| La Roughness ne suit pas une partie de la Base Color | *Roughness depuis la Base Color* ne voit que les calques en dessous. Descends les autres sous lui dans la pile. |
+| `Le projet Painter a été fermé ou changé entre-temps` | La normal n'a pas été créée. Rouvre le projet, puis reclique sur *Normal depuis la Base Color...*. |
+| Le relief paraît inversé (les bosses ressemblent à des creux) | *Normal depuis la Base Color* : coche *Les détails sombres ressortent*. Normal peinte : le vert est tourné vers le haut, choisis tes couleurs sur la sphère du panneau Krita. |
+| `Le texture set … n'a pas de canal Base Color` / `Roughness` / `Normal` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal* dans le panneau. |
 | `Aucun texture set n'a de canal Roughness` | Vue 3D : ajoute le canal à au moins un texture set (*Texture Set Settings*), ou choisis Base Color dans le panneau. |
 | `Export du canal … échoué` / `L'export du canal … n'a produit aucun fichier` | Painter n'a pas pu exporter le canal. Vérifie l'espace disque et le log Painter, puis réessaie. |
 | La roughness est plus claire ou plus sombre que dans Krita, ou log : `No raw color space for this image` | Dans Painter, sélectionne le fill layer et règle l'espace colorimétrique de son image Roughness sur *Data* ou *Raw*. Signale-le avec le log. |
 | Log : `Texture set … not found in the OBJ` | Le nom du matériau dans le mesh diffère du texture set : toutes les UV sont tracées. Sans conséquence pour le retour. |
 | `numpy n'est pas installé pour Painter` | Ferme Painter et Krita, puis relance `Install.bat` (avec une connexion internet si tu as pris le code source au lieu de `krita-bridge.zip`). |
 | `Impossible de détacher la vue 3D` | Ta version de Painter nomme autrement cette entrée de menu. Détache la vue à la main depuis le menu de disposition au-dessus ; la session, elle, est bien ouverte. |
-| UV Paint Over ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou son dossier a été supprimé. Un nouveau document est créé. |
+| Le bouton *UV* ne propose pas de rouvrir mon document Krita | Son calque a été supprimé dans Painter, ou son dossier a été supprimé. Un nouveau document est créé. |
 | `Tes derniers traits n'ont pas été enregistrés dans Krita` | Choisis *Retrouver mes traits* : le document est reconstruit à partir de ce que Painter a reçu, avec tes traits réunis dans un seul calque (vue 3D : les calques Normal qui se suivent sont réunis). |
 | `Painter n'a pas répondu` | Painter a été fermé ou est resté occupé trop longtemps. Si tu fermais Krita, rouvre le document avec le même bouton Paint Over et fais Ctrl+S. |
 | `Le plugin Krita Bridge a été arrêté dans Painter` | Le plugin a été désactivé ou rechargé pendant l'envoi. Réactive-le dans le menu *Python* de Painter, puis renvoie. |
@@ -62,7 +71,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | Log : `'…' stays at … for the capture` | Painter a refusé d'agrandir ce texture set (4K maximum) : la capture est faite à sa résolution actuelle. |
 | Log : `The viewport did not change after switching to high resolution` | Rien n'a bougé en 12 s : la capture est prise telle quelle (texture déjà nette, ou viewport masqué). |
 | `Mode de fusion sans équivalent dans Painter, appliqué en Normal` | Painter n'a pas ce mode (ex. *Erase*, *Dissolve*). Choisis un mode courant : Color, Multiply, Screen, Overlay... |
-| `Painter ne peut pas appliquer ce mode de fusion` | UV : Painter n'a pas ce mode (ou c'est un mode de couleur en Roughness), il a donc reçu la peinture mélangée à la texture sur laquelle elle a été peinte. Pour qu'elle suive tes changements dans Painter, choisis un mode courant : Multiply, Screen, Overlay... |
+| `Painter ne peut pas appliquer ce mode de fusion` | UV : Painter n'a pas ce mode (ou c'est un mode de couleur en Roughness, ou un mode autre que Normal et *Combine Normal* dans le canal Normal), il a donc reçu la peinture mélangée à la texture sur laquelle elle a été peinte. Pour qu'elle suive tes changements dans Painter, choisis un mode courant : Multiply, Screen, Overlay... |
 | `Liste de calques invalide` | Plus de 64 calques avec mode de fusion : fusionnes-en dans Krita. |
 | Log : `Colors not matched to Krita` | Les calques avec mode de fusion ont été envoyés sans correction des couleurs. Vue 3D : si la Base Color d'origine manque, supprime les calques *Krita View Paint Over* dans Painter, puis renvoie. |
 | `Une capture est déjà en cours.` | Attends la fin de la capture précédente (statut « Texture en haute résolution… »). |

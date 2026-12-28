@@ -19,6 +19,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
 - **Non-destructive.** Your paint arrives as its own fill layer with a mask, and each send updates it.
 - **Paint on the texture or on the model.** Blending modes such as Color and Multiply are supported.
+- **Generators in Painter.** One click adds a hand-painted base from your baked maps, or turns your Base Color into Roughness or relief.
 - **One-click install, no account, nothing online.** Free, including for commercial work.
 
 > **Need to select an object in Krita?** Try [Object Select](https://github.com/NalouN/krita-object-select), by the same author: draw a rough
@@ -28,8 +29,11 @@ layer. No more exporting, reimporting and realigning textures by hand.
 
 | Mode | What it does | Status |
 |---|---|---|
-| **UV Paint Over** | Opens the Base Color or Roughness and the UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (no UDIM). Roughness is new |
+| **UV Paint Over** | Opens the Base Color, Roughness or Normal and the UV wireframe in Krita; your paint comes back as a masked fill layer | ✅ Working (no UDIM). Normal is new |
 | **3D View Paint Over** | Captures the 3D view, you paint its Base Color or Roughness, the plugin projects it onto the UVs of each texture set | ✅ Working (no UDIM) |
+| **Paintover material** | Adds a hand-painted base from your baked maps, with 28 presets, ready to paint over | ✅ New |
+| **Roughness from Base Color** | Turns your Base Color into Roughness, and follows your changes | ✅ New |
+| **Normal from Base Color** | Creates relief in the Normal channel from your Base Color and your baked maps, without Krita | ✅ New (no UDIM) |
 
 ## Install
 
@@ -46,7 +50,7 @@ That's it. Open a project in Painter and the *Krita Bridge* panel is there. If i
 
 The interface is in English, or in French if Windows is in French.
 
-The installer enables the plugin in both apps, finds Krita and adds numpy, which the 3D view needs. Everything is in the
+The installer enables the plugin in both apps, finds Krita and adds numpy, which the 3D view and the normal generator need. Everything is in the
 zip, so it works offline. You can delete the extracted folder afterwards.
 
 - **Windows shows a blue warning?** The file is not signed. Click *More info > Run anyway*. The script is readable:
@@ -61,10 +65,10 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 
 ### UV Paint Over
 
-1. In Painter, select the texture set, choose the **Channel** (Base Color or Roughness) and click **UV Paint Over → Krita**.
+1. In Painter, select the texture set, choose the **Channel** (Base Color, Roughness or Normal) and click **UV** under *Paint in Krita*.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
-   sent**, except the reference layers (`UV Guide` and `Base Color (Painter)` or
-   `Roughness (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
+   sent**, except the reference layers (`UV Guide` and `Base Color (Painter)`,
+   `Roughness (Painter)` or `Normal (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
 3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint. Or press **Ctrl+S**, or
    click **Send to Painter**, when you are ready.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
@@ -82,21 +86,27 @@ wheel to zoom, and double-click to frame it. The camera moves in Painter too.
 **Roughness:** paint in gray. Black is glossy, white is matte, and any color is converted to gray. Each channel opens
 its own Krita document and comes back as its own fill layer, so you can keep both open.
 
-**Come back later:** if the texture set already has a *Krita Paint Over* layer, **UV Paint Over → Krita** offers to
+**Normal (UV only):** the Krita Bridge panel in Krita shows a colored sphere. Click where the surface should face, and your brush
+takes the right color: the center is flat, the top faces up, the edge is very steep. It works with any brush. With a pen
+that supports tilt, you can also use Krita's *Tangent normal* brushes. To add relief on top of what is below, set a layer to *Combine
+Normal*. Green always means up in Krita (OpenGL), and Painter converts it if your project uses DirectX. The baked normal is not
+shown in Krita, because Painter adds it by itself: use **Live** to see the result on your model.
+
+**Come back later:** if the texture set already has a *Krita Paint Over* layer, the **UV** button offers to
 reopen its Krita document, with your layers. If you closed Krita without saving, it can recover your strokes, merged
-into one layer. **3D View Paint Over → Krita** does the same: it lists your latest 3D documents, or starts a new one for
+into one layer. The **3D view** button does the same: it lists your latest 3D documents, or starts a new one for
 another angle. Documents are never deleted automatically: to free some space, click
 **Clean up...** in the Painter panel settings.
 
 **Masks, filter, fill or vector layers:** the document opens as `.ora`, a format that cannot keep them. When you use one, the
 plugin offers to save the document as `.kra`: accept, and everything is kept. Ctrl+S still sends your paint to Painter.
 
-**Second screen:** in the Painter settings, tick **Undock the 3D view** and Painter's 3D view opens in its own
+**Second screen:** in the settings of the Painter panel (gear), tick **Undock the 3D view** and Painter's 3D view opens in its own
 window when a document opens in Krita. Move it to your other screen.
 
 ### 3D View Paint Over
 
-1. In Painter, frame your model in the 3D view and click **3D View Paint Over → Krita**. The 2D/3D split works too, and
+1. In Painter, frame your model in the 3D view and click **3D view** under *Paint in Krita*. The 2D/3D split works too, and
    if the 3D view is hidden, Painter switches to it by itself. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
    go back to their original resolution.
 2. In the Krita panel, tick **Show the alignment check**: the pink outline should match your model.
@@ -108,6 +118,45 @@ You can move the Painter camera after the capture: the original camera is saved 
 
 **Roughness on the model:** choose *Roughness* in **Channel** before you click. Krita shows the Roughness values on your model,
 without lighting, in the `Roughness (Painter)` layer: you can pick your grays from it. Hide it to see the capture.
+
+### Paintover material
+
+1. Bake the mesh maps (World Space Normal, Position, AO and Curvature): the light, the shadows and the edges come from them.
+2. Select the texture set and click **Paintover material**. A **Paintover** layer appears in your stack, below your Krita paint, and
+   covers the layers under it.
+3. In Painter's *Properties*, choose a **Preset** (wood, stone, metal, cloth, leather, skin, crystal...), then your colors. The first
+   slider goes from grayscale to color, to set your values first.
+4. Paint over it with the **UV** or **3D view** button.
+
+Each click adds a new layer: add masks to mix several presets, such as wood and metal.
+
+### Roughness from Base Color
+
+1. Select the texture set and click **Roughness from Base Color**. A layer with this name appears in your stack.
+2. Adjust it in Painter's *Properties*: **Roughness** (glossier or more matte), **Contrast**, **Invert** (by default, light colors are
+   matte), and the **Min** and **Max** values.
+
+It follows every change to the Base Color of the layers below it, without another click. New Base Color paint from Krita goes below it by
+itself. If you add a layer above it, move it below for the Roughness to follow it. Click the button again to find the layer and its settings.
+
+### Normal from Base Color
+
+1. In Painter, select the texture set and click **Normal from Base Color...**. Krita is not needed.
+2. Adjust the relief while looking at the preview:
+   - **Base Color relief**: how deep the painted details are. Light details are raised, dark ones are dug in
+     (tick **Dark details are raised** for the opposite).
+   - **Detail size**: only grain and scratches on the left, larger shapes too on the right.
+   - **Baked maps relief**: raises the edges and digs the cavities, from the baked Curvature and AO.
+   - **Ignore the painted shading**: shadows and light you painted from the baked maps do not become relief.
+   - **Live preview on the model**: the relief also shows in Painter while you adjust it. You can turn around the model with the window
+     open. The preview is limited to 1K: the final layer is sharper.
+3. Click **Create the layer**, or **Cancel** to put everything back as before. A **Normal from Base Color** layer appears in your stack, in the Normal channel only. Click the button
+   again to change it: the window opens with the settings of this layer, even after you close the project, and the same layer is
+   updated.
+
+Bake your mesh maps first: it also works without them, but only from the Base Color. The layer does not follow your later changes to
+the Base Color: click the button again. To retouch the result by hand, choose *Normal* in **Channel** and click **UV**: your
+paint stays above the generated relief.
 
 ### Folders in Painter
 
@@ -140,24 +189,26 @@ skips it.
 
 | | Control | What it does |
 |---|---|---|
-| 1 | **Channel** | The channel you paint, in UV and in the 3D view: Base Color or Roughness |
-| 2 | **UV Paint Over → Krita** | Opens the texture of the selected texture set in Krita, with its UVs (hidden at first, see 5) |
-| 3 | **3D View Paint Over → Krita** | Captures the 3D view and opens it in Krita |
-| 4 | **Settings** | Click to show or hide the settings below. The defaults work for most projects |
-| 5 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
-| 6 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
-| 7 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
-| 8 | **Location** | Where `krita.exe` is. Usually found for you |
-| 9 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
-| 10 | **Status** | What the plugin is doing. Errors are explained in orange below the buttons |
-| 11 | **Version** | Shows an orange **(!)** when an update is available. Click it to download |
+| 1 | **Channel** | The channel you paint, in UV and in the 3D view: Base Color or Roughness, or Normal in UV |
+| 2 | **UV** | Opens the texture of the selected texture set in Krita, with its UVs (hidden at first, see 5) |
+| 3 | **3D view** | Captures the 3D view and opens it in Krita |
+| 4 | **Paintover material** | Adds a hand-painted base from the baked maps, to paint over |
+| 5 | **Roughness from Base Color** | Adds a filter that turns the Base Color into Roughness |
+| 6 | **Normal from Base Color...** | Creates relief from the Base Color and the baked maps, in the Normal channel |
+| 7 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
+| 8 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
+| 9 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
+| 10 | **Location** | Where `krita.exe` is. Usually found for you |
+| 11 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
+| 12 | **Status and version** | What the plugin is doing. Errors are explained in orange below the buttons. An orange **(!)** next to the version means an update is available: click it to download |
+| 13 | **Settings** (gear) | Shows or hides settings 7 to 11. The defaults work for most projects |
 
 ### In Krita
 
-The panel changes with the document: UV on the left, 3D view on the right. If you closed it, use
+The panel changes with the document: UV on the left, Normal in the middle, 3D view on the right. If you closed it, use
 *Settings > Dockers > Krita Bridge*.
 
-<img src="docs/images/panel-krita.png" width="732" alt="The Krita Bridge panel in Krita, for a UV document and for a 3D view document, with numbered controls">
+<img src="docs/images/panel-krita.png" width="1086" alt="The Krita Bridge panel in Krita, for a UV document, a Normal document and for a 3D view document, with numbered controls">
 
 | | Control | What it does |
 |---|---|---|
@@ -168,10 +219,11 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 | 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
 | 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
 | 7 | **Status** | When your paint was last sent, or what went wrong |
+| 8 | **Sphere** (Normal) | Click where the surface should face: your brush takes the right color |
 
 ## Current limits
 
-- Base Color and Roughness only. No UDIM.
+- Base Color, Roughness and Normal only. The Normal can only be painted in UV. No UDIM.
 - The Krita document must stay in 8-bit RGBA.
 - Windows only.
 - The Painter project file grows with each new send, because Painter keeps the previous images. When your paint is final,

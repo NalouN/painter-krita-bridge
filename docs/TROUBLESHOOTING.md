@@ -31,15 +31,24 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 
 | Message | Cause / fix |
 |---|---|
-| `Krita was not found` / `Invalid path to Krita` | Click *Choose krita.exe* in the panel (or *Settings > Location*, `...` button). |
+| `Krita was not found` / `Invalid path to Krita` | Click *Choose krita.exe* in the panel (or the gear, then *Location*, `...` button). |
 | `UDIMs are not supported by the UV paint-over yet` | Known limit. |
-| `Texture set … has no Base Color channel` / `Roughness channel` | Add this channel (*Texture Set Settings*), or choose another *Channel* in the panel. |
+| `UDIMs are not supported by the normal generator yet` | Known limit. |
+| `The Normal channel can only be painted in UV` | Its colors depend on the direction of the UVs, not on the screen. Click *UV*, or choose another *Channel* for the 3D view. |
+| `Not enough memory` | Windows has no memory left for the calculation. Save, close other heavy programs or lower the texture set resolution, then try again. |
+| `Missing baked maps` | *Paintover material*: the light, shadows or edges that come from these maps are missing. Bake them in Painter: the layer updates by itself. *Normal from Base Color* works without them, but the relief comes from the Base Color only. Bake the mesh maps in Painter, then click the button again. |
+| `A file of the plugin is missing` | The installation is incomplete. Close Painter and Krita, then run `Install.bat` again. |
+| `This filter hides the Roughness you painted in Krita` | *Roughness from Base Color* was created above your painted Roughness. In the layer stack, drag the Krita folder that holds your Roughness above it. |
+| The Roughness does not follow some of the Base Color | *Roughness from Base Color* only sees the layers below it. Move the others below it in the layer stack. |
+| `The Painter project was closed or changed in the meantime` | The normal was not created. Open the project again, then click *Normal from Base Color...* again. |
+| The relief looks inverted (bumps look like holes) | *Normal from Base Color*: tick *Dark details are raised*. Painted Normal: green faces up, choose your colors on the sphere of the Krita panel. |
+| `Texture set … has no Base Color channel` / `Roughness channel` / `Normal channel` | Add this channel (*Texture Set Settings*), or choose another *Channel* in the panel. |
 | `No texture set has a Roughness channel` | 3D view: add the channel to at least one texture set (*Texture Set Settings*), or choose Base Color in the panel. |
 | `… export failed` / `… export produced no file` | Painter could not export the channel. Check free disk space and the Painter log, then try again. |
 | Roughness looks lighter or darker than in Krita, or log: `No raw color space for this image` | In Painter, select the fill layer and set the color space of its Roughness image to *Data* or *Raw*. Please report it with the log. |
 | `numpy is not installed for Painter` | Close Painter and Krita, then run `Install.bat` again (with an internet connection if you downloaded the source code instead of `krita-bridge.zip`). |
 | `The 3D view could not be undocked` | Your Painter version names this menu entry differently. Undock the view by hand from the layout menu above it; the session itself is open. |
-| UV Paint Over does not offer to reopen my Krita document | Its layer was deleted in Painter, or its folder was deleted. A new document is started. |
+| The *UV* button does not offer to reopen my Krita document | Its layer was deleted in Painter, or its folder was deleted. A new document is started. |
 | `Your latest strokes were not saved in Krita` | Choose *Recover my strokes*: the document is rebuilt from what Painter received, with your strokes merged into one layer (3D view: neighboring Normal layers are merged). |
 | `Painter did not answer` | Painter was closed or stayed busy for too long. If you were closing Krita, reopen the document with the same Paint Over button and press Ctrl+S. |
 | `The Krita Bridge plugin was stopped in Painter` | The plugin was turned off or reloaded during the send. Turn it on again in Painter's *Python* menu, then send again. |
@@ -51,7 +60,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `3D view not found` / wrong capture | Switch to the 3D view only (F2). The candidates are listed in the log (`3D view candidates`). |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
-| `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |
+| `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness, or a mode other than Normal and *Combine Normal* on the Normal channel), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |
 | `Invalid layer list` | More than 64 layers with a blending mode: merge some in Krita. |
 | Log: `Colors not matched to Krita` | Layers with blending modes were sent without color correction. 3D view: if the original Base Color is missing, delete the *Krita View Paint Over* layers in Painter, then send again. |
 | Log: `Texture set … not found in the OBJ` | The material name differs from the texture set, so all UVs are drawn. Sending back still works. |

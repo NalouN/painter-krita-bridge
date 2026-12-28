@@ -130,6 +130,12 @@ FRENCH = {
         "Impossible de joindre Painter sur le port {}. Painter est-il ouvert avec le plugin ?",
     "Could not reach Painter on port {} ({}). Is Painter open with the plugin enabled?":
         "Impossible de joindre Painter sur le port {} ({}). Painter est-il ouvert avec le plugin ?",
+    "Click where the surface should face: the brush takes this color.\n"
+    "Center: flat. Top: facing up. Edge: very steep.\n"
+    "Works with any brush. Krita's 'Tangent normal' brushes follow the pen tilt instead.":
+        "Clique vers où la surface doit être tournée : le pinceau prend cette couleur.\n"
+        "Centre : à plat. Haut : vers le haut. Bord : très incliné.\n"
+        "Marche avec tous les pinceaux. Les pinceaux « Tangent normal » de Krita suivent plutôt l'inclinaison du stylet.",
 }
 
 _FRENCH_UI = _is_french()

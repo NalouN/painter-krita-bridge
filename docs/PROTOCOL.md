@@ -60,7 +60,7 @@ premier), facultatifs, pour reconnaître un calque d'un envoi à l'autre. En mod
 complète vue dans Krita, utilisée si un mode n'existe pas dans Painter et pour reconstruire un document perdu.
 Une image RGBA par calque ayant un mode de fusion ; les calques Normal qui se suivent sont réunis. `blend` est
 l'identifiant Krita, traduit par `blend_modes.py`. En vue 3D, quand `layers` est présent, `image` est ignorée ; sinon `image`
-est appliquée en Normal. Chaque chemin est soumis au même contrôle que `image`.
+est appliquée en Normal. Canal Normal : images au format OpenGL ; seuls `normal` et `combine_normal` sont acceptés comme `blend`, sinon `image` est utilisée. Chaque chemin est soumis au même contrôle que `image`.
 
 ### `live_uv_paintover`
 Mêmes champs que `apply_uv_paintover`, mais `mask` est obligatoire. Aperçu envoyé après chaque trait (mode Live, UV

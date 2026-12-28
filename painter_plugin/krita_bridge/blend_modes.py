@@ -33,15 +33,20 @@ for _suffix in ("", "_hsi", "_hsl", "_hsv"):
 KRITA_TO_PAINTER.update({"luminize": "Value", "intensity": "Value", "lightness": "Value", "value": "Value"})
 
 
-def painter_mode(krita_mode):
-    """Nom du mode Painter, ou None s'il n'a pas d'équivalent."""
-    return KRITA_TO_PAINTER.get(str(krita_mode).strip().lower().replace(" ", "_"))
+# Seuls modes qui ont un sens sur des directions. « Combine Normal » de Krita prend le calque du dessous comme détail :
+# mêmes valeurs que NormalMapInverseDetail (mesuré dans Krita 5.3.1 et Painter 12.2), pas que NormalMapDetail.
+NORMAL_MAP_MODES = {"normal": "Normal", "combine_normal": "NormalMapInverseDetail"}
 
 
-def unsupported(krita_modes, gray=False):
+def painter_mode(krita_mode, normal_map=False):
+    """Nom du mode Painter, ou None s'il n'a pas d'équivalent. ``normal_map`` : canal Normal."""
+    return (NORMAL_MAP_MODES if normal_map else KRITA_TO_PAINTER).get(str(krita_mode).strip().lower().replace(" ", "_"))
+
+
+def unsupported(krita_modes, gray=False, normal_map=False):
     """Modes Krita que Painter ne peut pas appliquer, triés. ``gray`` : canal en niveaux de gris, où les modes
-    de couleur n'ont pas de sens."""
-    return sorted({str(mode) for mode in krita_modes if painter_mode(mode) is None or
+    de couleur n'ont pas de sens. ``normal_map`` : canal Normal."""
+    return sorted({str(mode) for mode in krita_modes if painter_mode(mode, normal_map) is None or
                    gray and painter_mode(mode) in ("Color", "Tint", "Saturation", "Value")})
 
 

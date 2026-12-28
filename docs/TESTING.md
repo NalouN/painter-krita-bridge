@@ -50,6 +50,30 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Un gris en mode Overlay donne la même valeur dans les deux logiciels, sans calque **match Krita**.
 - [ ] Un texture set sans canal Roughness affiche le message d'erreur.
 
+### Normal (UV)
+- [ ] « Canal » sur Normal : Krita affiche la normal, et le panneau Krita montre la sphère. Elle est cachée sur les autres documents.
+- [ ] Cliquer en haut de la sphère, peindre une tache : dans Painter, elle est éclairée comme une pente tournée vers le haut des UV, dans
+      un projet OpenGL **et** dans un projet DirectX, en Live et avec Ctrl+S.
+- [ ] Choisir une couleur à la pipette, puis passer la souris sur le panneau : le repère suit sur la sphère.
+- [ ] Un calque en mode *Combine Normal* donne le même résultat dans les deux logiciels.
+- [ ] Peindre à plat (centre de la sphère) sur un relief peint dans Painter l'efface, mais garde le relief baké.
+- [ ] *3D View Paint Over* avec Normal affiche le message d'erreur.
+
+### Matériau Paintover et Roughness depuis la Base Color
+- [ ] *Matériau Paintover* : le calque apparaît sous la peinture de Krita, sélectionné, et *Properties* montre ses presets. Sans maps bakées,
+      le panneau le signale.
+- [ ] *Roughness depuis la Base Color* : seule la Roughness change, et elle suit un trait peint dans un calque du dessous.
+- [ ] Recliquer sélectionne le même filtre, aussi après fermeture et réouverture du projet. Supprimé, il est recréé.
+- [ ] Une nouvelle peinture Base Color de Krita arrive sous le filtre ; une peinture Roughness ou Normal arrive au-dessus.
+- [ ] Projet avec UDIM : les deux boutons fonctionnent.
+
+### Normal depuis la Base Color
+- [ ] L'aperçu suit chaque réglage, dans la fenêtre et sur le modèle, et on peut tourner la caméra. *Annuler* remet le calque comme avant ; les réglages validés reviennent la fois suivante.
+- [ ] *Créer le calque*, puis recommencer : le même calque est mis à jour. Supprimé, il est recréé sous les dossiers de Krita.
+- [ ] Deux texture sets avec des réglages différents : chacun retrouve les siens, aussi après fermeture et réouverture du projet.
+- [ ] Avec une Base Color ombrée d'après les maps bakées, cocher « Ignorer l'ombrage peint » retire le faux relief.
+- [ ] Sans maps bakées : la fenêtre le signale, et le calque est créé quand même.
+
 ### Mode Live
 - [ ] Cocher Live masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
 - [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.
@@ -140,7 +164,9 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] `Uninstall.bat` retire tout ; les projets Painter s'ouvrent toujours.
 
 ### Panneau Painter
-- [ ] « Réglages » s'ouvre et se ferme, et garde son état après un redémarrage de Painter.
+- [ ] Les deux blocs, les boutons colorés et les icônes sont nets, et rien n'est coupé quand le panneau est étroit.
+- [ ] Panneau flottant : sa hauteur s'ajuste au contenu à l'ouverture, et quand on ouvre ou ferme les réglages. Ancré, il ne bouge pas.
+- [ ] L'engrenage ouvre et ferme les réglages, et garde son état après un redémarrage de Painter.
 - [ ] Avec un chemin de Krita faux, la demande de `krita.exe` apparaît ; elle disparaît une fois Krita choisi.
 - [ ] Après Ctrl+S dans Krita, le bas du panneau affiche « Réception depuis Krita... », puis « Reçu de Krita à … ».
 - [ ] Une erreur (ex. aucun projet ouvert) s'affiche en entier sous les boutons, puis disparaît à l'envoi suivant.

@@ -228,9 +228,11 @@ FRENCH = {
     "Channel":
         "Canal",
     "Channel to paint, in UV and in the 3D view.\n"
-    "Roughness: paint in gray. Black is glossy, white is matte.":
+    "Roughness: paint in gray. Black is glossy, white is matte.\n"
+    "Normal (UV only): choose directions on the sphere of the Krita Bridge panel in Krita.":
         "Canal à peindre, en UV et en vue 3D.\n"
-        "Roughness : peins en gris. Le noir est brillant, le blanc est mat.",
+        "Roughness : peins en gris. Le noir est brillant, le blanc est mat.\n"
+        "Normal (UV seulement) : choisis les directions sur la sphère du panneau Krita Bridge, dans Krita.",
     "No texture set has a {} channel.":
         "Aucun texture set n'a de canal {}.",
     "Nothing is painted anymore: the layers in Painter are now empty.":
@@ -277,9 +279,9 @@ FRENCH = {
         "Ce message ne correspond pas au mode de la session.",
     "Could not write {}":
         "Impossible d'écrire {}",
-    "numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, then run "
+    "numpy is not installed for Painter, and this tool needs it. Close Painter and Krita, then run "
     "Install.bat again.":
-        "numpy n'est pas installé pour Painter : il est nécessaire pour la vue 3D. Ferme Painter et Krita, "
+        "numpy n'est pas installé pour Painter : cet outil en a besoin. Ferme Painter et Krita, "
         "puis relance Install.bat.",
     "The Krita Bridge plugin was stopped in Painter. Send again.":
         "Le plugin Krita Bridge a été arrêté dans Painter. Renvoie ta peinture.",
@@ -311,6 +313,81 @@ FRENCH = {
         "Liste de calques invalide ({} calques avec mode de fusion au maximum).",
     " (projected at {}, export at {} to keep all the detail)":
         " (projeté en {}, exporte en {} pour garder tout le détail)",
+    "The Normal channel can only be painted in UV. Click 'UV', or choose another channel.":
+        "Le canal Normal se peint seulement en UV. Clique sur « UV », ou choisis un autre canal.",
+    "Paint in Krita":
+        "Peindre dans Krita",
+    "Generate in Painter":
+        "Générer dans Painter",
+    "Paintover material":
+        "Matériau Paintover",
+    "Adds a hand-painted base to the active texture set: light, shadows and edges from its\n"
+    "baked maps. Choose a preset and the colors in Properties, then paint over it.":
+        "Ajoute une base peinte à la main au texture set actif : lumière, ombres et arêtes d'après ses\n"
+        "maps bakées. Choisis un preset et les couleurs dans Properties, puis peins par-dessus.",
+    "Paintover added to '{}': choose a preset in Properties":
+        "Paintover ajouté à « {} » : choisis un preset dans Properties",
+    "Roughness from Base Color":
+        "Roughness depuis la Base Color",
+    "Adds a filter to the active texture set that turns its Base Color into Roughness, and follows\n"
+    "your changes. Adjust it in Properties. Click again to find it.":
+        "Ajoute au texture set actif un filtre qui transforme sa Base Color en Roughness et suit tes\n"
+        "changements. Règle-le dans Properties. Reclique pour le retrouver.",
+    "Roughness ready for '{}': adjust it in Properties":
+        "Roughness prête pour « {} » : règle-la dans Properties",
+    "This filter hides the Roughness you painted in Krita. In the layer stack, move your Krita Roughness folder above it.":
+        "Ce filtre cache la Roughness que tu as peinte dans Krita. Dans la pile de calques, monte ton dossier Krita de "
+        "Roughness au-dessus.",
+    "A file of the plugin is missing: {}. Close Painter and Krita, then run Install.bat again.":
+        "Il manque un fichier du plugin : {}. Ferme Painter et Krita, puis relance Install.bat.",
+    "Normal from Base Color...":
+        "Normal depuis la Base Color...",
+    "Creates relief in the Normal channel of the active texture set, from its Base Color\n"
+    "and its baked maps. Click again to change it. Krita is not needed.":
+        "Crée du relief dans le canal Normal du texture set actif, à partir de sa Base Color\n"
+        "et de ses maps bakées. Reclique pour le modifier. Krita n'est pas nécessaire.",
+    "Exporting the maps...":
+        "Export des maps...",
+    "Computing the normal...":
+        "Calcul de la normal...",
+    "Normal created for '{}'":
+        "Normal créée pour « {} »",
+    "Base Color relief":
+        "Relief de la Base Color",
+    "Light details are raised, dark ones are dug in.":
+        "Les détails clairs ressortent, les sombres se creusent.",
+    "Detail size":
+        "Taille des détails",
+    "Left: only fine details, such as grain and scratches. Right: larger shapes too.":
+        "À gauche : seulement les détails fins, comme le grain et les rayures. À droite : aussi les formes plus larges.",
+    "Baked maps relief":
+        "Relief des maps bakées",
+    "Raises the edges and digs the cavities, from the baked Curvature and AO.":
+        "Fait ressortir les arêtes et creuse les cavités, d'après la Curvature et l'AO bakées.",
+    "Dark details are raised":
+        "Les détails sombres ressortent",
+    "Ignore the painted shading":
+        "Ignorer l'ombrage peint",
+    "Shadows and light painted from the baked maps do not become relief.":
+        "Les ombres et lumières peintes d'après les maps bakées ne deviennent pas du relief.",
+    "Missing baked maps: {}. Bake them in Painter for a better result.":
+        "Maps bakées manquantes : {}. Fais le bake dans Painter pour un meilleur résultat.",
+    "Live preview on the model":
+        "Aperçu en direct sur le modèle",
+    "Shows the relief in Painter while you adjust it. You can turn around the model.":
+        "Montre le relief dans Painter pendant le réglage. Tu peux tourner autour du modèle.",
+    "Adjust the relief in the window...":
+        "Règle le relief dans la fenêtre...",
+    "Not enough memory. Close other programs or lower the texture set resolution, then try again.":
+        "Pas assez de mémoire. Ferme d'autres logiciels ou baisse la résolution du texture set, puis réessaie.",
+    "Update the layer":
+        "Mettre à jour le calque",
+    "Create the layer":
+        "Créer le calque",
+    "UDIMs are not supported by the normal generator yet.":
+        "Le générateur de normal ne gère pas encore les UDIM.",
+    "The Painter project was closed or changed in the meantime.":
+        "Le projet Painter a été fermé ou changé entre-temps.",
 }
 
 _FRENCH_UI = _is_french()

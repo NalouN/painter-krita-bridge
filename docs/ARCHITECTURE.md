@@ -34,6 +34,12 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/brush_cursor.py` | Masque le pinceau de Painter pendant le travail dans Krita | PySide6, `substance_painter` |
 | `painter_plugin/krita_bridge/orbit.py` | Tourner, déplacer et cadrer la caméra de Painter depuis Krita | aucune |
 | `painter_plugin/krita_bridge/reproject.py` | Caméra, rastérisation, z-buffer, projection écran → UV | numpy |
+| `painter_plugin/krita_bridge/icons.py` | Icônes du panneau, dessinées au trait | PySide6 |
+| `painter_plugin/krita_bridge/generators.py` | « Matériau Paintover » et « Roughness depuis la Base Color » : calques Substance calculés par Painter (`materials/*.sbsar`) | `substance_painter` |
+| `painter_plugin/krita_bridge/normal_from_color.py` | « Normal depuis la Base Color » : export des maps, fenêtre de réglages, fill layer | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/normal_map.py` | Calcul du relief et des normals | numpy |
+| `krita_plugin/krita_bridge/normal_picker.py` | Sphère du panneau Krita, qui donne sa couleur au pinceau | PyQt5, `krita` |
+| `krita_plugin/krita_bridge/normal_color.py` | Direction ↔ couleur d'une normal map | aucune |
 | `krita_plugin/krita_bridge/fast_png.py` | Mode Live : écriture rapide des aperçus | aucune |
 | `krita_plugin/krita_bridge/references.py` | Reconnaît les calques de référence, à ne pas envoyer | aucune |
 | `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zone à lire | aucune |
@@ -41,13 +47,13 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `krita_plugin/krita_bridge/window_capture.py` | Image d'une fenêtre Windows, même recouverte | ctypes |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
-Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
+Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `normal_map`, `blend_modes`, `storage`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
 (`tests/`, `tools/`).
 
 ## Mode UV
 
 1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans le canal choisi dans « Canal » : `CHANNELS`).
-2. Export du canal (Base Color ou Roughness), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
+2. Export du canal (Base Color, Roughness ou Normal), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
    OBJ (`export_mesh`, mis en cache par projet dans `%TEMP%\KritaBridge\mesh\`).
 3. Tracé du wireframe UV (`obj_uv.read_uv_edges`) filtré sur le matériau du texture set ; si le nom n'existe pas
    dans l'OBJ, toutes les UV sont tracées (avertissement dans le log).
@@ -70,6 +76,19 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `blend_modes`, `storage
 7. Retour : `handle_return()` prépare les images dans un thread (`_prepare`), puis `_apply()` importe la couleur et le masque
    comme ressources du projet, dans le thread principal, puis crée ou met à jour le fill layer **Krita Paint Over**, actif sur ce seul canal. Roughness : l'image est convertie
    en gris et lue en données brutes (`_use_raw_values`), dans **Krita Paint Over (Roughness)**.
+
+### Canal Normal (UV seulement)
+
+Mesuré dans Painter 12.2 :
+- le canal exporté (`documentMap` `normal`) est au format du projet (OpenGL ou DirectX) et ne contient pas la normal bakée, que Painter
+  ajoute au rendu et à l'export. Ne jamais la mettre dans un calque : elle compterait deux fois ;
+- l'API ne donne pas ce format. L'espace de couleur par défaut d'une image non plus : `NormalXYZLeft` même dans un projet OpenGL.
+  `normals_are_directx()` exporte donc en 128 pixels un calque provisoire de direction connue ;
+- un calque ou un dossier neuf y est en `NormalMapDetail`, pas en `Normal` : le mode est donc toujours réglé à la création.
+
+Dans Krita, la normal est toujours en OpenGL (`_flip_green`), comme ses pinceaux « Tangent normal ». Au retour, `set_opengl()` indique ce
+format et Painter convertit. Seuls les modes Normal et `combine_normal` sont envoyés calque par calque (`NORMAL_MAP_MODES`) ; avec un autre,
+Painter reçoit l'image vue dans Krita. Pas de vue 3D : ces couleurs dépendent du sens des UV, pas de l'écran.
 
 ### Envoi en arrière-plan
 
@@ -142,6 +161,33 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 - Un texture set sans peinture mais qui a déjà un calque reçoit un masque vide, pour ne pas perdre le calque et son dossier à
   chaque annulation. L'envoi normal supprime ceux des texture sets sans peinture, sauf si plus rien n'est peint du tout.
 
+## Matériau Paintover et Roughness depuis la Base Color
+
+Sans Krita, ni session, ni numpy (`generators.py`). Painter calcule tout avec deux fichiers Substance, réglés dans *Properties* :
+- `paintover.sbsar` : fill layer en mode matériau, posé sous tous les calques du plugin (`below_all_plugin_layers()`). Painter branche lui-même les maps bakées. Un nouveau
+  calque à chaque clic ;
+- `basecolor_to_roughness.sbsar` : filtre dans un paint layer vide, en `Passthrough` sur Base Color **et** Roughness (sinon il ne voit que
+  ce calque), actif sur la seule Roughness. Vérifié sur 12.2 : il reçoit la Base Color en sRGB et ne change aucun autre canal. Un seul par
+  pile, retrouvé par la clé `generated_roughness`.
+
+Le filtre ne voit que les calques du dessous : `_new_group_position()` crée donc sous lui les dossiers de peinture Base Color, sauf si un
+calque de l'utilisateur est au-dessus du filtre. Réimporter un `.sbsar` identique n'ajoute rien au projet.
+
+## Normal depuis la Base Color
+
+Sans Krita ni session. `normal_from_color.start()` :
+1. exporte la Base Color, l'AO, la Curvature, la World Space Normal et la normal bakées dans un dossier temporaire (4K au plus) ;
+2. ouvre `NormalDialog`, qui laisse Painter utilisable. L'aperçu est calculé en 1K dans un thread, un calcul à la fois, et posé sur la
+   normal bakée. `ModelPreview` le montre aussi dans le calque (ressources de session) et remet l'ancien contenu si on annule. Un projet
+   enregistré pendant le réglage contient l'aperçu : Painter est déjà verrouillé à `ProjectAboutToSave` ;
+3. recalcule en pleine taille dans un thread (environ 3 s en 4K) et écrit un PNG 16 bits ;
+4. met à jour le fill layer du texture set, en `NormalMapDetail`. À la création, il va sous les dossiers de Krita en haut de la pile
+   (`below_plugin_layers()`), pour que la peinture reste au-dessus.
+
+Calcul (`normal_map.py`) : clarté de la Base Color, moins ce qu'une régression linéaire explique par les maps bakées (ombrage peint), moins sa
+version floue (grandes formes), plus le relief de la Curvature et de l'AO. Les distances sont ramenées à une texture de 1024 pixels :
+le relief est le même à toutes les résolutions.
+
 ## Reprendre un document et fermer Krita
 
 - `existing_document()` (Painter) part des calques enregistrés dans les métadonnées du projet : la clé d'un calque UV est
@@ -195,7 +241,7 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 |---|---|---|
 | `session.json` | Painter | voir ci-dessous |
 | `uv_paintover_<ts>.ora` / `view_paintover.ora` (ou `view_paintover_Roughness.ora`) | Painter | document ouvert dans Krita |
-| `basecolor.png` ou `roughness.png` | Painter (UV) | canal exporté |
+| `basecolor.png`, `roughness.png` ou `normal.png` (OpenGL) | Painter (UV) | canal exporté |
 | `base_<ts>.png` | Painter (vue 3D) | canal peint au moment de la capture : Base Color (2K au plus) pour les calques « match Krita », Roughness (4K au plus) pour la montrer sur le modèle |
 | `capture.png` | Painter (vue 3D) | image de départ, pour reconstruire le document |
 | `mesh.obj` | Painter (vue 3D) | copie du mesh au moment de la capture |
@@ -217,8 +263,8 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 sauf dans le groupe `PaintOver`, dont tout le contenu visible est envoyé ;
 en UV, l'ordre compte : le guide, puis l'image de départ).
 
-- UV : `texture_set`, `stack`, `channel` (`"BaseColor"` \| `"Roughness"`, `BaseColor` si absent), `width`, `height` (taille du document Krita).
-- Vue 3D : `channel` (comme en UV), `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
+- UV : `texture_set`, `stack`, `channel` (`"BaseColor"` \| `"Roughness"` \| `"Normal"`, `BaseColor` si absent), `width`, `height` (taille du document Krita).
+- Vue 3D : `channel` (comme en UV, sauf `"Normal"`), `camera` (position, rotation, field_of_view, focal_length, sensor_mm, orthographic_height, perspective,
   width, height, euler_order, fov_axis, zbuffer_size, document_scale, orthographic_scale), `alignment` (scale, offset,
   mismatch, radius ; réutilisé au retour), `targets` (`[{texture_set, stack, materials, width, height}]`),
   `viewport_widget`.
@@ -242,11 +288,15 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
   `_group_position()` au premier envoi, en `Passthrough` (nom réel dans 12.2, la doc écrit `PassThrough`) : en Normal, le
   réglage par défaut, les modes de fusion n'agiraient pas sur les calques sous le dossier. Une session qui a déjà des
   calques hors dossier n'en reçoit pas. L'API ne permet pas de choisir la couleur d'un calque.
+- Même contexte, clé `generated_normals` : `{uid: uid}` (la clé était `texture set/stack` dans les premières versions), calque « Normal from Base Color ».
+- Même contexte, clé `generated_roughness` : `{uid: uid}`, calque « Roughness from Base Color ».
+- Même contexte, clé `generated_normals_settings` : `{uid du calque: réglages}`, relus quand on reclique sur le bouton.
 - Même contexte, clé `sends` : envois importés depuis le dernier rappel sur la taille du projet (`size_hint()`). L'API de
   Painter ne permet pas de supprimer les anciennes images.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
   - réglages du panneau : `krita_path`, `uv_channel`, `uv_resolution`, `view_scale`, `capture_resolution`,
     `settings_open` (section Réglages dépliée) ;
+  - fenêtre « Normal depuis la Base Color » : `normal_strength`, `normal_detail`, `normal_baked`, `normal_invert`, `normal_unshade`, `normal_live` ;
   - mise à jour : `latest_version` (dernière release connue), `update_checked` (heure de la dernière vérification) ;
   - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.
 - Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`, `live_size`, `save_on_close`.

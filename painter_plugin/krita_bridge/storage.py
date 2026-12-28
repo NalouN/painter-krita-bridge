@@ -191,7 +191,7 @@ def is_unused(folder):
     """Vrai si l'utilisateur n'a rien peint : document jamais enregistré, rien d'envoyé, aucun fichier inconnu."""
     session, path = _load(folder), latest_document(folder)
     return (bool(session) and path is not None and saved_time(session, path) is None and
-            all(re.fullmatch(r"session\.json|krita_open\.txt|mesh\.obj|capture\.png|(basecolor|roughness|base_.*)\.png|"
+            all(re.fullmatch(r"session\.json|krita_open\.txt|mesh\.obj|capture\.png|(basecolor|roughness|normal|base_.*)\.png|"
                              r"(uv|view)_paintover.*\.ora", name) for name in os.listdir(folder)))
 
 
