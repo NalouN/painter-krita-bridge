@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLa
                              QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from . import fast_png, live_area
+from .normal_picker import NormalPicker
 from .references import is_reference
 from .texts import tr
 
@@ -645,9 +646,8 @@ def _live_images(doc, session, limit):
 
             color, mask = placed(sent[0]), placed(sent[1])
             layers = [(blend, placed(part), placed(alpha), identity) for blend, part, alpha, identity in sent[2]]
-    # Canal de données : gris, comme l'envoi normal.
-    kind = QImage.Format_RGB32 if session.get("channel", "BaseColor") == "BaseColor" else QImage.Format_Grayscale8
-    gray = QImage.Format_Grayscale8
+    gray = QImage.Format_Grayscale8  # canal de données : gris, comme l'envoi normal
+    kind = gray if session.get("channel") == "Roughness" else QImage.Format_RGB32
     return (color.convertToFormat(kind), mask.convertToFormat(gray),
             [(blend, part.convertToFormat(kind), alpha.convertToFormat(gray), identity)
              for blend, part, alpha, identity in layers])
@@ -1374,6 +1374,7 @@ class KritaBridgeDocker(DockWidget):
         self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
 
+        self.normal_picker = NormalPicker()
         self.send_button = QPushButton(tr("Send to Painter"))
         self.send_button.setToolTip(tr("Paint on any layer: everything is sent except the reference layers."))
         self.send_button.clicked.connect(_send_active_document)
@@ -1419,7 +1420,7 @@ class KritaBridgeDocker(DockWidget):
         self.status.setWordWrap(True)
 
         layout = QVBoxLayout(widget)
-        for item in (self.title, self.send_button, self.message, self.auto_check):
+        for item in (self.title, self.normal_picker, self.send_button, self.message, self.auto_check):
             layout.addWidget(item)
         layout.addLayout(live_row)
         layout.addWidget(self.save_check)
@@ -1439,6 +1440,7 @@ class KritaBridgeDocker(DockWidget):
         session, _ = session_for(doc)
         linked = session is not None
         self.send_button.setVisible(linked)
+        self.normal_picker.setVisible(linked and session.get("channel") == "Normal")
         self.auto_check.setVisible(linked)
         # Aussi sur un document ordinaire si le panneau est ouvert, pour pouvoir le fermer.
         shown = self._view_shown()
@@ -1499,7 +1501,8 @@ class KritaBridgeDocker(DockWidget):
         doc.setModified(was_modified)  # simple aide visuelle : rien à enregistrer
 
     def enterEvent(self, event):
-        # Un guide a pu être affiché ou masqué depuis la pile de calques.
+        # Un guide a pu être affiché ou masqué depuis la pile de calques, et la couleur du pinceau changer.
+        self.normal_picker.update()
         doc = Krita.instance().activeDocument()
         self._refresh_guides(doc, session_for(doc)[0])
         super().enterEvent(event)

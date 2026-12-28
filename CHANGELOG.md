@@ -4,6 +4,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+- UV: paint the Normal channel. Choose *Normal* in *Channel*, then pick directions on the new sphere in the Krita panel, with any brush.
+  Works with *Live*, with the *Combine Normal* blending mode, and with OpenGL and DirectX projects.
+- *Paintover material*: adds a hand-painted base from the baked maps, with 28 presets (wood, stone, metal, cloth, skin...), to paint
+  over. Krita is not needed.
+- *Roughness from Base Color*: adds a filter that turns the Base Color into Roughness and follows your changes. New Base Color
+  paint from Krita goes below it. Krita is not needed.
+- *Normal from Base Color*: creates relief in the Normal channel from the Base Color and the baked maps (AO, Curvature), with a
+  live preview on the model. Shading painted from the baked maps can be ignored. Krita is not needed.
+  Each layer keeps its settings in the project: click the button again to edit it.
+
+### Changed
+- New Painter panel: the buttons are in two blocks, *Paint in Krita* and *Generate in Painter*, with icons. *UV Paint Over → Krita* and
+  *3D View Paint Over → Krita* are now the *UV* and *3D view* buttons, and the settings open with the gear at the bottom.
+  As a floating window, the panel takes the height of its content when it opens.
+
 ## 0.4.1 - 2026-12-26
 
 ### Changed

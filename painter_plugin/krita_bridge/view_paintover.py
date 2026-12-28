@@ -832,6 +832,9 @@ def start_view_paintover(krita_path, port, scale=1, capture_size=None, on_done=N
     if _pending_capture is not None:
         raise BridgeError(tr("A capture is already in progress."))
 
+    if CHANNELS[channel_id].normal:  # ses couleurs dépendent du sens des UV, pas de l'écran
+        raise BridgeError(tr("The Normal channel can only be painted in UV. Click 'UV', or choose another "
+                             "channel."))
     if channel_id != DEFAULT_CHANNEL and not any(_has_channel(ts, channel_id) for ts in sp.textureset.all_texture_sets()):
         raise BridgeError(tr("No texture set has a {} channel.").format(CHANNELS[channel_id].label))
 

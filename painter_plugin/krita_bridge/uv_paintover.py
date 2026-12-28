@@ -2,11 +2,13 @@
 import collections
 import concurrent.futures
 import ctypes
+import itertools
 import json
 import math
 import os
 import re
 import secrets
+import shutil
 import sys
 import tempfile
 import time
@@ -32,11 +34,12 @@ CAPTURE_NAME = "capture.png"  # vue 3D : image de départ, pour reconstruire le 
 OPENING_S = 30  # temps laissé à Krita pour ouvrir un document
 
 # Canaux du mode UV. ``label`` : nom affiché ; ``export`` : nom de la map dans un preset d'export ;
-# ``gray`` : canal de données en niveaux de gris (valeurs brutes, sans conversion sRGB).
-Channel = collections.namedtuple("Channel", "label export gray")
+# ``gray`` : canal de données en niveaux de gris (valeurs brutes, sans conversion sRGB) ; ``normal`` : normal map.
+Channel = collections.namedtuple("Channel", "label export gray normal", defaults=(False, False))
 CHANNELS = {
-    "BaseColor": Channel("Base Color", "basecolor", False),
-    "Roughness": Channel("Roughness", "roughness", True),
+    "BaseColor": Channel("Base Color", "basecolor"),
+    "Roughness": Channel("Roughness", "roughness", gray=True),
+    "Normal": Channel("Normal", "normal", normal=True),  # en UV seulement
 }
 DEFAULT_CHANNEL = "BaseColor"  # aussi celui des sessions sans "channel" dans session.json
 
@@ -280,6 +283,47 @@ def _export_channel(channel, root_path, out_dir, size=None):
     raise BridgeError(tr("The {} export produced no file.").format(channel.label))
 
 
+def normals_are_directx():
+    """Vrai si les normals du projet sont au format DirectX (vert vers le bas).
+
+    L'API ne donne pas ce réglage, et l'espace de couleur par défaut d'une image n'en dépend pas : on exporte un calque
+    provisoire tourné vers le haut, et on regarde son vert."""
+    channel = sp.textureset.ChannelType.Normal
+    stack = sp.textureset.get_active_stack()
+    layer = None
+    folder = tempfile.mkdtemp(prefix="KritaBridge_normal_")
+    try:
+        up = QImage(16, 16, QImage.Format.Format_RGB888)
+        up.fill(QColor(128, 218, 218))
+        path = os.path.join(folder, "up.png")
+        save_png(up, path)
+        resource = sp.resource.import_session_resource(path, sp.resource.Usage.TEXTURE, "normal_up", "krita_bridge")
+        with sp.layerstack.ScopedModification("Krita Bridge"):
+            layer = sp.layerstack.insert_fill(sp.layerstack.InsertPosition.from_textureset_stack(stack))
+            layer.active_channels = {channel}
+            layer.set_blending_mode(sp.layerstack.BlendingMode.Normal, channel)
+            set_opengl(layer.set_source(channel, resource.identifier()))
+        image = QImage(_export_channel(CHANNELS["Normal"], _stack_root_path(stack)[1], folder, 128))
+        return image.pixelColor(image.width() // 2, image.height() // 2).green() < 128
+    finally:
+        if layer is not None:
+            sp.layerstack.delete_node(layer)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _flip_green(path):
+    """Passe une normal map de DirectX à OpenGL, ou l'inverse."""
+    image = QImage(path)
+    if image.isNull():
+        raise BridgeError(tr("Could not read back {}").format(path))
+    image = image.convertToFormat(QImage.Format.Format_RGB32)
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Difference)
+    painter.fillRect(image.rect(), QColor(0, 255, 0))
+    painter.end()
+    save_png(image, path)
+
+
 def _export_mesh_obj():
     mesh_path = sp.project.last_imported_mesh_path() or ""
     mtime = os.path.getmtime(mesh_path) if mesh_path and os.path.exists(mesh_path) else 0
@@ -516,6 +560,8 @@ def start_uv_paintover(krita_path, port, size=None, channel_id=DEFAULT_CHANNEL):
     session, session_dir = new_session("uv", port)
     sp.logging.info("[Krita Bridge] Exporting the {} ({})...".format(channel.label, root_path))
     base_path = _export_channel(channel, root_path, session_dir, size)
+    if channel.normal and normals_are_directx():
+        _flip_green(base_path)  # toujours OpenGL dans Krita, comme ses pinceaux « Tangent normal »
     ora_path, width, height = _write_document(session_dir, base_path, texture_set, channel_id)
 
     session.update({
@@ -609,14 +655,15 @@ def _uv_message(message, session):
     whole = [(checked_image(message.get("image"), session), mask, {"blend": "Normal"})]
     layers = [(checked_image(entry.get("image"), session), checked_image(entry.get("mask"), session),
                layer_identity(entry)) for entry in message_layers(message)]
-    unsupported = blend_modes.unsupported((item["blend"] for _, _, item in layers), CHANNELS[session_channel(session)].gray)
+    channel = CHANNELS[session_channel(session)]
+    unsupported = blend_modes.unsupported((item["blend"] for _, _, item in layers), channel.gray, channel.normal)
     if unsupported:
         note = tr("Painter cannot apply this blending mode: {}. The paint was sent as seen in Krita, with the texture "
                   "it was painted on.").format(", ".join(unsupported))
         sp.logging.warning("[Krita Bridge] " + note)
         return whole, " " + note
     for _, _, item in layers:
-        item.update(krita=item["blend"], blend=blend_modes.painter_mode(item["blend"]))
+        item.update(krita=item["blend"], blend=blend_modes.painter_mode(item["blend"], channel.normal))
     return layers or whole, ""
 
 
@@ -629,7 +676,7 @@ def load_numpy():
         import numpy  # pylint: disable=import-outside-toplevel
     except ImportError as exc:
         raise BridgeError(
-            tr("numpy is not installed for Painter, and the 3D view needs it. Close Painter and Krita, "
+            tr("numpy is not installed for Painter, and this tool needs it. Close Painter and Krita, "
                "then run Install.bat again.")) from exc
     return numpy
 
@@ -703,8 +750,9 @@ def _match_krita(session, layers, limit):
     envoi. Renvoie (calques, avertissement pour le log) : sans numpy ou en cas d'erreur, les calques partent sans
     correction. N'utilise pas l'API de Painter : peut tourner dans un thread.
 
-    Canal de données (Roughness) : aucune correction, Painter mélange les valeurs brutes comme Krita."""
-    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or CHANNELS[session_channel(session)].gray:
+    Canal de données (Roughness, Normal) : aucune correction, Painter mélange les valeurs brutes comme Krita."""
+    channel = CHANNELS[session_channel(session)]
+    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or channel.gray or channel.normal:
         return layers, ""
     try:
         size = fix_size(session["width"], session["height"], limit)
@@ -975,6 +1023,96 @@ def _use_raw_values(source):
         ", ".join(map(str, available))))
 
 
+def set_opengl(source):
+    """Lit l'image comme une normal map OpenGL, quel que soit le format du projet : Painter la convertit."""
+    source.set_color_space(sp.colormanagement.NormalColorSpace.NormalXYZRight)
+
+
+def generated_layer(stack, key):
+    """Calque généré par un bouton du panneau pour cette pile (``key`` : clé des métadonnées), ou None. Cherché parmi
+    tous : le texture set a pu être renommé."""
+    known = sp.project.Metadata(METADATA_CONTEXT).get(key) or {}
+    return next((node for node in map(_find_node, known.values())
+                 if node is not None and node.get_stack() == stack), None)
+
+
+def _plugin_uids(*keys):
+    metadata = sp.project.Metadata(METADATA_CONTEXT)
+    return {int(uid) for key in keys for uid in (metadata.get(key) or {}).values()}
+
+
+def _below_top_layers(stack, count):
+    """Position sous les ``count`` premiers calques de la pile."""
+    if not count:
+        return sp.layerstack.InsertPosition.from_textureset_stack(stack)
+    return sp.layerstack.InsertPosition.below_node(sp.layerstack.get_root_layer_nodes(stack)[count - 1])
+
+
+def below_plugin_layers(stack):
+    """En haut de la pile, mais sous la peinture de Krita et les calques générés qui s'y trouvent : ils restent au-dessus."""
+    known = _plugin_uids("groups", "generated_normals", "generated_roughness")
+    nodes = sp.layerstack.get_root_layer_nodes(stack)
+    return _below_top_layers(stack, len(list(itertools.takewhile(lambda node: int(node.uid()) in known, nodes))))
+
+
+def _root_layer(node):
+    while node.get_parent() is not None:
+        node = node.get_parent()
+    return node
+
+
+def _root_indexes(stack, uids):
+    """Places dans la pile, 0 en haut, des calques racine qui sont ou contiennent un des calques ``uids``."""
+    nodes = [node for node in map(_find_node, uids) if node is not None and node.get_stack() == stack]
+    roots = {int(_root_layer(node).uid()) for node in nodes}
+    return [i for i, node in enumerate(sp.layerstack.get_root_layer_nodes(stack)) if int(node.uid()) in roots]
+
+
+def below_all_plugin_layers(stack):
+    """Sous tous les calques du plugin, même s'il y a des calques de l'utilisateur entre eux : pour un calque opaque."""
+    uids = _plugin_uids("groups", "generated_normals", "generated_roughness")
+    uids |= {entry.get("layer") for entry in _stored_layers().values()}
+    return _below_top_layers(stack, max(_root_indexes(stack, uids), default=-1) + 1)
+
+
+def roughness_paint_below(layer):
+    """Vrai si une Roughness peinte dans Krita est sous ``layer``."""
+    stack = layer.get_stack()
+    painted = [entry.get("layer") for entry in _stored_layers().values()]
+    painted = [uid for uid in painted if sp.textureset.ChannelType.Roughness in
+               getattr(_find_node(uid), "active_channels", ())]
+    return max(_root_indexes(stack, painted), default=-1) > max(_root_indexes(stack, [int(layer.uid())]), default=-1)
+
+
+def _layers_without_color(stack):
+    """Calques du plugin en haut de la pile qui ne touchent pas à la Base Color, comme la Roughness peinte dans Krita."""
+    groups, normals = _plugin_uids("groups"), _plugin_uids("generated_normals")
+    color = sp.textureset.ChannelType.BaseColor
+
+    def without_color(node):
+        if int(node.uid()) in groups:
+            return not any(color in getattr(layer, "active_channels", {color}) for layer in node.sub_layers())
+        return int(node.uid()) in normals
+
+    return list(itertools.takewhile(without_color, sp.layerstack.get_root_layer_nodes(stack)))
+
+
+def above_base_color(stack):
+    """Au-dessus de toute la Base Color, mais sous les autres calques du plugin."""
+    return _below_top_layers(stack, len(_layers_without_color(stack)))
+
+
+def _new_group_position(stack, channel):
+    """Où créer un dossier de Krita : en haut de la pile. La Base Color va juste sous « Roughness from Base Color », si rien
+    d'autre ne risque de la cacher : ce filtre ne voit que les calques en dessous de lui."""
+    if channel == sp.textureset.ChannelType.BaseColor:
+        roughness = generated_layer(stack, "generated_roughness")
+        count = len(_layers_without_color(stack))
+        if roughness is not None and roughness in sp.layerstack.get_root_layer_nodes(stack)[count:count + 1]:
+            return sp.layerstack.InsertPosition.below_node(roughness)
+    return sp.layerstack.InsertPosition.from_textureset_stack(stack)
+
+
 def _group_position(layer_key, layers, stack, channel):
     """Où créer un calque sans voisin : en haut du dossier de sa session, créé au premier envoi.
 
@@ -985,17 +1123,18 @@ def _group_position(layer_key, layers, stack, channel):
     metadata = sp.project.Metadata(METADATA_CONTEXT)
     groups = metadata.get("groups") or {}
     group = _find_node(groups.get(group_key))
-    if group is None:
+    created = group is None
+    if created:
         if any(key.split("#")[0] == group_key and _find_node(entry.get("layer")) is not None
                for key, entry in layers.items()):
             return root
-        group = sp.layerstack.insert_group(root)
+        group = sp.layerstack.insert_group(_new_group_position(stack, channel))
         group.set_name(storage.group_name(session_of_layer(layer_key), "/" in layer_key))
         groups[group_key] = int(group.uid())
         metadata.set("groups", groups)
-    # Un dossier est en Normal par défaut : les modes de ses calques n'agiraient pas sur ce qu'il y a dessous.
-    # Un autre mode choisi par l'utilisateur est gardé.
-    if group.get_blending_mode(channel) == sp.layerstack.BlendingMode.Normal:
+    # Un dossier est en Normal par défaut (NormalMapDetail dans le canal Normal) : les modes de ses calques n'agiraient
+    # pas sur ce qu'il y a dessous. Un autre mode choisi par l'utilisateur est gardé.
+    if created or group.get_blending_mode(channel) == sp.layerstack.BlendingMode.Normal:
         group.set_blending_mode(sp.layerstack.BlendingMode.Passthrough, channel)
     return sp.layerstack.InsertPosition.inside_node(group, sp.layerstack.NodeStack.Substack)
 
@@ -1048,8 +1187,9 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
             created = True
         else:
             created = False
-        # Seulement si le mode change dans Krita : un réglage fait à la main dans Painter est gardé.
-        if entry.get("blend", "Normal") != blend_mode:
+        # Seulement si le mode change dans Krita : un réglage fait à la main dans Painter est gardé. À la création, le
+        # mode par défaut dépend du canal.
+        if created or entry.get("blend", "Normal") != blend_mode:
             layer.set_blending_mode(getattr(sp.layerstack.BlendingMode, blend_mode), channel)
             layer.set_name(layer_name)
         if created and settings:
@@ -1057,6 +1197,8 @@ def _set_layer(layer_key, texture_set_name, stack_name, layer_name, color_res, m
         source = layer.set_source(channel, color_res.identifier())
         if CHANNELS[channel_id].gray:
             _use_raw_values(source)
+        elif CHANNELS[channel_id].normal:
+            set_opengl(source)
         mask_source = mask_fill.set_source(None, mask_res.identifier())
 
     layers[layer_key] = {"layer": int(layer.uid()), "mask_fill": int(mask_fill.uid()),

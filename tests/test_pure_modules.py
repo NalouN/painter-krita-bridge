@@ -5,6 +5,7 @@
 import ast
 import glob
 import importlib.util
+import math
 import os
 import re
 import sys
@@ -29,9 +30,10 @@ import version  # noqa: E402
 try:
     import numpy as np
     import blend_fix
+    import normal_map
     import reproject
 except ImportError:  # numpy absent
-    np = blend_fix = reproject = None
+    np = blend_fix = normal_map = reproject = None
 
 QUAD_OBJ = """\
 v 0 0 0
@@ -127,6 +129,11 @@ class BlendModesTests(unittest.TestCase):
         self.assertEqual(blend_modes.unsupported(["normal", "multiply", "color"], gray=True), ["color"])
         self.assertEqual(blend_modes.unsupported(["erase", "multiply", "dissolve", "erase"]), ["dissolve", "erase"])
 
+    def test_normal_map_modes(self):
+        self.assertEqual(blend_modes.painter_mode("combine_normal", normal_map=True), "NormalMapInverseDetail")
+        self.assertEqual(blend_modes.unsupported(["normal", "combine_normal", "multiply"], normal_map=True), ["multiply"])
+        self.assertEqual(blend_modes.unsupported(["combine_normal"]), ["combine_normal"])  # sans objet ailleurs
+
     def test_layers_to_delete_keeps_order(self):
         self.assertEqual(blend_modes.layers_to_delete([0, 1], [0, 1]), set())
         self.assertEqual(blend_modes.layers_to_delete([0], [0, 1]), set())        # ajout en haut
@@ -174,6 +181,93 @@ class BlendFixTests(unittest.TestCase):
         self.assertGreater(abs(blend_fix.to_srgb(blend_fix.painter_result(below, layers)) - got).max(), 0.05)
         self.assertEqual(blend_fix.corrections(below, [("normal", gray, opaque)]), [])  # opaque : déjà identique
         self.assertEqual(blend_fix.corrections(below, [("saturation", gray, opaque * 0)]), [])
+
+
+@unittest.skipIf(np is None, "numpy absent")
+class NormalMapTests(unittest.TestCase):
+    @staticmethod
+    def _bump(size, sign=1):
+        """Tache ronde au centre, sur un fond gris."""
+        y, x = np.mgrid[:size, :size] / size - 0.5
+        return (0.5 + sign * 0.3 * np.exp(-(x * x + y * y) * 800)).astype(np.float32)
+
+    def test_blur(self):
+        flat = np.full((40, 60), 0.3, np.float32)
+        np.testing.assert_allclose(normal_map.blur(flat, 5), flat, atol=1e-6)
+        point = np.zeros((101, 101), np.float32)
+        point[50, 50] = 1
+        blurred, x = normal_map.blur(point, 6), np.arange(101) - 50
+        self.assertAlmostEqual(float(blurred.sum()), 1, places=4)
+        self.assertAlmostEqual(math.sqrt((blurred.sum(0) * x * x).sum()), 6, delta=0.5)
+
+    def test_flat_color_gives_flat_normal(self):
+        vectors = normal_map.generate(normal_map.height(np.full((64, 64), 0.7, np.float32), 12), 1.0)
+        np.testing.assert_allclose(vectors, np.broadcast_to([0, 0, 1], vectors.shape), atol=1e-4)
+
+    def test_light_spot_is_raised_in_opengl(self):
+        for invert, sign in ((False, 1), (True, -1)):
+            vectors = normal_map.generate(normal_map.height(self._bump(256), 32), 1.0, invert) * sign
+            self.assertGreater(vectors[118, 128, 1], 0.05)  # au-dessus du centre : tourné vers le haut (vert)
+            self.assertLess(vectors[138, 128, 1], -0.05)
+            self.assertGreater(vectors[128, 138, 0], 0.05)  # à droite : tourné vers la droite (rouge)
+            self.assertLess(vectors[128, 118, 0], -0.05)
+
+    def test_same_relief_at_every_resolution(self):
+        small = normal_map.generate(normal_map.height(self._bump(512), 24), 0.5)
+        large = normal_map.generate(normal_map.height(self._bump(1024), 24), 0.5)
+        np.testing.assert_allclose(small, large[::2, ::2], atol=0.06)
+
+    def test_painted_shading_is_ignored(self):
+        x = np.linspace(0, 40, 256)
+        occlusion = np.tile((np.sin(x) * 0.5 + 0.5).astype(np.float32), (256, 1))
+        spot = self._bump(256) - 0.5
+        cleaned = normal_map.without_shading(0.4 + occlusion * 0.3 + spot, [occlusion])
+        self.assertLess(float(np.abs(cleaned - cleaned.mean() - (spot - spot.mean())).max()), 0.03)
+        constant = np.ones((256, 256), np.float32)  # map vide : aucun effet
+        np.testing.assert_allclose(normal_map.without_shading(spot, [constant]), spot, atol=1e-5)
+
+    def test_baked_maps(self):
+        self.assertIsNone(normal_map.baked_height())
+        flat = np.full((256, 256), 0.5, np.float32)
+        vectors = normal_map.generate(normal_map.height(flat, 12), 1.0, baked=normal_map.baked_height(self._bump(256)), baked_strength=0.5)
+        self.assertGreater(vectors[118, 128, 1], 0.05)  # arête claire : en relief
+
+    def test_combine_and_formats(self):
+        up, flat = np.array([[[0, 0.6, 0.8]]], np.float32), np.array([[[0, 0, 1]]], np.float32)
+        np.testing.assert_allclose(normal_map.combine(up, flat), up, atol=1e-6)
+        np.testing.assert_allclose(normal_map.combine(flat, up), up, atol=1e-6)
+        rgb = (normal_map.encode16(up) >> 8).astype(np.uint8)
+        np.testing.assert_allclose(normal_map.decode(rgb), up, atol=0.01)
+        np.testing.assert_allclose(normal_map.decode(rgb, directx=True), up * [1, -1, 1], atol=0.01)
+
+
+class NormalColorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "normal_color", os.path.join(ROOT, "krita_plugin", "krita_bridge", "normal_color.py"))
+        cls.colors = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.colors)
+
+    def test_directions(self):
+        self.assertEqual(self.colors.color_at(0.02, -0.02), self.colors.FLAT)
+        self.assertEqual(self.colors.color_at(0, 1)[:2], (128, 255))  # OpenGL : vert vers le haut
+        self.assertEqual(self.colors.color_at(1, 0)[:2], (255, 128))
+        self.assertEqual(self.colors.color_at(0, 5), self.colors.color_at(0, 1))  # hors de la sphère
+
+    def test_round_trip(self):
+        for point in ((0.5, 0.3), (-0.7, 0.1), (0.2, -0.9)):
+            for got, expected in zip(self.colors.position_of(self.colors.color_at(*point)), point):
+                self.assertAlmostEqual(got, expected, delta=0.02)
+        self.assertEqual(self.colors.position_of(self.colors.FLAT), (0.0, 0.0))
+        for color in ((0, 0, 0), (255, 255, 255), (128, 128, 0)):  # pas des normals
+            self.assertIsNone(self.colors.position_of(color))
+
+    def test_sphere(self):
+        pixels = self.colors.sphere(40)
+        self.assertEqual(pixels[:4], bytes(4))
+        middle = (20 * 40 + 20) * 4
+        self.assertEqual(pixels[middle:middle + 4], bytes((255, 128, 128, 255)))
 
 
 class VersionTests(unittest.TestCase):
@@ -522,6 +616,14 @@ class TextsTests(unittest.TestCase):
 
     def test_krita(self):
         self._check("krita_plugin")
+
+
+class MaterialsTests(unittest.TestCase):
+    def test_substance_files_are_there(self):
+        folder = os.path.join(ROOT, "painter_plugin", "krita_bridge")
+        with open(os.path.join(folder, "generators.py"), encoding="utf-8") as f:
+            names = re.findall(r'"(\w+\.sbsar)"', f.read())
+        self.assertEqual(sorted(names), sorted(os.listdir(os.path.join(folder, "materials"))))
 
 
 class OraTests(unittest.TestCase):
