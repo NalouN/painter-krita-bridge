@@ -37,6 +37,8 @@ python tools/bridge_doctor.py             # install, Painter server, logs, sessi
 python tools/fake_krita.py send           # simulates Krita sending to Painter (changes the open project!)
 python tools/inspect_ora.py               # checks the .ora of the latest session
 python tools/reproject_preview.py --session <id> --out test.png   # replays a 3D projection
+python tools/render_panels.py             # redraws the panel images of the READMEs (needs both apps installed)
+python tools/render_steps.py              # redraws the "three steps" images of the READMEs
 python tools/make_release.py 0.1.0        # builds the zip to distribute (_dist/)
 ```
 
@@ -44,7 +46,7 @@ python tools/make_release.py 0.1.0        # builds the zip to distribute (_dist/
 
 - **Painter = PySide6**, **Krita = PyQt5**: never mix them. With PySide6, use qualified enums
   (`QImage.Format.Format_ARGB32`).
-- `obj_uv.py`, `ora.py`, `reproject.py`, `version.py` and `blend_modes.py` stay pure (no Qt, no app API) and are tested in `tests/`.
+- `obj_uv.py`, `ora.py`, `reproject.py`, `normal_map.py`, `storage.py`, `version.py` and `blend_modes.py` stay pure (no Qt, no app API) and are tested in `tests/`.
 - Call the Painter API from the main thread. If the project is busy, use `sp.project.execute_when_not_busy`.
 - UI text: write `tr("English text")` and add the French version to `FRENCH` in that plugin's `texts.py` (a test checks
   this). `KRITA_BRIDGE_LANG=en` or `fr` forces a language. Logs are in English, with the `[Krita Bridge]` prefix.

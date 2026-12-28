@@ -19,6 +19,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
 - **Non-destructive.** Your paint arrives as its own fill layer with a mask, and each send updates it.
 - **Paint on the texture or on the model.** Blending modes such as Color and Multiply are supported.
+- **Generators in Painter.** One click adds a hand-painted base from your baked maps, or turns your Base Color into Roughness or relief.
 - **One-click install, no account, nothing online.** Free, including for commercial work.
 
 > **Need to select an object in Krita?** Try [Object Select](https://github.com/NalouN/krita-object-select), by the same author: draw a rough
@@ -100,7 +101,7 @@ another angle. Documents are never deleted automatically: to free some space, cl
 **Masks, filter, fill or vector layers:** the document opens as `.ora`, a format that cannot keep them. When you use one, the
 plugin offers to save the document as `.kra`: accept, and everything is kept. Ctrl+S still sends your paint to Painter.
 
-**Second screen:** in the Painter settings, tick **Undock the 3D view** and Painter's 3D view opens in its own
+**Second screen:** in the settings of the Painter panel (gear), tick **Undock the 3D view** and Painter's 3D view opens in its own
 window when a document opens in Krita. Move it to your other screen.
 
 ### 3D View Paint Over
@@ -154,7 +155,7 @@ itself. If you add a layer above it, move it below for the Roughness to follow i
    updated.
 
 Bake your mesh maps first: it also works without them, but only from the Base Color. The layer does not follow your later changes to
-the Base Color: click the button again. To retouch the result by hand, choose *Normal* in **Channel** and use **UV Paint Over**: your
+the Base Color: click the button again. To retouch the result by hand, choose *Normal* in **Channel** and click **UV**: your
 paint stays above the generated relief.
 
 ### Folders in Painter
@@ -204,10 +205,10 @@ skips it.
 
 ### In Krita
 
-The panel changes with the document: UV on the left, 3D view on the right. If you closed it, use
-*Settings > Dockers > Krita Bridge*. A Normal document also has a sphere to choose directions.
+The panel changes with the document: UV on the left, Normal in the middle, 3D view on the right. If you closed it, use
+*Settings > Dockers > Krita Bridge*.
 
-<img src="docs/images/panel-krita.png" width="732" alt="The Krita Bridge panel in Krita, for a UV document and for a 3D view document, with numbered controls">
+<img src="docs/images/panel-krita.png" width="1086" alt="The Krita Bridge panel in Krita, for a UV document, a Normal document and for a 3D view document, with numbered controls">
 
 | | Control | What it does |
 |---|---|---|
@@ -218,6 +219,7 @@ The panel changes with the document: UV on the left, 3D view on the right. If yo
 | 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
 | 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
 | 7 | **Status** | When your paint was last sent, or what went wrong |
+| 8 | **Sphere** (Normal) | Click where the surface should face: your brush takes the right color |
 
 ## Current limits
 

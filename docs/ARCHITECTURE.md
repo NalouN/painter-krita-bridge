@@ -53,7 +53,7 @@ Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `normal_map`, `blend_mo
 ## Mode UV
 
 1. `start_uv_paintover()` : texture set actif (refus si UDIM ou sans le canal choisi dans « Canal » : `CHANNELS`).
-2. Export du canal (Base Color ou Roughness), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
+2. Export du canal (Base Color, Roughness ou Normal), à la taille choisie dans le panneau (8K par défaut), avec un preset d'export temporaire (`export_project_textures`) et export du mesh en
    OBJ (`export_mesh`, mis en cache par projet dans `%TEMP%\KritaBridge\mesh\`).
 3. Tracé du wireframe UV (`obj_uv.read_uv_edges`) filtré sur le matériau du texture set ; si le nom n'existe pas
    dans l'OBJ, toutes les UV sont tracées (avertissement dans le log).

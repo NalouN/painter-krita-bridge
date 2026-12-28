@@ -19,6 +19,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 - **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
 - **Non destructif.** Ta peinture arrive dans son propre fill layer avec un masque, mis à jour à chaque envoi.
 - **Peins sur la texture ou sur le modèle.** Les modes de fusion comme Color ou Multiply sont pris en charge.
+- **Des générateurs dans Painter.** Un clic ajoute une base peinte à la main d'après tes maps bakées, ou transforme ta Base Color en Roughness ou en relief.
 - **Installation en un clic, sans compte ni service en ligne.** Gratuit, y compris pour un usage commercial.
 
 > **Besoin de sélectionner un objet dans Krita ?** Essaie [Object Select](https://github.com/NalouN/krita-object-select), du même auteur : trace
@@ -105,7 +106,7 @@ place, clique sur **Nettoyer...** dans les réglages du panneau Painter.
 garder. Quand tu en utilises, le plugin propose d'enregistrer en `.kra` : accepte, et tout est gardé. Ctrl+S envoie
 toujours ta peinture à Painter.
 
-**Deuxième écran :** dans les réglages du panneau de Painter, coche **Détacher la vue 3D** et la vue 3D de
+**Deuxième écran :** dans les réglages du panneau de Painter (engrenage), coche **Détacher la vue 3D** et la vue 3D de
 Painter s'ouvre dans sa propre fenêtre quand un document s'ouvre dans Krita. Pose-la sur ton autre écran.
 
 ### 3D View Paint Over
@@ -161,7 +162,7 @@ retrouver le calque et ses réglages.
    est mis à jour.
 
 Bake tes mesh maps d'abord : ça marche aussi sans, mais seulement à partir de la Base Color. Le calque ne suit pas tes changements suivants de
-Base Color : reclique sur le bouton. Pour retoucher le résultat à la main, choisis *Normal* dans **Canal** et fais **UV Paint Over** : ta
+Base Color : reclique sur le bouton. Pour retoucher le résultat à la main, choisis *Normal* dans **Canal** et clique sur **UV** : ta
 peinture reste au-dessus du relief généré.
 
 ### Dossiers dans Painter
@@ -212,10 +213,10 @@ l'ignore toujours.
 
 ### Dans Krita
 
-Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fermé, passe par
-*Settings > Dockers > Krita Bridge*. Un document Normal a aussi une sphère pour choisir les directions.
+Le panneau s'adapte au document : UV à gauche, Normal au milieu, vue 3D à droite. Si tu l'as fermé, passe par
+*Settings > Dockers > Krita Bridge*.
 
-<img src="docs/images/panel-krita.fr.png" width="732" alt="Le panneau Krita Bridge dans Krita, pour un document UV et pour un document vue 3D, avec des éléments numérotés">
+<img src="docs/images/panel-krita.fr.png" width="1086" alt="Le panneau Krita Bridge dans Krita, pour un document UV, un document Normal et pour un document vue 3D, avec des éléments numérotés">
 
 | | Élément | À quoi ça sert |
 |---|---|---|
@@ -226,6 +227,7 @@ Le panneau s'adapte au document : UV à gauche, vue 3D à droite. Si tu l'as fer
 | 5 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
 | 6 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
 | 7 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |
+| 8 | **Sphère** (Normal) | Clique vers où la surface doit être tournée : ton pinceau prend la bonne couleur |
 
 ## Limites actuelles
 
