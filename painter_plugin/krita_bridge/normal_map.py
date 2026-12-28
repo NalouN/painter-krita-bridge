@@ -9,10 +9,13 @@ import numpy as np
 REFERENCE = 1024
 NOISE = 0.7  # lissage qui efface les paliers d'une image 8 bits
 SLOPE = 20.0  # pente pour un réglage à 100 %
+MAX_THRESHOLD = 0.12  # écart de clarté ignoré quand « Ignorer le bruit » est à 100 %
+MAX_SOFTNESS = 4.0  # flou quand « Adoucir » est à 100 %
+CAVITIES = 0.5  # force de l'AO par rapport à la Curvature, pour un même réglage
 SAMPLES = 200000  # pixels suffisants pour estimer l'effet du bake
 
 
-def _scale(image):
+def scale_of(image):
     return max(image.shape[:2]) / REFERENCE
 
 
@@ -59,35 +62,64 @@ def without_shading(light, maps):
     return result
 
 
-def height(light, detail):
+def _soften(image, sigma):
+    """Comme ``blur``, mais progressif : ``blur`` travaille par pixels entiers, et un curseur avancerait par à-coups."""
+    variance = sigma * sigma
+    if variance <= 0:
+        return image
+    low = int((math.sqrt(4 * variance + 1) - 1) / 2)  # rayon r : variance r * (r + 1)
+    weight = np.float32((variance - low * (low + 1)) / (2 * (low + 1)))
+    first, second = image, image
+    for _ in range(3):
+        for axis in (0, 1):
+            first = _box(first, low, axis) if low else first
+            second = _box(second, low + 1, axis)
+    return first + (second - first) * weight
+
+
+def height(light, detail, scale=None):
     """Relief tiré des détails de ``light`` : clair = en relief. ``detail`` : taille des plus grands détails gardés, en
-    pixels. Les grandes zones claires ou sombres sont ignorées."""
-    scale = _scale(light)
+    pixels. Les grandes zones claires ou sombres sont ignorées. ``scale`` : échelle de la texture entière
+    (``scale_of``), quand ``light`` n'en est qu'un morceau."""
+    scale = scale or scale_of(light)
     smooth = blur(light, NOISE * scale)
     return smooth - blur(smooth, detail * scale)
 
 
-def baked_height(curvature=None, occlusion=None):
-    """Relief des maps bakées : arêtes (courbure claire) en relief, creux (AO sombre) enfoncés. None sans aucune map."""
-    parts = [part * weight for part, weight in ((curvature, 1.0), (occlusion, 0.5)) if part is not None]
-    return blur(sum(parts), NOISE * _scale(parts[0])) if parts else None
+def clean(relief, noise, softness, scale=None):
+    """Aplatit les petites variations de ``height`` puis adoucit les bords. ``noise`` et ``softness`` : de 0 à 1."""
+    if noise:
+        threshold = np.float32(noise * MAX_THRESHOLD)
+        relief = np.sign(relief) * np.maximum(np.abs(relief) - threshold, 0)
+    return _soften(relief, softness * MAX_SOFTNESS * (scale or scale_of(relief)))
 
 
-def normals(relief):
+def reach(detail, scale):
+    """Distance en pixels jusqu'où un pixel agit sur le relief : marge à garder autour d'un morceau de texture."""
+    return math.ceil(3 * (detail + NOISE + MAX_SOFTNESS) * scale) + 12
+
+
+def baked_height(baked_map):
+    """Relief d'une map bakée : clair = en relief (arêtes de la Curvature), sombre = en creux (cavités de l'AO)."""
+    return blur(baked_map, NOISE * scale_of(baked_map))
+
+
+def normals(relief, scale=None):
     """Normals (hauteur, largeur, 3) d'un relief déjà multiplié par son intensité."""
     down, right = np.gradient(relief)
-    slope = SLOPE * _scale(relief)
+    slope = np.float32(SLOPE * (scale or scale_of(relief)))
     result = np.stack([-right * slope, down * slope, np.ones_like(relief)], axis=-1)
     return result / np.linalg.norm(result, axis=-1, keepdims=True)
 
 
-def generate(relief, strength, invert=False, baked=None, baked_strength=0.0):
-    """Normal map complète. ``relief`` : résultat de ``height``. ``strength`` et ``baked_strength`` : de 0 à 1.
-    ``baked`` : résultat de ``baked_height``."""
+def generate(relief, strength, invert=False, baked=(), scale=None):
+    """Normal map complète. ``relief`` : résultat de ``height`` ou ``clean``. ``strength`` : de 0 à 1. ``baked`` :
+    ``[(résultat de baked_height, intensité)]``."""
     relief = relief * np.float32(-strength if invert else strength)
-    if baked is not None and baked_strength:
-        relief = relief + baked * np.float32(baked_strength)
-    return normals(relief)
+    for part, amount in baked:
+        if amount:
+            relief = relief + part * np.float32(amount)
+    return normals(relief, scale)
 
 
 def decode(rgb, directx=False):
@@ -111,7 +143,8 @@ def combine(base, detail):
     return result / np.maximum(np.linalg.norm(result, axis=-1, keepdims=True), 1e-6)
 
 
-def shade(vectors):
-    """Aperçu en gris 8 bits, éclairé depuis le haut à gauche."""
-    light = np.array([-0.5, 0.5, 0.7071], np.float32)
-    return (np.clip(vectors @ light, 0, 1) * 255).astype(np.uint8)
+def shade(vectors, light=(-0.5, 0.5)):
+    """Aperçu en gris 8 bits. ``light`` : direction de la lumière (droite, haut), de longueur inférieure à 1."""
+    x, y = light
+    direction = np.array([x, y, math.sqrt(max(0.0, 1 - x * x - y * y))], np.float32)
+    return (np.clip(vectors @ direction, 0, 1) * 255).astype(np.uint8)

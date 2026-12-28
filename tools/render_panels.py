@@ -57,7 +57,7 @@ def painter_panels():
     panel.setStyleSheet(PAINTER_STYLE)
     return [(panel, 330, [panel.channel, panel.uv_button, panel.view_button,
                           panel.material_button, panel.roughness_button, panel.normal_button,
-                          panel.uv_res, panel.view_scale, panel.capture_res, panel.krita_edit,
+                          panel.uv_res, panel.view_scale, panel.capture_res, panel.projection, panel.krita_edit,
                           panel.documents, panel.status, panel.settings_toggle])]
 
 
@@ -82,7 +82,6 @@ def krita_panels():
     from PyQt5.QtWidgets import QDockWidget  # pylint: disable=import-outside-toplevel
     sys.path.insert(0, os.path.join(ROOT, "krita_plugin"))
     app = MagicMock()
-    app.readSetting.side_effect = lambda _group, _key, default: default
     fake = MagicMock(DockWidget=type("DockWidget", (QDockWidget,), {}), Extension=type("Extension", (), {"__init__": lambda self, _app: None}))
     fake.Krita.instance.return_value = app
     sys.modules["krita"] = fake
@@ -99,6 +98,10 @@ def krita_panels():
         doc.fileName.return_value = os.path.join(folder, "paint.ora")
         doc.topLevelNodes.return_value = [_Node(n, v) for n, v in zip(docker.DEFAULT_REFERENCES[mode], visible)]
         app.activeDocument.return_value = doc
+        # Réglages dépliés sur le premier panneau seulement.
+        opened = "false" if panels else "true"
+        app.readSetting.side_effect = lambda _group, key, default, value=opened: (
+            value if key == "settings_open" else default)
         panel = docker.KritaBridgeDocker()
         docker._dockers.clear()  # ce panneau garde l'état de son document
         os.remove(path)
@@ -106,10 +109,11 @@ def krita_panels():
         content = panel.widget()
         content.panel = panel  # garde le dock en vie
         content.setStyleSheet(KRITA_STYLE)
-        marks = [panel.title, panel.send_button, panel.auto_check, panel.live_check, panel.guide_checks[0],
-                 panel.view_button, panel.status]
-        if channel == "Normal":  # seul élément en plus : la sphère
-            marks = [None] * len(marks) + [panel.normal_picker]
+        marks = [panel.title, panel.send_button, panel.live_button, panel.guide_checks[0], panel.view_button]
+        if not panels:
+            marks += [panel.auto_check, panel.live_size, panel.save_check, panel.status, panel.settings_toggle]
+        elif channel == "Normal":  # seul élément en plus : la sphère
+            marks = [None] * 10 + [panel.normal_picker]
         panels.append((content, 290, marks))
     return panels
 
@@ -123,8 +127,10 @@ def compose(qt, panels, path):
         widget.setParent(None)
         widget.setAttribute(core.Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         widget.show()
+        core.QCoreApplication.processEvents()  # tailles définitives, y compris dans la zone qui défile
         widget.resize(width, max(widget.sizeHint().height(), widget.heightForWidth(width)))
         widget.layout().activate()
+        core.QCoreApplication.processEvents()
         rows = []
         for number, mark in enumerate(marks, 1):
             if mark is not None:
@@ -132,9 +138,9 @@ def compose(qt, panels, path):
                 rows.append((number, center.y(), center.x() > width * 0.7))
         shots.append((widget.grab(), widget.width(), widget.height(), rows))
 
-    total_width = MARGIN + sum(GUTTER + w + MARGIN for _, w, _, _ in shots)
-    if any(right for _, _, _, rows in shots for _, _, right in rows):
-        total_width += GUTTER - MARGIN // 2
+    # Place pour les numéros à droite d'un panneau.
+    extras = [GUTTER - MARGIN // 2 if any(right for _, _, right in rows) else 0 for _, _, _, rows in shots]
+    total_width = MARGIN + sum(GUTTER + w + MARGIN for _, w, _, _ in shots) + sum(extras)
     total_height = 2 * MARGIN + TITLE_HEIGHT + max(h for _, _, h, _ in shots)
     image = gui.QImage(total_width * SCALE, total_height * SCALE, gui.QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(transparent)
@@ -150,7 +156,7 @@ def compose(qt, panels, path):
     font.setBold(True)
     painter.setFont(font)
     x = MARGIN
-    for pixmap, width, height, rows in shots:
+    for (pixmap, width, height, rows), extra in zip(shots, extras):
         x += GUTTER
         painter.fillRect(core.QRectF(x, MARGIN, width, TITLE_HEIGHT), gui.QColor("#222222"))
         painter.setPen(gui.QColor("#d6d6d6"))
@@ -164,7 +170,7 @@ def compose(qt, panels, path):
             painter.drawEllipse(circle)
             painter.setPen(gui.QColor("#18171c"))
             painter.drawText(circle, int(alignment.AlignCenter), str(number))
-        x += width + MARGIN
+        x += width + MARGIN + extra
     painter.end()
     if not image.save(path):
         raise SystemExit("Could not write " + path)
@@ -182,6 +188,7 @@ def render(app_name, path):
         sys.path.insert(0, os.path.join(KRITA, "lib", "site-packages"))
         from PyQt5 import QtCore, QtGui, QtWidgets  # pylint: disable=import-outside-toplevel
         build = krita_panels
+        QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps)  # icônes nettes
     app = QtWidgets.QApplication([])
     app.setStyle("Fusion")
     if app_name == "krita":

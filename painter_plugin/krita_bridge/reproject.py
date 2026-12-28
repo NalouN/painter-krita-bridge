@@ -20,7 +20,8 @@ DEFAULT_FOV_AXIS = "vertical"    # vérifié sur Painter 12.2, vues large et hau
 
 FADE_COS_START = 0.08   # ~85° : en dessous, rien n'est projeté
 FADE_COS_FULL = 0.26    # ~75° : au-dessus, projection pleine
-MAX_CANDIDATES = 1 << 22
+MIN_COS = 0.05          # limite la tolérance de profondeur sur les faces rasantes
+MAX_CANDIDATES = 1 << 16  # pixels testés à la fois : petit, pour que les tableaux restent dans le cache du processeur
 RENDER_PIXELS = 1 << 19  # pixels échantillonnés à la fois par render_textures
 COLOR_BLEED = 8         # texels de couleur sans alpha autour du paint over
 
@@ -261,13 +262,23 @@ def _spread(rgba, filled, iterations, channels):
     """Étend sur place les ``channels`` premiers canaux aux texels vides voisins (4-connexité), une
     couronne par itération. Ne travaille que sur la frontière et ne traverse pas les bords."""
     h, w = filled.shape
+    ys = xs = None
     for _ in range(iterations):
-        near = np.zeros_like(filled)
-        near[1:] |= filled[:-1]
-        near[:-1] |= filled[1:]
-        near[:, 1:] |= filled[:, :-1]
-        near[:, :-1] |= filled[:, 1:]
-        ys, xs = np.nonzero(near & ~filled)
+        if ys is None:
+            near = np.zeros_like(filled)
+            near[1:] |= filled[:-1]
+            near[:-1] |= filled[1:]
+            near[:, 1:] |= filled[:, :-1]
+            near[:, :-1] |= filled[:, 1:]
+            near &= ~filled
+            ys, xs = np.nonzero(near)
+        else:  # la couronne suivante touche forcément la précédente : inutile de relire toute l'image
+            ny = np.concatenate([ys - 1, ys + 1, ys, ys])
+            nx = np.concatenate([xs, xs, xs - 1, xs + 1])
+            ok = (ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)
+            ny, nx = ny[ok], nx[ok]
+            ok = ~filled[ny, nx]
+            ys, xs = np.divmod(np.unique(ny[ok] * w + nx[ok]), w)
         if ys.size == 0:
             return
         acc = np.zeros((ys.size, channels), dtype=np.float64)
@@ -282,10 +293,18 @@ def _spread(rgba, filled, iterations, channels):
         filled[ys, xs] = True
 
 
-def _mip_pyramid(image):
-    """Pyramide de réductions 2x2 (moyenne) : le niveau L couvre des blocs de 2^L pixels."""
+def _mip_count(width, height):
+    """Nombre de niveaux de la pyramide complète d'une image."""
+    side, count = min(width, height), 1
+    while side > 1:
+        side, count = (side + 1) // 2, count + 1
+    return count
+
+
+def _mip_pyramid(image, count=None):
+    """Pyramide de réductions 2x2 (moyenne) : le niveau L couvre des blocs de 2^L pixels. Complète par défaut."""
     levels = [image]
-    while min(levels[-1].shape[:2]) > 1:
+    for _ in range((count or _mip_count(image.shape[1], image.shape[0])) - 1):
         a = levels[-1]
         if a.shape[0] % 2:
             a = np.concatenate([a, a[-1:]], axis=0)
@@ -394,28 +413,103 @@ def _uv_window(left, top, right, bottom, pad, tex_width, tex_height):
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
-def _visible_texels(mesh, cam, zbuf, pc, triangles, width, height, scene_radius, zbuf_cam=None, check=None):
+def _paint_masks(levels):
+    """Par niveau de la pyramide, les blocs dont la peinture peut être lue par un texel qui tombe dedans : eux et leurs
+    voisins, car l'interpolation lit un bloc de plus de chaque côté."""
+    masks = []
+    for level in levels:
+        near = level[..., 3] > 0
+        for axis in (0, 1):
+            source, near = near, near.copy()
+            ahead, behind = [slice(None)] * 2, [slice(None)] * 2
+            ahead[axis], behind[axis] = slice(1, None), slice(None, -1)
+            near[tuple(ahead)] |= source[tuple(behind)]
+            near[tuple(behind)] |= source[tuple(ahead)]
+        masks.append(near)
+    return masks
+
+
+def _near_paint(masks, x, y, level):
+    """Vrai pour les points dont l'échantillon au niveau de détail ``level`` (arrondi au-dessus) peut contenir de la
+    peinture."""
+    result = np.zeros(len(x), dtype=bool)
+    for value in np.unique(level):
+        m = level == value
+        mask = masks[value]
+        result[m] = mask[np.minimum(y[m].astype(np.int64) >> value, mask.shape[0] - 1),
+                         np.minimum(x[m].astype(np.int64) >> value, mask.shape[1] - 1)]
+    return result
+
+
+def _painted_triangles(alpha, sx, sy, lod):
+    """Vrai pour les triangles (T, 3) dont le rectangle à l'écran, élargi de ce que lit leur mipmap, contient de la
+    peinture. ``alpha`` : pixels peints."""
+    height, width = alpha.shape
+    total = np.zeros((height + 1, width + 1), dtype=np.int64)  # nombre de pixels peints au-dessus et à gauche
+    total[1:, 1:] = alpha.cumsum(axis=0, dtype=np.int64).cumsum(axis=1)
+    reach = 2.0 * np.exp2(np.ceil(lod)) + 1.0
+    x0, x1 = (np.clip(v, 0, width).astype(np.int64) for v in (
+        np.floor(sx.min(axis=1) - reach), np.ceil(sx.max(axis=1) + reach)))
+    y0, y1 = (np.clip(v, 0, height).astype(np.int64) for v in (
+        np.floor(sy.min(axis=1) - reach), np.ceil(sy.max(axis=1) + reach)))
+    return total[y1, x1] - total[y0, x1] - total[y1, x0] + total[y0, x0] > 0
+
+
+def _visible_texels(mesh, cam, zbuf, pc, triangles, width, height, scene_radius, zbuf_cam=None, check=None, masks=None):
     """Texels qui voient la caméra : génère ``(lignes, colonnes, sx, sy, niveau de mipmap, poids)``.
 
     ``triangles`` : (indices, u, v, niveau) de ``_uv_triangles``, u et v relatifs à une fenêtre de ``width`` x ``height``
-    texels. ``poids`` : fondu sur les angles rasants. Un texel sort plusieurs fois si des UV se superposent."""
+    texels. ``poids`` : fondu sur les angles rasants. Un texel sort plusieurs fois si des UV se superposent.
+    ``masks`` : voir ``_paint_masks`` ; les texels loin de la peinture ne sortent pas.
+
+    Les texels inutiles sont écartés le plus tôt possible, les tests les moins chers d'abord."""
     sel, us, vs, tri_lod = triangles
     # Le z-buffer peut avoir été calculé à une autre résolution (même caméra, même cadrage).
     zc = zbuf_cam or cam
-    zfg = np.where(np.isfinite(zbuf), zbuf, np.inf)
+    # Surface visible la plus éloignée sur un voisinage 3x3 (le fond est ignoré) :
+    # tolère l'imprécision d'un pixel aux bords des triangles.
+    padded = np.pad(np.where(np.isfinite(zbuf), zbuf, np.inf), 1, mode="edge")
+    farthest = np.full(zbuf.shape, np.inf)
+    for dy in range(3):
+        for dx in range(3):
+            np.minimum(farthest, padded[dy:dy + zbuf.shape[0], dx:dx + zbuf.shape[1]], out=farthest)
+    tri_level = np.ceil(tri_lod).astype(np.int64)
+    if masks is not None:
+        tri_level = np.minimum(tri_level, len(masks) - 1)
     for local, tx, ty, b0, b1, b2 in rasterize(us, vs, width, height):
         if check is not None:
             check()
-        tri = sel[local]
-        vtx = mesh.tri_pos[tri]
+        vtx = mesh.tri_pos[sel[local]]
         p = (pc[vtx[:, 0]] * b0[:, None] + pc[vtx[:, 1]] * b1[:, None] + pc[vtx[:, 2]] * b2[:, None])
+        sx, sy, depth = cam.project_camera(p)
+        keep = np.nonzero((sx >= 0) & (sx < cam.width) & (sy >= 0) & (sy < cam.height) & (depth > 0))[0]
+        if masks is not None:
+            keep = keep[_near_paint(masks, sx[keep], sy[keep], tri_level[local[keep]])]
+        if keep.size == 0:
+            continue
+        local, tx, ty, b0, b1, b2, vtx, p, sx, sy, depth = (
+            values[keep] for values in (local, tx, ty, b0, b1, b2, vtx, p, sx, sy, depth))
+
+        zx, zy, _ = zc.project_camera(p)
+        ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, zc.width - 1)
+        iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, zc.height - 1)
+        zb = farthest[iy, ix]
+        zb = np.where(np.isfinite(zb), zb, zc.closeness(depth))
+        visible_depth = zc.depth_from_closeness(zb)
+        pixel = zc.pixel_size(depth)
+        # Tolérance la plus large possible (cos <= MIN_COS) : le test exact demande la normale, plus longue à calculer.
+        keep = np.nonzero(depth <= visible_depth + 2e-3 * scene_radius + pixel * (1.5 + 2.0 / MIN_COS))[0]
+        if keep.size == 0:
+            continue
+        local, tx, ty, b0, b1, b2, vtx, p, sx, sy, depth, visible_depth, pixel = (
+            values[keep] for values in (local, tx, ty, b0, b1, b2, vtx, p, sx, sy, depth, visible_depth, pixel))
 
         # Normale (lissée si l'OBJ en a, sinon normale du triangle), en espace caméra.
         e1 = pc[vtx[:, 1]] - pc[vtx[:, 0]]
         e2 = pc[vtx[:, 2]] - pc[vtx[:, 0]]
         n = np.cross(e1, e2)
         if mesh.normals.size:
-            tn = mesh.tri_nrm[tri]
+            tn = mesh.tri_nrm[sel[local]]
             okn = (tn >= 0).all(axis=1)
             if okn.any():
                 nw = (mesh.normals[tn[okn, 0]] * b0[okn, None] + mesh.normals[tn[okn, 1]] * b1[okn, None]
@@ -429,26 +523,9 @@ def _visible_texels(mesh, cam, zbuf, pc, triangles, width, height, scene_radius,
         view /= np.maximum(np.linalg.norm(view, axis=1), 1e-20)[:, None]
         cos = np.einsum("ij,ij->i", n, view)
         weight = np.clip((cos - FADE_COS_START) / (FADE_COS_FULL - FADE_COS_START), 0.0, 1.0)
-
-        sx, sy, depth = cam.project_camera(p)
-        in_frame = (sx >= 0) & (sx < cam.width) & (sy >= 0) & (sy < cam.height) & (depth > 0)
-        zx, zy, _ = zc.project_camera(p)
-        ix = np.clip(np.nan_to_num(zx).astype(np.int64), 0, zc.width - 1)
-        iy = np.clip(np.nan_to_num(zy).astype(np.int64), 0, zc.height - 1)
-        # Surface visible la plus éloignée sur un voisinage 3x3 (le fond est ignoré) :
-        # tolère l'imprécision d'un pixel aux bords des triangles.
-        zb = np.full(len(p), np.inf)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                zb = np.minimum(zb, zfg[np.clip(iy + dy, 0, zc.height - 1),
-                                        np.clip(ix + dx, 0, zc.width - 1)])
-        zb = np.where(np.isfinite(zb), zb, zc.closeness(depth))
-        visible_depth = zc.depth_from_closeness(zb)
-        tan_a = np.sqrt(np.maximum(1.0 - cos * cos, 0.0)) / np.maximum(cos, 0.05)
-        bias = 2e-3 * scene_radius + zc.pixel_size(depth) * (1.5 + 2.0 * tan_a)
-        visible = depth <= visible_depth + bias
-
-        keep = np.nonzero(in_frame & visible & (weight > 0))[0]
+        tan_a = np.sqrt(np.maximum(1.0 - cos * cos, 0.0)) / np.maximum(cos, MIN_COS)
+        bias = 2e-3 * scene_radius + pixel * (1.5 + 2.0 * tan_a)
+        keep = np.nonzero((depth <= visible_depth + bias) & (weight > 0))[0]
         if keep.size == 0:
             continue
         yield ty[keep], tx[keep], sx[keep], sy[keep], tri_lod[local[keep]], weight[keep]
@@ -457,22 +534,30 @@ def _visible_texels(mesh, cam, zbuf, pc, triangles, width, height, scene_radius,
 def _keep_most_painted(out, rows, cols, color, alpha):
     """UV superposées (symétrie, pièces dupliquées) : plusieurs triangles visent le même texel. On garde celui qui
     reçoit le plus de peinture, jamais une face cachée ou non peinte. ``color`` : prémultipliée (N, 4)."""
-    order = np.nonzero(alpha > out[rows, cols, 3])[0]
+    # À égalité, le dernier triangle gagne, dans un lot comme d'un lot à l'autre : le découpage ne change rien.
+    order = np.nonzero((alpha > 0) & (alpha >= out[rows, cols, 3]))[0]
     order = order[np.argsort(alpha[order], kind="stable")]  # texel en double : le dernier écrit gagne
     rows, cols = rows[order], cols[order]
     out[rows, cols, :3] = color[order, :3] / np.maximum(color[order, 3:4], 1e-8)
     out[rows, cols, 3] = alpha[order]
 
 
-def _finish_texture(result, out, window, padding):
-    """Prolonge la peinture autour des îlots et l'écrit dans la fenêtre de ``result`` (uint8)."""
+def _finish_texture(result, out, window, padding, inner=None):
+    """Prolonge la peinture autour des îlots et l'écrit dans la fenêtre de ``result`` (uint8), ou seulement dans sa
+    partie ``inner``."""
     filled = out[..., 3] > 0
     _spread(out, filled, padding, 4)  # padding des îlots
     # Couleur seule, alpha nul : sans elle, le noir voisin assombrit les bords quand Painter
     # redimensionne la texture.
     _spread(out, filled, COLOR_BLEED, 3)
-    x0, y0, x1, y1 = window
-    result[y0:y1, x0:x1] = np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
+    left, top = window[:2]
+    x0, y0, x1, y1 = inner or window
+    out = out[y0 - top:y1 - top, x0 - left:x1 - left]
+    filled = filled[y0 - top:y1 - top, x0 - left:x1 - left]
+    # Le reste est vide : inutile de le convertir, la peinture couvre souvent une petite partie de la fenêtre.
+    block = np.zeros(out.shape, dtype=np.uint8)
+    block[filled] = np.clip(np.round(out[filled] * 255.0), 0, 255).astype(np.uint8)
+    result[y0:y1, x0:x1] = block
     return result
 
 
@@ -504,15 +589,17 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     """
     result = np.zeros((tex_height, tex_width, 4), dtype=np.uint8)
     paint = _premultiplied(paint_rgba)
-    box = _painted_box(paint[..., 3] > 0)
-    if box is None:
+    painted = paint[..., 3] > 0
+    if not painted.any():
         return result
-    levels = _mip_pyramid(paint)
-    margin = 2.0
-    sel, us, vs, tri_lod = _uv_triangles(mesh, cam, pc, material_indices, (
-        box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin), tex_width, tex_height)
+    sel, us, vs, tri_lod = _uv_triangles(mesh, cam, pc, material_indices, (0, 0, cam.width, cam.height), tex_width, tex_height)
+    if sel.size:
+        vsx, vsy, _ = cam.project_camera(pc)
+        near = _painted_triangles(painted, vsx[mesh.tri_pos[sel]], vsy[mesh.tri_pos[sel]], tri_lod)
+        sel, us, vs, tri_lod = sel[near], us[near], vs[near], tri_lod[near]
     if sel.size == 0:
         return result
+    levels = _mip_pyramid(paint)
     # Fenêtre UV couvrant ces triangles (+ marge de padding) : on ne travaille que là.
     window = _uv_window(us.min(), vs.min(), us.max(), vs.max(), padding + COLOR_BLEED + 1, tex_width, tex_height)
     if window is None:
@@ -520,10 +607,21 @@ def reproject_to_uv(mesh, cam, zbuf, pc, paint_rgba, material_indices, tex_width
     x0, y0, x1, y1 = window
     out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.float32)
     for rows, cols, sx, sy, lod, weight in _visible_texels(
-            mesh, cam, zbuf, pc, (sel, us - x0, vs - y0, tri_lod), x1 - x0, y1 - y0, scene_radius, zbuf_cam, check):
+            mesh, cam, zbuf, pc, (sel, us - x0, vs - y0, tri_lod), x1 - x0, y1 - y0, scene_radius, zbuf_cam, check,
+            _paint_masks(levels)):
         color = _sample_trilinear(levels, sx, sy, lod)
         _keep_most_painted(out, rows, cols, color, color[:, 3] * weight)
     return _finish_texture(result, out, window, padding)
+
+
+class _Projected:
+    """Dernière projection d'un calque : ce qu'il faut pour ne refaire que ce qui change."""
+
+    def __init__(self, texels, screen, size):
+        self.paint = np.zeros((screen[1], screen[0], 4), dtype=np.uint8)
+        self.color = np.zeros((texels, 4), dtype=np.float32)  # prémultipliée ; alpha avant le fondu
+        self.alpha = np.zeros(texels, dtype=np.float32)
+        self.result = np.zeros((size[1], size[0], 4), dtype=np.uint8)
 
 
 class ProjectionMap:
@@ -542,30 +640,62 @@ class ProjectionMap:
             mesh, cam, zbuf, pc, triangles, tex_width, tex_height, scene_radius, zbuf_cam, check)]
         self.texels = ([np.concatenate(column) for column in zip(*parts)] if parts else
                        [np.zeros(0, dtype=kind) for kind in kinds])
+        self._reach = 2.0 * np.exp2(np.ceil(self.texels[4])) + 1.0  # pixels lus autour d'un texel par le mipmap le plus flou
+        self._projected = {}  # {clé: _Projected}
 
-    def project(self, paint_rgba, padding=2):
-        """Voir ``reproject_to_uv``. ``paint_rgba`` : à la taille de la caméra."""
-        width, height = self.size
-        result = np.zeros((height, width, 4), dtype=np.uint8)
-        paint = _premultiplied(paint_rgba)
-        box = _painted_box(paint[..., 3] > 0)
+    def project(self, paint_rgba, padding=2, key=None):
+        """Voir ``reproject_to_uv``. ``paint_rgba`` : uint8, à la taille de la caméra.
+
+        ``key`` : calque, pour ne refaire que ce qui a changé depuis son dernier appel (jusqu'à 60 Mo gardés par calque en
+        2K). Le résultat ne doit pas être modifié, et n'est valable que jusqu'au suivant."""
+        last = self._projected.pop(key, None)
+        if last is None:
+            last = _Projected(len(self.texels[0]), self.screen, self.size)
+        self._update(last, np.ascontiguousarray(paint_rgba), padding)
+        if key is not None:  # remis seulement si le calcul a réussi
+            self._projected[key] = last
+        return last.result
+
+    def _update(self, last, paint, padding):
+        # Un pixel de quatre octets comparé d'un coup. La couleur ne compte pas là où rien n'est peint.
+        changed = paint.view(np.uint32)[..., 0] != last.paint.view(np.uint32)[..., 0]
+        changed &= (paint[..., 3] > 0) | (last.paint[..., 3] > 0)
+        box = _painted_box(changed)
         if box is None:
-            return result
+            return
+        last.paint = paint
         rows, cols, sx, sy, lod, weight = self.texels
-        reach = 2.0 * np.exp2(np.ceil(lod)) + 1.0  # pixels lus autour d'un texel par le mipmap le plus flou
-        near = np.nonzero((sx >= box[0] - reach) & (sx <= box[2] + reach)
-                          & (sy >= box[1] - reach) & (sy <= box[3] + reach))[0]
-        color = _sample_trilinear(_mip_pyramid(paint), sx[near], sy[near], lod[near])
+        near = np.nonzero((sx >= box[0] - self._reach) & (sx <= box[2] + self._reach)
+                          & (sy >= box[1] - self._reach) & (sy <= box[3] + self._reach))[0]
+        if near.size == 0:
+            return
+        color = self._sample(paint, sx[near], sy[near], lod[near], self._reach[near].max())
         alpha = color[:, 3] * weight[near]
-        painted = np.nonzero(alpha > 0)[0]
-        if painted.size == 0:
-            return result
-        rows, cols = rows[near[painted]], cols[near[painted]]
-        window = _uv_window(cols.min(), rows.min(), cols.max() + 1, rows.max() + 1, padding + COLOR_BLEED + 1, width, height)
-        x0, y0, x1, y1 = window
+        touched = near[(alpha > 0) | (last.alpha[near] > 0)]
+        last.color[near], last.alpha[near] = color, alpha
+        if touched.size == 0:
+            return
+        reach = padding + COLOR_BLEED + 1
+        bounds = cols[touched].min(), rows[touched].min(), cols[touched].max() + 1, rows[touched].max() + 1
+        inner = _uv_window(*bounds, reach, *self.size)
+        # La peinture voisine, inchangée, déborde aussi dans cette fenêtre.
+        x0, y0, x1, y1 = window = _uv_window(*bounds, 2 * reach, *self.size)
+        used = np.nonzero((last.alpha > 0) & (cols >= x0) & (cols < x1) & (rows >= y0) & (rows < y1))[0]
         out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.float32)
-        _keep_most_painted(out, rows - y0, cols - x0, color[painted], alpha[painted])
-        return _finish_texture(result, out, window, padding)
+        _keep_most_painted(out, rows[used] - y0, cols[used] - x0, last.color[used], last.alpha[used])
+        _finish_texture(last.result, out, window, padding, inner)
+
+    def _sample(self, paint, x, y, lod, reach):
+        """Échantillonne la peinture, en ne préparant que la partie lue par ces texels."""
+        width, height = self.screen
+        lod = np.clip(lod, 0.0, _mip_count(width, height) - 1.0)
+        count = min(_mip_count(width, height), int(lod.max()) + 2)
+        block = 2 ** (count - 1)  # aligné sur le niveau le plus flou : mêmes moyennes que sur l'image entière
+        left, top = (int(max(value.min() - reach, 0)) // block * block for value in (x, y))
+        right, bottom = (min(-(-int(value.max() + reach + 1) // block) * block, limit)
+                         for value, limit in ((x, width), (y, height)))
+        return _sample_trilinear(_mip_pyramid(_premultiplied(paint[top:bottom, left:right]), count),
+                                 x - left, y - top, lod)
 
 
 def render_textures(mesh, cam, textures):

@@ -1,6 +1,6 @@
-"""Mode Live : taille de l'image envoyée et zone à lire dans le document (module pur, sans Qt ni Krita)."""
+"""Mode Live : taille de l'image envoyée et zones à relire dans le document (module pur, sans Qt ni Krita)."""
 
-MARGIN = 8  # pixels de couleur gardés autour de la peinture (à la taille envoyée) : évite un liseré sombre
+MAX_REGION = 2048  # côté maximal d'une zone traitée d'un coup : ne pas retenir Krita trop longtemps
 
 
 def reduction(width, height, limit):
@@ -18,21 +18,38 @@ def tiles(width, height, size):
             for y in range(0, height, size) for x in range(0, width, size)]
 
 
-def painted_area(bounds, width, height, factor):
-    """Zone ``(x, y, largeur, hauteur)`` à lire pour couvrir les rectangles ``bounds`` avec une marge.
+def touching(all_tiles, bounds):
+    """Carrés de ``all_tiles`` touchés par au moins un des rectangles ``bounds``."""
+    return [(x, y, w, h) for x, y, w, h in all_tiles
+            if any(bx < x + w and x < bx + bw and by < y + h and y < by + bh for bx, by, bw, bh in bounds)]
 
-    Alignée sur ``factor`` pour que la réduction tombe toujours sur les mêmes pixels, et limitée au
-    document. None si rien n'est peint dans le document."""
-    boxes = []
-    for x, y, w, h in bounds:
-        left, top, right, bottom = max(x, 0), max(y, 0), min(x + w, width), min(y + h, height)
-        if left < right and top < bottom:
-            boxes.append((left, top, right, bottom))
-    if not boxes:
-        return None
-    margin = MARGIN * factor
-    left = max(0, min(b[0] for b in boxes) - margin) // factor * factor
-    top = max(0, min(b[1] for b in boxes) - margin) // factor * factor
-    right = min(width, -(-(max(b[2] for b in boxes) + margin) // factor) * factor)
-    bottom = min(height, -(-(max(b[3] for b in boxes) + margin) // factor) * factor)
-    return left, top, right - left, bottom - top
+
+def regions(changed, width, height, factor):
+    """Réunit les carrés voisins en rectangles d'au plus ``MAX_REGION`` pixels de côté : moins de lectures.
+
+    Alignés sur ``factor`` pour que la réduction tombe toujours sur les mêmes pixels, et limités au document."""
+    rows = {}
+    for x, y, w, h in sorted(set(changed), key=lambda tile: (tile[1], tile[0])):
+        runs = rows.setdefault((y, h), [])
+        if runs and runs[-1][0] + runs[-1][1] == x and runs[-1][1] + w <= MAX_REGION:
+            runs[-1][1] += w
+        else:
+            runs.append([x, w])
+    merged, above = [], {}
+    for (y, h), runs in rows.items():
+        current = {}
+        for x, w in runs:
+            box = above.get((x, w))
+            if box is not None and box[1] + box[3] == y and box[3] + h <= MAX_REGION:
+                box[3] += h
+            else:
+                box = [x, y, w, h]
+                merged.append(box)
+            current[x, w] = box
+        above = current
+    result = []
+    for x, y, w, h in merged:
+        left, top = x // factor * factor, y // factor * factor
+        right, bottom = min(width, -(-(x + w) // factor) * factor), min(height, -(-(y + h) // factor) * factor)
+        result.append((left, top, right - left, bottom - top))
+    return result

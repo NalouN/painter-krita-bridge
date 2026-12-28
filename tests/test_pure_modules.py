@@ -227,10 +227,41 @@ class NormalMapTests(unittest.TestCase):
         np.testing.assert_allclose(normal_map.without_shading(spot, [constant]), spot, atol=1e-5)
 
     def test_baked_maps(self):
-        self.assertIsNone(normal_map.baked_height())
-        flat = np.full((256, 256), 0.5, np.float32)
-        vectors = normal_map.generate(normal_map.height(flat, 12), 1.0, baked=normal_map.baked_height(self._bump(256)), baked_strength=0.5)
+        flat = normal_map.height(np.full((256, 256), 0.5, np.float32), 12)
+        vectors = normal_map.generate(flat, 1.0, baked=[(normal_map.baked_height(self._bump(256)), 0.5)])
         self.assertGreater(vectors[118, 128, 1], 0.05)  # arête claire : en relief
+
+    def test_ignore_noise(self):
+        grain = np.random.default_rng(1).normal(0, 0.01, (256, 256)).astype(np.float32)
+        relief = normal_map.height(self._bump(256) + grain, 32)
+        cleaned = normal_map.clean(relief, 0.5, 0)
+        self.assertGreater(float(np.abs(relief[:40, :40]).max()), 0)
+        self.assertEqual(float(np.abs(cleaned[:40, :40]).max()), 0)
+        self.assertGreater(float(cleaned[128, 128]), 0.05)  # le vrai détail reste
+        np.testing.assert_array_equal(normal_map.clean(relief, 0, 0), relief)
+
+    def test_softness_is_progressive(self):
+        relief = normal_map.height(self._bump(1024), 12)
+        tops = [float(normal_map.clean(relief, 0, value / 20).max()) for value in range(21)]
+        steps = [before - after for before, after in zip(tops, tops[1:])]
+        self.assertGreater(min(steps), 0)
+        self.assertLess(max(steps), 0.25 * (tops[0] - tops[-1]))
+
+    def test_part_of_the_texture_is_identical(self):
+        light = np.random.default_rng(2).random((900, 700), np.float32)
+        scale = normal_map.scale_of(light)
+
+        def vectors(image):
+            relief = normal_map.clean(normal_map.height(image, 20, scale), 0.2, 1.0, scale)
+            return normal_map.generate(relief, 1.0, scale=scale)
+
+        margin = normal_map.reach(20, scale)
+        part = vectors(light[300 - margin:400 + margin, 250 - margin:330 + margin])
+        np.testing.assert_allclose(part[margin:-margin, margin:-margin], vectors(light)[300:400, 250:330], atol=1e-4)
+
+    def test_light_direction(self):
+        up = np.array([[[0, 0.6, 0.8]]], np.float32)
+        self.assertGreater(normal_map.shade(up, (0, 0.6))[0, 0], normal_map.shade(up, (0, -0.6))[0, 0])
 
     def test_combine_and_formats(self):
         up, flat = np.array([[[0, 0.6, 0.8]]], np.float32), np.array([[[0, 0, 1]]], np.float32)
@@ -292,29 +323,48 @@ class VersionTests(unittest.TestCase):
 class FastPngTests(unittest.TestCase):
     """Aperçus du mode Live : le PNG doit rester valide et identique aux pixels."""
 
-    def test_round_trip(self):
+    @classmethod
+    def setUpClass(cls):
         spec = importlib.util.spec_from_file_location(
             "fast_png", os.path.join(ROOT, "krita_plugin", "krita_bridge", "fast_png.py"))
-        fast_png = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(fast_png)
+        cls.fast_png = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.fast_png)
+
+    def _check(self, data, rows):
+        chunks, position = {}, 8
+        while position < len(data):
+            length = int.from_bytes(data[position:position + 4], "big")
+            kind, body = data[position + 4:position + 8], data[position + 8:position + 8 + length]
+            self.assertEqual(int.from_bytes(data[position + 8 + length:position + 12 + length], "big"),
+                             zlib.crc32(kind + body))
+            chunks[kind] = body
+            position += 12 + length
+        # zlib vérifie aussi la somme de contrôle finale.
+        self.assertEqual(zlib.decompress(chunks[b"IDAT"]), b"".join(b"\0" + r for r in rows))
+
+    def test_round_trip(self):
         width, height = 37, 700
         for channels in (1, 3):
             size, stride = width * channels, (width * channels + 3) // 4 * 4
-            for painted in ((), (0,), (699,), range(700), (3, 4, 5, 300, 698)):
+            cache = {}  # gardé d'une image à l'autre : seules les bandes changées sont refaites
+            for painted in ((), (0,), (699,), range(700), (3, 4, 5, 300, 698), (3, 4, 5, 300), ()):
                 rows = [bytes((x * 7 + y) % 255 + 1 for x in range(size)) if y in painted else bytes(size)
                         for y in range(height)]
-                data = fast_png.encode(b"".join(r + b"x" * (stride - size) for r in rows), width, height, stride,
-                                       channels)
-                chunks, position = {}, 8
-                while position < len(data):
-                    length = int.from_bytes(data[position:position + 4], "big")
-                    kind, body = data[position + 4:position + 8], data[position + 8:position + 8 + length]
-                    self.assertEqual(int.from_bytes(data[position + 8 + length:position + 12 + length], "big"),
-                                     zlib.crc32(kind + body))
-                    chunks[kind] = body
-                    position += 12 + length
-                # zlib vérifie aussi la somme de contrôle finale.
-                self.assertEqual(zlib.decompress(chunks[b"IDAT"]), b"".join(b"\0" + r for r in rows))
+                pixels = b"".join(r + b"x" * (stride - size) for r in rows)
+                self._check(self.fast_png.encode(pixels, width, height, stride, channels), rows)
+                self._check(self.fast_png.encode(pixels, width, height, stride, channels, cache), rows)
+
+    def test_cache_follows_the_size(self):
+        cache = {}
+        for width in (8, 12):
+            self._check(self.fast_png.encode(b"\x05" * width * 100, width, 100, width, 1, cache), [b"\x05" * width] * 100)
+
+    def test_same_file_in_both_plugins(self):
+        copies = []
+        for plugin in ("krita_plugin", "painter_plugin"):
+            with open(os.path.join(ROOT, plugin, "krita_bridge", "fast_png.py"), encoding="utf-8") as f:
+                copies.append(f.read())
+        self.assertEqual(*copies)
 
 
 class LiveAreaTests(unittest.TestCase):
@@ -338,14 +388,30 @@ class LiveAreaTests(unittest.TestCase):
         self.assertEqual(self.live_area.reduction(5000, 5000, 2048), 3)
         self.assertEqual(self.live_area.reduced_size(5000, 3000, 3), (1667, 1000))
 
-    def test_painted_area(self):
-        area = self.live_area.painted_area
-        self.assertIsNone(area([], 8192, 8192, 4))
-        self.assertIsNone(area([(0, 0, 0, 0), (9000, 0, 50, 50)], 8192, 8192, 4))
-        x, y, w, h = area([(1001, 2003, 10, 10), (3000, 2500, 7, 5)], 8192, 8192, 4)
-        self.assertEqual((x % 4, y % 4, w % 4, h % 4), (0, 0, 0, 0))
-        self.assertTrue(x <= 1001 - 32 and y <= 2003 - 32 and x + w >= 3007 + 32 and y + h >= 2505 + 32)
-        self.assertEqual(area([(-50, -50, 9999, 9999)], 5000, 3000, 3), (0, 0, 5000, 3000))
+    def test_touching(self):
+        tiles = self.live_area.tiles(1100, 600, 512)
+        self.assertEqual(self.live_area.touching(tiles, [(0, 0, 0, 0), (2000, 0, 50, 50), (-10, -10, 10, 10)]), [])
+        self.assertEqual(self.live_area.touching(tiles, [(500, 20, 13, 5)]), [(0, 0, 512, 512), (512, 0, 512, 512)])
+        self.assertEqual(self.live_area.touching(tiles, [(-50, -50, 9999, 9999)]), tiles)
+
+    def test_regions(self):
+        regions = self.live_area.regions
+        self.assertEqual(regions([], 1100, 600, 1), [])
+        tiles = self.live_area.tiles(8192, 8192, 512)
+        merged = regions(tiles + tiles[:3], 8192, 8192, 4)
+        self.assertEqual(len(merged), 16)  # carrés de 2048 pixels
+        self.assertEqual(sum(w * h for _, _, w, h in merged), 8192 * 8192)
+        for size, factor in (((5000, 3000), 3), ((1100, 600), 2)):
+            tiles = self.live_area.tiles(*size, 512)
+            for changed in (tiles, tiles[::2], tiles[-1:], tiles[1:4] + tiles[-2:]):
+                found = regions(changed, *size, factor)
+                for x, y, w, h in found:
+                    self.assertEqual((x % factor, y % factor), (0, 0))
+                    self.assertTrue(x + w == size[0] or (x + w) % factor == 0)
+                    self.assertTrue(x + w <= size[0] and y + h <= size[1])
+                for x, y, w, h in changed:  # chaque carré est couvert, même à cheval sur deux zones
+                    for px, py in ((x, y), (x + w - 1, y + h - 1), (x + w // 2, y + h // 2)):
+                        self.assertTrue(any(a <= px < a + c and b <= py < b + d for a, b, c, d in found))
 
 
 class ReferencesTests(unittest.TestCase):
@@ -373,6 +439,13 @@ class ReferencesTests(unittest.TestCase):
 
 
 class WindowCaptureTests(unittest.TestCase):
+    def test_same_file_in_both_plugins(self):
+        contents = []
+        for plugin in ("krita_plugin", "painter_plugin"):
+            with open(os.path.join(ROOT, plugin, "krita_bridge", "window_capture.py"), encoding="utf-8") as f:
+                contents.append(f.read())
+        self.assertEqual(*contents)
+
     def test_fit(self):
         spec = importlib.util.spec_from_file_location(
             "window_capture", os.path.join(ROOT, "krita_plugin", "krita_bridge", "window_capture.py"))
@@ -710,6 +783,40 @@ class ReprojectTests(unittest.TestCase):
         self.assertEqual(sorted(zip(*(a.tolist() for a in np.nonzero(filled)))), [(1, 0), (2, 0), (2, 1), (3, 0)])
         self.assertTrue(np.allclose(rgba[2, 1], (1, 0.5, 0, 1)))
 
+    def test_spread_ring_by_ring(self):
+        """Chaque couronne part de la précédente : même résultat que de repartir de toute l'image à chaque fois."""
+        rng = np.random.default_rng(3)
+        for _ in range(20):
+            once = np.zeros((23, 31, 4), dtype=np.float32)
+            ys, xs = rng.integers(0, 23, 6), rng.integers(0, 31, 6)
+            once[ys, xs] = rng.random((6, 4)) + 0.01
+            filled = once[..., 3] > 0
+            steps, steps_filled = once.copy(), filled.copy()
+            reproject._spread(once, filled, 7, 4)
+            for _ in range(7):
+                reproject._spread(steps, steps_filled, 1, 4)
+            np.testing.assert_array_equal(filled, steps_filled)
+            np.testing.assert_array_equal(once, steps)
+
+    def test_small_strokes_are_not_skipped(self):
+        """Écarter ce qui est loin de la peinture ne doit rien changer, même pour un seul pixel et des mipmaps floues."""
+        rng = np.random.default_rng(5)
+        mesh = reproject.Mesh(_cube_mesh())
+        cam = reproject.CameraModel((2, 1.5, 6), (-12, 18, 0), 40, 4, True, 131, 97)
+        zbuf, pc = reproject.build_zbuffer(mesh, cam)
+        for size in ((96, 64), (24, 16), (6, 4)):
+            # Ne connaît pas la peinture quand elle choisit ses texels : rien n'y est écarté.
+            prepared = reproject.ProjectionMap(mesh, cam, zbuf, pc, {1}, *size, scene_radius=1.7)
+            seen = 0
+            for _ in range(30):
+                paint = np.zeros((97, 131, 4), dtype=np.uint8)
+                x, y, side = rng.integers(40, 90), rng.integers(25, 70), rng.integers(1, 4)
+                paint[y:y + side, x:x + side] = 255
+                direct = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, {1}, *size, scene_radius=1.7)
+                np.testing.assert_allclose(prepared.project(paint).astype(int), direct, atol=1)
+                seen += bool(direct[..., 3].any())
+            self.assertGreater(seen, 0)
+
     def test_color_bleeds_without_alpha(self):
         mesh = reproject.Mesh(_cube_mesh())
         cam = reproject.CameraModel((0, 0, 6), (0, 0, 0), 40, 2, True, 128, 128)
@@ -743,6 +850,30 @@ class ReprojectTests(unittest.TestCase):
         for quads in ([(0, 1), (0, -1)], [(0, -1), (0, 1)]):  # la face cachée est devant ou derrière dans l'OBJ
             np.testing.assert_array_equal(self._overlapped(quads, paint), alone)
 
+    def test_overlapping_uvs_do_not_depend_on_batches(self):
+        """Deux faces peintes qui partagent leurs UV : une seule couleur, quelle que soit la taille des lots."""
+        paint = np.full((128, 128, 4), (255, 0, 0, 255), dtype=np.uint8)
+        paint[:, 64:] = (0, 0, 255, 255)
+        positions, tris = [], []
+        for x in (-1.5, 1.5):
+            base = len(positions)
+            positions += [(x - 1, -1, 0), (x + 1, -1, 0), (x + 1, 1, 0), (x - 1, 1, 0)]
+            tris += [(base, base + 1, base + 2, 0, 1, 2, -1, -1, -1), (base, base + 2, base + 3, 0, 2, 3, -1, -1, -1)]
+        mesh = reproject.Mesh({"positions": positions, "uvs": [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)],
+                               "normals": [], "tris": tris, "tri_material": [0] * 4, "materials": [""]})
+        cam = reproject.CameraModel((0, 0, 10), (0, 0, 0), 45, 2, True, 128, 128)
+        zbuf, pc = reproject.build_zbuffer(mesh, cam)
+        results, before = [], reproject.MAX_CANDIDATES
+        try:
+            for reproject.MAX_CANDIDATES in (1 << 8, 1 << 14, 1 << 22):
+                results.append(reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, {0}, 128, 128, scene_radius=2.0))
+        finally:
+            reproject.MAX_CANDIDATES = before
+        for other in results[1:]:
+            np.testing.assert_array_equal(results[0], other)
+        painted = results[0][results[0][..., 3] == 255]
+        self.assertEqual(len(np.unique(painted, axis=0)), 1)
+
     def test_overlapping_uvs_keep_the_painted_face(self):
         paint = np.zeros((128, 128, 4), dtype=np.uint8)
         paint[:, :64] = 255  # seul le carré de gauche est peint, les deux sont visibles
@@ -763,6 +894,26 @@ class ReprojectTests(unittest.TestCase):
             self.assertTrue(direct[..., 3].any())
             np.testing.assert_allclose(prepared.project(paint).astype(int), direct, atol=1)
             self.assertFalse(prepared.project(np.zeros_like(paint)).any())
+
+    def test_projection_map_updates_only_what_changed(self):
+        """Une suite de traits doit donner la même texture qu'une projection complète."""
+        rng = np.random.default_rng(4)
+        for mesh, materials in ((reproject.Mesh(_cube_mesh()), {1}), (reproject.Mesh(_cube_mesh()), {0, 1})):
+            for size in ((96, 64), (24, 16)):  # texture petite : mipmaps floues
+                cam = reproject.CameraModel((2, 1.5, 6), (-12, 18, 0), 40, 4, True, 131, 97)
+                zbuf, pc = reproject.build_zbuffer(mesh, cam)
+                prepared = reproject.ProjectionMap(mesh, cam, zbuf, pc, materials, *size, scene_radius=1.7)
+                paint = np.zeros((97, 131, 4), dtype=np.uint8)
+                for step in range(25):
+                    x, y, w, h = rng.integers(0, 120), rng.integers(0, 90), rng.integers(1, 30), rng.integers(1, 30)
+                    paint = paint.copy()
+                    paint[y:y + h, x:x + w] = 0 if step % 4 == 3 else rng.integers(0, 256, 4)
+                    result = prepared.project(paint, key="layer").astype(int)
+                    full = prepared.project(paint).astype(int)
+                    np.testing.assert_allclose(result[..., 3], full[..., 3], atol=1)
+                    np.testing.assert_allclose(result[..., :3], full[..., :3], atol=2)
+                self.assertTrue(full.any())
+                self.assertFalse(prepared.project(np.zeros_like(paint), key="layer").any())
 
     def test_render_textures(self):
         mesh = reproject.Mesh(_cube_mesh())

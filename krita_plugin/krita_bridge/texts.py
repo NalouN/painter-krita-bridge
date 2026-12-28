@@ -37,9 +37,9 @@ FRENCH = {
     "Live":
         "Live",
     "Updates Painter after each stroke, at a reduced size.\n"
-    "In UV, the guide is hidden meanwhile. Untick to send at full resolution.":
+    "In UV, the guide is hidden meanwhile. Click again to send at full resolution.":
         "Met Painter à jour après chaque trait, en taille réduite.\n"
-        "En UV, le guide est masqué pendant ce temps. Décoche pour envoyer en pleine résolution.",
+        "En UV, le guide est masqué pendant ce temps. Reclique pour envoyer en pleine résolution.",
     "Size of the live preview: smaller is faster.":
         "Taille de l'aperçu live : plus petit = plus rapide.",
     "Save automatically when closing":
@@ -100,8 +100,20 @@ FRENCH = {
         "Afficher le maillage",
     "Show the alignment check":
         "Afficher le contrôle d'alignement",
-    "This document does not come from Painter. To start, click a Paint Over button in Painter.":
-        "Ce document ne vient pas de Painter. Pour commencer, clique sur un bouton Paint Over dans Painter.",
+    "This document does not come from Painter. To start, click UV or 3D view in the Krita Bridge panel "
+    "in Painter.":
+        "Ce document ne vient pas de Painter. Pour commencer, clique sur UV ou Vue 3D dans le panneau "
+        "Krita Bridge de Painter.",
+    "Display":
+        "Affichage",
+    "Settings":
+        "Réglages",
+    "Send":
+        "Envoyer",
+    "Sending":
+        "Envoi",
+    "Preview size":
+        "Taille de l'aperçu",
     "Ready":
         "Prêt",
     "No session":

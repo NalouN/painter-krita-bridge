@@ -37,14 +37,17 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/icons.py` | Icônes du panneau, dessinées au trait | PySide6 |
 | `painter_plugin/krita_bridge/generators.py` | « Matériau Paintover » et « Roughness depuis la Base Color » : calques Substance calculés par Painter (`materials/*.sbsar`) | `substance_painter` |
 | `painter_plugin/krita_bridge/normal_from_color.py` | « Normal depuis la Base Color » : export des maps, fenêtre de réglages, fill layer | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/relief_view.py` | Aperçu de cette fenêtre : zoom, déplacement, direction de la lumière | PySide6 |
+| `painter_plugin/krita_bridge/panel_style.py` | Couleurs, boutons et blocs communs au panneau et à ses fenêtres | PySide6 |
 | `painter_plugin/krita_bridge/normal_map.py` | Calcul du relief et des normals | numpy |
+| `krita_plugin/krita_bridge/icons.py` | Icônes du panneau Krita, même style que dans Painter | PyQt5 |
 | `krita_plugin/krita_bridge/normal_picker.py` | Sphère du panneau Krita, qui donne sa couleur au pinceau | PyQt5, `krita` |
 | `krita_plugin/krita_bridge/normal_color.py` | Direction ↔ couleur d'une normal map | aucune |
-| `krita_plugin/krita_bridge/fast_png.py` | Mode Live : écriture rapide des aperçus | aucune |
+| `fast_png.py` (le même fichier dans les deux plugins) | Mode Live : écriture rapide des aperçus, par bandes | aucune |
 | `krita_plugin/krita_bridge/references.py` | Reconnaît les calques de référence, à ne pas envoyer | aucune |
-| `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zone à lire | aucune |
+| `krita_plugin/krita_bridge/live_area.py` | Mode Live : taille de l'aperçu et zones à relire | aucune |
 | `krita_plugin/krita_bridge/view_docker.py` | Panneau « Vue Painter » | PyQt5, `krita` |
-| `krita_plugin/krita_bridge/window_capture.py` | Image d'une fenêtre Windows, même recouverte | ctypes |
+| `window_capture.py` (le même fichier dans les deux plugins) | Image d'une fenêtre Windows, même recouverte | ctypes |
 | `krita_plugin/krita_bridge/docker.py` | Docker Krita, extension (action + envoi sur sauvegarde) | PyQt5, `krita` |
 
 Règle : les modules purs (`obj_uv`, `ora`, `reproject`, `normal_map`, `blend_modes`, `storage`, `texts`, `version`) n'importent ni Qt ni l'API d'un logiciel, pour rester testables
@@ -105,18 +108,23 @@ Painter reçoit l'image vue dans Krita. Pas de vue 3D : ces couleurs dépendent 
 
 Dans les deux modes. En vue 3D, voir aussi « Live en vue 3D » plus bas.
 
-`LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après 60 ms de pause (150 ms si la lecture du document est lente, 30 ms
-si des traits enchaînés attendent depuis 0,3 s et que lire l'image prend moins de 60 ms) :
+`LiveSender` (Krita) surveille les relâchements de stylet, de souris et de touche. Après une pause aussi longue que la
+dernière lecture du document (entre 30 et 150 ms ; 30 ms si des traits enchaînés attendent depuis 0,3 s et que lire prend moins de 60 ms) :
 
 1. le guide UV est masqué, puis le document est verrouillé avec `tryBarrierLock()` (si Krita travaille encore, nouvel
    essai plus tard ; `waitForDone()` validerait une transformation en cours) ;
-2. `_live_images()` lit seulement la zone peinte (`live_area.py`) et la réduit à 1K ou 2K. Le calque actif est lu par
-   carrés de 512 pixels, car `Node.bounds()` prend jusqu'à 180 ms après chaque trait en 4K ;
-3. si l'image a changé, un thread écrit les PNG et envoie `live_uv_paintover`. Un seul envoi à la fois : les traits
-   posés entre-temps partent ensemble ensuite ;
-4. Painter importe les images comme ressources de session (`_apply_live`), pour ne pas alourdir le projet.
+2. `_LiveDocument.read()` compare le document à la lecture précédente, par carrés de 512 pixels, et ne copie que les zones
+   changées (`live_area.regions`). S'il n'y a qu'un calque, il compare ce calque ; sinon, l'image à l'écran, qui montre
+   aussi une annulation sur un autre calque, et le calque actif, car un trait de la couleur du dessous ne se voit pas à l'écran.
+   Tout est relu si un calque ou un de ses réglages change (`_signature`). Les pixels comparés restent en mémoire, pour un seul
+   document : jusqu'à 512 Mo en 8K ;
+3. un thread réduit ces zones à 1K ou 2K et les met en place dans l'aperçu (`render_new()`). Si l'image a changé, il écrit les
+   PNG (`fast_png` reprend les bandes identiques à l'envoi précédent) et envoie `live_uv_paintover`. Un seul envoi à la
+   fois : les traits posés entre-temps partent ensemble ensuite ;
+4. Painter importe les images comme ressources de session (`_apply_live`), pour ne pas alourdir le projet. Avec des modes de
+   fusion, `_match_krita()` est calculé avant, dans un thread.
 
-Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une erreur arrête le Live.
+Ctrl+S, *Envoyer* ou désactiver Live remplace l'aperçu par un envoi normal. Une erreur arrête le Live.
 
 ## Mode vue 3D
 
@@ -129,7 +137,8 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 2. Les texture sets de moins de 4K passent en 4K (`_raise_resolutions`). Painter ne signale pas la fin du recalcul :
    `_DeferredCapture` compare des captures successives et garde l'image quand le viewport est stable. Les résolutions
    d'origine sont remises dans tous les cas (erreur, arrêt du plugin).
-3. `capture_rect()` capture l'écran (ça marche aussi avec Vulkan ou OpenGL). L'image est agrandie selon le réglage
+3. `capture_rect()` photographie la fenêtre de Painter (`window_capture.py`, `PrintWindow`), jamais l'écran : une fenêtre passée
+   devant n'apparaît pas dans la capture. L'image est agrandie selon le réglage
    « Échelle vue 3D » (8K au plus), pour peindre plus finement que l'écran.
 4. `camera_dict()` lit `sp.display.Camera.get_default_camera()` (voir [CAMERA_CALIBRATION.md](CAMERA_CALIBRATION.md)).
 5. Le mesh exporté est aligné sur la scène (`reproject.scene_alignment`) : gardé tel quel si l'échelle est la même,
@@ -142,7 +151,8 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
    `_blend_passes()` crée une image par mode, de bas en haut (les calques Normal qui se suivent sont réunis). Un calque de filtre
    est appliqué par Krita s'il n'a que des calques Normal dessous (`_split_at_filters`), sinon ignoré.
 9. Retour (`_project`, dans un thread) : z-buffer écran, puis rastérisation de chaque texture set en espace UV, à au moins 2x sa
-   résolution (8K au plus). Chaque texel visible prend la couleur du paint over (mipmaps contre le crénelage), avec un
+   résolution (au plus le réglage « Projection », 8K par défaut, mais jamais moins que le texture set). Les triangles et les texels loin
+   de la peinture sont écartés tout de suite (`_painted_triangles`, `_near_paint`), avant le calcul des normales. Chaque texel visible prend la couleur du paint over (mipmaps contre le crénelage), avec un
    fondu sur les angles rasants (75° → 85°). Le résultat est étendu de 2 texels, puis de 8 texels de couleur sans
    alpha : sans eux, les bords s'assombrissent quand Painter redimensionne la texture.
 10. Dans le thread principal, `_apply()` puis `apply_texture()` crée ou met à jour un fill layer **Krita View Paint Over** par texture set et par image, avec le
@@ -154,10 +164,11 @@ Ctrl+S, *Envoyer* ou décocher Live remplace l'aperçu par un envoi normal. Une 
 
 ### Live en vue 3D
 
-- Krita lit les calques un par un (`_read_uv` avec `view` None), jamais l'image à l'écran, qui contient la capture.
+- Krita lit les calques un par un (`_LiveDocument`), jamais l'image à l'écran, qui contient la capture.
 - Painter projette dans un thread (`_project_live`). `reproject.ProjectionMap` retient quel pixel écran voit chaque texel : environ
-  1 s à préparer au premier aperçu, puis 0,1 s par calque en 1K et 0,4 s en 2K (mesuré sur un modèle de 2K). Une seule session
-  est gardée en mémoire (`_live_maps`).
+  1 s à préparer au premier aperçu. `project(key=...)` garde la dernière projection de chaque calque et ne refait que ce qui a
+  changé : environ 25 ms pour un petit trait en 2K, contre 750 ms pour une grande zone entière (mesuré sur un cube). Une seule
+  session est gardée en mémoire (`_live_maps`), avec 12 projections au plus (`LIVE_FAST_LAYERS`) ; les calques en plus sont refaits en entier.
 - Un texture set sans peinture mais qui a déjà un calque reçoit un masque vide, pour ne pas perdre le calque et son dossier à
   chaque annulation. L'envoi normal supprime ceux des texture sets sans peinture, sauf si plus rien n'est peint du tout.
 
@@ -179,13 +190,14 @@ Sans Krita ni session. `normal_from_color.start()` :
 1. exporte la Base Color, l'AO, la Curvature, la World Space Normal et la normal bakées dans un dossier temporaire (4K au plus) ;
 2. ouvre `NormalDialog`, qui laisse Painter utilisable. L'aperçu est calculé en 1K dans un thread, un calcul à la fois, et posé sur la
    normal bakée. `ModelPreview` le montre aussi dans le calque (ressources de session) et remet l'ancien contenu si on annule. Un projet
-   enregistré pendant le réglage contient l'aperçu : Painter est déjà verrouillé à `ProjectAboutToSave` ;
+   enregistré pendant le réglage contient l'aperçu : Painter est déjà verrouillé à `ProjectAboutToSave`. Au zoom, la partie visible
+   est recalculée en 2K ou en pleine résolution, avec une marge (`reach()`) pour un résultat identique au calque final ;
 3. recalcule en pleine taille dans un thread (environ 3 s en 4K) et écrit un PNG 16 bits ;
 4. met à jour le fill layer du texture set, en `NormalMapDetail`. À la création, il va sous les dossiers de Krita en haut de la pile
    (`below_plugin_layers()`), pour que la peinture reste au-dessus.
 
 Calcul (`normal_map.py`) : clarté de la Base Color, moins ce qu'une régression linéaire explique par les maps bakées (ombrage peint), moins sa
-version floue (grandes formes), plus le relief de la Curvature et de l'AO. Les distances sont ramenées à une texture de 1024 pixels :
+version floue (grandes formes), sans les écarts sous un seuil (« Ignorer le bruit »), adoucie, plus le relief de la Curvature et de l'AO. Les distances sont ramenées à une texture de 1024 pixels :
 le relief est le même à toutes les résolutions.
 
 ## Reprendre un document et fermer Krita
@@ -252,9 +264,8 @@ Dossier : `%LOCALAPPDATA%\KritaBridge\sessions\<AAAAMMJJ-HHMMSS-hex6>\`. Jusqu'�
 | `krita_return_<ms>_mask.png` | Krita | UV : masque (alpha de la peinture, ou blanc là où l'utilisateur a peint) |
 | `krita_live_<ms>.png`, `krita_live_<ms>_mask.png` | Krita | aperçus du mode Live (les 20 derniers) |
 | `krita_return_<ms>.json`, `krita_live_<ms>.json` | Krita | vue 3D : liste des images de l'envoi, avec leur mode et leur nom |
-| `live_timings.csv` | Krita | Live : horodatage, taille, lecture, écriture et réponse de Painter (ms) |
-| `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources |
-| `projected_<ts>_<n>.png` | Painter (vue 3D) | paint over reprojeté en UV |
+| `live_timings.csv` | Krita | Live : horodatage, taille, lecture (Krita bloqué), calcul et écriture, réponse de Painter (ms) |
+| `return_color_*.png`, `return_mask_*.png` | Painter | images importées comme ressources (en vue 3D : la peinture reprojetée en UV ; en UV : copie de l'image de Krita si la taille convient) |
 | `projected_live_<ms>_*.png` | Painter (vue 3D) | aperçus Live projetés (les 20 derniers) |
 | `projected_<ts>_fix_<mode>.png`, `..._fix_white.png` | Painter (vue 3D) | calques « match Krita » et leur masque |
 
@@ -290,13 +301,14 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
   calques hors dossier n'en reçoit pas. L'API ne permet pas de choisir la couleur d'un calque.
 - Même contexte, clé `generated_normals` : `{uid: uid}` (la clé était `texture set/stack` dans les premières versions), calque « Normal from Base Color ».
 - Même contexte, clé `generated_roughness` : `{uid: uid}`, calque « Roughness from Base Color ».
-- Même contexte, clé `generated_normals_settings` : `{uid du calque: réglages}`, relus quand on reclique sur le bouton.
+- Même contexte, clé `generated_normals_settings` : `{uid du calque: réglages}`, relus quand on reclique sur le bouton. Jusqu'à la 0.5.0, `baked` réglait à la fois `edges` et `cavities` : il est encore lu.
 - Même contexte, clé `sends` : envois importés depuis le dernier rappel sur la taille du projet (`size_hint()`). L'API de
   Painter ne permet pas de supprimer les anciennes images.
 - QSettings `KritaBridge/SubstancePainter` (registre `HKCU\Software\KritaBridge\SubstancePainter`) :
-  - réglages du panneau : `krita_path`, `uv_channel`, `uv_resolution`, `view_scale`, `capture_resolution`,
+  - réglages du panneau : `krita_path`, `uv_channel`, `uv_resolution`, `view_scale`, `capture_resolution`, `projection_limit`,
     `settings_open` (section Réglages dépliée) ;
-  - fenêtre « Normal depuis la Base Color » : `normal_strength`, `normal_detail`, `normal_baked`, `normal_invert`, `normal_unshade`, `normal_live` ;
+  - fenêtre « Normal depuis la Base Color » : `normal_strength`, `normal_detail`, `normal_noise`,
+    `normal_softness`, `normal_edges`, `normal_cavities`, `normal_invert`, `normal_unshade`, `normal_live`, `normal_window` (taille) ;
   - mise à jour : `latest_version` (dernière release connue), `update_checked` (heure de la dernière vérification) ;
   - sans interface : `projection_scale` (2 par défaut), `euler_order`, `fov_axis`.
 - Côté Krita (kritarc, groupe `krita_bridge`) : `auto_send`, `docker_shown`, `live_size`, `save_on_close`.

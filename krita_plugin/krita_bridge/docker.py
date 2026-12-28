@@ -1,4 +1,5 @@
 """Panneau Krita : renvoie le paint over (tous les calques hors références) vers Substance 3D Painter."""
+import collections
 import html
 import itertools
 import json
@@ -9,12 +10,13 @@ import time
 import zipfile
 
 from krita import DockWidget, Extension, Krita
-from PyQt5.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QImage, QPainter
+from PyQt5.QtCore import QByteArray, QEvent, QObject, QRect, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QIcon, QImage, QPainter
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMdiSubWindow,
-                             QMessageBox, QPushButton, QVBoxLayout, QWidget)
+                             QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionButton,
+                             QStylePainter, QToolButton, QVBoxLayout, QWidget)
 
-from . import fast_png, live_area
+from . import fast_png, icons, live_area
 from .normal_picker import NormalPicker
 from .references import is_reference
 from .texts import tr
@@ -29,18 +31,20 @@ CLOSING_WAIT_S = 120  # à la fermeture, attente maximale d'un envoi en cours, �
 PNG_QUALITY = 80  # pour Qt, « qualité » d'un PNG = vitesse : 7 fois plus rapide, image identique
 LIVE_TIMEOUT_S = 15  # Ctrl+S attend l'aperçu en cours : ne pas figer Krita trop longtemps
 LIVE_VIEW_TIMEOUT_S = 60  # vue 3D : le premier aperçu prépare la projection
-LIVE_DELAY_MS = 150  # pause après le trait : regroupe les traits rapprochés
+# Pause après le trait, qui regroupe les traits rapprochés : aussi longue que la dernière lecture du document, qui bloque
+# Krita, dans ces limites.
+LIVE_MIN_DELAY_MS, LIVE_DELAY_MS = 30, 150
 # Traits enchaînés sans pause : au bout de LIVE_MAX_WAIT_S, l'envoi profite du moindre lever de stylet,
 # sauf si lire l'image est trop long (grand document), ce qui retarderait le trait suivant.
 LIVE_MAX_WAIT_S = 0.3
-LIVE_QUICK_DELAY_MS = 30
-LIVE_SHORT_DELAY_MS = 60  # pause après le trait quand la lecture du document est rapide
 LIVE_QUICK_CAPTURE_MS = 60
-LIVE_TILE = 512  # côté des carrés lus pour trouver la peinture du calque actif
+LIVE_TILE = 512  # côté des carrés comparés pour trouver ce qui a changé
+LIVE_WAITING_BYTES = 512 * 1024 * 1024  # pixels lus en attente de calcul : au-delà, les réduire sans attendre le thread
 LIVE_KEPT_PREVIEWS = 20  # aperçus gardés sur le disque ; les plus anciens sont supprimés
 # Couleur prolongée autour des traits (somme des pas, en pixels), à partir des pixels au moins aussi opaques.
 SPREAD_STEPS = (1, 2, 4)
 SPREAD_MIN_ALPHA = 16
+SPREAD_REACH = sum(SPREAD_STEPS) + 1
 MAX_IDS = 20  # calques Normal réunis : assez d'identifiants pour les reconnaître, sans alourdir le message
 LIVE_SIZES = [("1K", 1024), ("2K", 2048)]  # l'envoi normal (Ctrl+S) garde la pleine résolution
 DEFAULT_LIVE_SIZE = 2048
@@ -55,6 +59,22 @@ _last_status = {}  # session_id -> dernier état affiché, retrouvé en revenant
 
 # Lisibles sur les thèmes sombres de Krita (thème par défaut).
 COLOR_OK, COLOR_WARNING, COLOR_IDLE = "#5fd3c7", "#ffa033", "#a5a5a5"
+COLOR_ACCENT_LIGHT = "#2f7a72"  # à la place de COLOR_OK sur un thème clair
+
+# Même apparence que le panneau de Painter. Gris transparents : ils s'adaptent aux thèmes clairs et sombres de Krita.
+BUTTON_STYLE = """
+QPushButton {{ background: {0}; color: {1}; border: 1px solid rgba(0, 0, 0, 90); border-radius: 3px;
+               padding: 6px 10px; text-align: {4}; }}
+QPushButton:hover {{ background: {2}; }}
+QPushButton:pressed {{ background: {3}; }}
+QPushButton:focus {{ border-color: {5}; }}
+QPushButton:checked {{ color: {5}; border-color: {5}; }}
+"""
+GEAR_BUTTON = """
+QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px; }}
+QToolButton:hover, QToolButton:checked {{ background: rgba(128, 128, 128, 60); }}
+QToolButton:focus {{ border-color: {}; }}
+"""
 
 # Pour les sessions créées avant que Painter n'écrive "reference_layers" dans session.json.
 DEFAULT_REFERENCES = {
@@ -86,6 +106,10 @@ def _save_on_close_enabled():
 
 def _set_save_on_close(enabled):
     Krita.instance().writeSetting(SETTINGS_GROUP, "save_on_close", "true" if enabled else "false")
+
+
+def _settings_open():
+    return Krita.instance().readSetting(SETTINGS_GROUP, "settings_open", "false") == "true"
 
 
 def _live_size():
@@ -212,7 +236,7 @@ def _is_zero(image):
     bits, width, line = bytes(ptr), image.width(), image.bytesPerLine()
     if line != width:  # Qt laisse des octets quelconques à la fin de chaque ligne
         bits = b"".join(bits[y * line:y * line + width] for y in range(image.height()))
-    return not any(bits)
+    return bits == bytes(len(bits))
 
 
 def _is_empty(image):
@@ -257,6 +281,14 @@ def _separable_units(doc, references):
     return units
 
 
+def _merged(units):
+    """Groupes de calques à envoyer ensemble : les Normal qui se suivent sont réunis, les autres restent seuls."""
+    groups = []
+    for normal, group in itertools.groupby(units, lambda unit: unit[1] == "normal"):
+        groups += [list(group)] if normal else [[unit] for unit in group]
+    return groups
+
+
 def _flat_paint(units, x, y, width, height):
     """Peinture seule, sur fond transparent. None si un calque n'est pas en RGBA 8 bits."""
     paint = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
@@ -286,8 +318,9 @@ def _mean_color(paint):
     return QColor(*(min(255, value * 255 // alpha) for value in (red, green, blue)))
 
 
-def _spread_color(paint):
-    """Couleur opaque de la peinture, prolongée de quelques pixels autour des traits, puis sa couleur moyenne.
+def _spread_color(paint, mean=None):
+    """Couleur opaque de la peinture, prolongée de quelques pixels autour des traits, puis sa couleur moyenne (``mean``
+    si ``paint`` n'est qu'un morceau de l'image).
 
     Painter lisse la couleur et le masque séparément : sans ce débord, le fond reviendrait en liseré."""
     straight = paint.convertToFormat(QImage.Format_ARGB32)
@@ -310,50 +343,28 @@ def _spread_color(paint):
     painter = QPainter(result)
     painter.setCompositionMode(QPainter.CompositionMode_DestinationOver)
     painter.drawImage(0, 0, opaque)
-    painter.fillRect(result.rect(), _mean_color(paint))
+    painter.fillRect(result.rect(), mean or _mean_color(paint))
     painter.end()
     return result.convertToFormat(QImage.Format_RGB32)
-
-
-def _uv_images(*args):
-    """Images UV d'un seul coup : voir ``_read_uv`` et ``_render_uv``."""
-    read = _read_uv(*args[:-1])
-    return None if read is None else _render_uv(read, args[-1])
 
 
 def _read_uv(doc, view, user, references, area):
     """Lit dans Krita ce qu'il faut à ``_render_uv`` pour la zone ``area``. None si rien n'est peint.
 
-    ``view`` None : vue 3D. Les calques seuls, sans repli sur l'image vue à l'écran, car elle contient l'éclairage de la
-    capture ; les calques de filtre sont donc ignorés.
-
     Seule cette partie utilise l'API de Krita, donc le thread principal."""
-    if view is None:
-        units = [unit for unit in _units(doc.topLevelNodes(), lambda n: _is_reference(n, references))
-                 if unit[0].type() != "filterlayer"]
-    else:
-        units = _separable_units(doc, references)
+    units = _separable_units(doc, references)
     parts = []
-    # Les calques Normal qui se suivent sont réunis.
-    for normal, group in itertools.groupby(units or (), lambda unit: unit[1] == "normal"):
-        group = list(group)
-        for part in ([group] if normal else [[unit] for unit in group]):
-            paint = _flat_paint(part, *area)
-            if paint is None and view is None:
-                raise BridgeError(tr("The document must stay in 8-bit RGBA (currently: {} {}).").format(
-                    part[0][0].colorModel(), part[0][0].colorDepth()))
-            if paint is None:
-                units = None  # calque illisible : envoyer ce qu'on voit
-            elif not _is_empty(paint):
-                parts.append((part[0][1], paint, _identity([unit[0] for unit in part])))
+    for part in _merged(units or ()):
+        paint = _flat_paint(part, *area)
+        if paint is None:
+            units = None  # calque illisible : envoyer ce qu'on voit
+        elif not _is_empty(paint):
+            parts.append((part[0][1], paint, _identity([unit[0] for unit in part])))
     if units is not None and not parts:
         return None
     if units is not None and len(parts) == 1 and parts[0][0] == "normal":
         return None, None, parts
     mask = _coverage_mask(user, *area)
-    if view is None:  # Painter n'utilise que les calques
-        view = QImage(area[2], area[3], QImage.Format_RGB32)
-        view.fill(Qt.black)
     return None if mask is None else (view, mask, parts if units is not None else [])
 
 
@@ -424,10 +435,10 @@ def _split_at_filters(units):
 def _export_images(doc, session, width, height, allow_empty=False):
     """Lit le document. Renvoie (fonction, remarque) ; la fonction, à appeler dans un thread, termine les calculs et
     renvoie (images, masque, calques UV) à envoyer à Painter. ``images`` : ``[(mode de fusion, QImage, identité)]`` ;
-    masque = None en vue 3D (l'alpha de chaque image sert de masque). Calques UV : voir ``_uv_images``.
+    masque = None en vue 3D (l'alpha de chaque image sert de masque). Calques UV : voir ``_render_uv``.
 
     - Mode UV : tes calques seuls ; s'il y a des modes de fusion, un par un (Painter les applique) et, en
-      secours, ce que tu vois dans Krita (image de départ comprise). Voir ``_uv_images``.
+      secours, ce que tu vois dans Krita (image de départ comprise). Voir ``_read_uv``.
     - Mode vue 3D : tes calques seuls sur fond transparent (la capture contient l'éclairage du
       viewport, elle ne doit pas partir dans la texture). Les calques ayant un mode de fusion
       partent séparément : Painter l'applique lui-même sur sa Base Color.
@@ -591,76 +602,300 @@ def _write_list(layers, path):
         raise BridgeError(tr("Could not write {}").format(path)) from exc
 
 
-def _painted_tiles(node, width, height):
-    """Rectangles non vides du calque. ``bounds()`` donne mieux, mais Krita le recalcule après chaque trait :
-    jusqu'à 180 ms en 4K, contre 25 ms ici."""
-    found, empty = [], {}
-    for tile in live_area.tiles(width, height, LIVE_TILE):
-        size = tile[2] * tile[3] * 4
-        if node.projectionPixelData(*tile) != empty.setdefault(size, bytes(size)):
-            found.append(tile)
-    return found
+def _put(target, x, y, image):
+    """Remplace les pixels de ``target`` à partir de (x, y)."""
+    painter = QPainter(target)
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    painter.drawImage(x, y, image)
+    painter.end()
 
 
-def _live_images(doc, session, limit):
-    """(couleur, masque, calques) réduits à ``limit`` pixels, sans lire les parties du document jamais peintes.
+def _blank(size, kind):
+    image = QImage(size[0], size[1], kind)
+    image.fill(0)
+    return image
 
-    Même contenu que l'envoi normal, sauf les calques de filtre en vue 3D (voir ``_read_uv``). Le document doit être
-    verrouillé et, en UV, ses guides masqués."""
-    width, height = doc.width(), doc.height()
-    factor = live_area.reduction(width, height, limit)
-    size = live_area.reduced_size(width, height, factor)
-    color = QImage(size[0], size[1], QImage.Format_RGB32)
-    color.fill(Qt.black)
-    mask = QImage(color)
-    layers = []
 
-    references = _references(session)
-    user = [n for n, visible in _walk(doc.topLevelNodes())
-            if visible and n.type() != "grouplayer" and not _is_reference(n, references)]
-    # Un masque enfant (transformation, filtre...) peut déborder du calque : tout lire dans ce cas.
-    active = doc.activeNode()
-    active_id = active.uniqueId() if active is not None else None
-    bounds = []
-    for node in user:
-        if node.type() != "paintlayer" or node.childNodes():
-            bounds.append((0, 0, width, height))
-        elif node.uniqueId() == active_id:
-            bounds += _painted_tiles(node, width, height)
+def _padded(image, factor):
+    """Image dont les côtés sont des multiples de ``factor``, en répétant son bord : chaque pixel réduit ne dépend alors
+    que des mêmes pixels du document, quelle que soit la zone lue."""
+    width, height = image.width(), image.height()
+    size = -(-width // factor) * factor, -(-height // factor) * factor
+    if size == (width, height):
+        return image
+    result = _blank(size, image.format())
+    painter = QPainter(result)
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    right, bottom = size[0] - width, size[1] - height
+    painter.drawImage(0, 0, image)
+    for target, source in ((QRect(width, 0, right, height), QRect(width - 1, 0, 1, height)),
+                           (QRect(0, height, width, bottom), QRect(0, height - 1, width, 1)),
+                           (QRect(width, height, right, bottom), QRect(width - 1, height - 1, 1, 1))):
+        if not target.isEmpty():
+            painter.drawImage(target, image, source)
+    painter.end()
+    return result
+
+
+class _LiveGroup:
+    """Calques envoyés ensemble à Painter : leur peinture réduite, et les images qui en sont tirées."""
+
+    def __init__(self, blend, identity, size, kind):
+        self.blend, self.identity = blend, identity
+        self.paint = _blank(size, QImage.Format_ARGB32_Premultiplied)
+        self.color, self.mask = _blank(size, kind), _blank(size, QImage.Format_Grayscale8)
+        self.filled = False  # couleur moyenne mise partout
+
+
+class _LiveDocument:
+    """Aperçu d'un document, mis à jour seulement là où il a changé.
+
+    ``read`` utilise l'API de Krita, dans le thread principal : il compare le document à la lecture précédente et copie
+    les zones changées. ``render_new`` calcule ensuite les images, dans un thread.
+
+    Même contenu que l'envoi normal, sauf les calques de filtre en vue 3D : l'image à l'écran contient l'éclairage de la
+    capture, donc les calques sont lus un par un."""
+
+    def __init__(self):
+        self.sent = None  # dernières images envoyées
+        self.encoded = {}  # voir _save_preview
+        self._signature = None  # calques et réglages à la dernière lecture : tout est relu s'ils changent
+        self._tiles = {}  # ce qui est comparé -> {carré: pixels, None s'il est vide}
+        self._pending = collections.deque()  # lectures pas encore calculées
+        self._lock = threading.Lock()  # un seul calcul à la fois
+        # Utilisés seulement pendant un calcul.
+        self._means = {}  # couleur moyenne par calque, gardée : la changer changerait toute l'image
+        self._groups, self._view, self._cover, self._factor = [], None, None, 1
+        self._painted = []  # rectangles de l'aperçu dont la couleur reste à calculer
+
+    def release(self):
+        """Libère les pixels du document : tout sera relu la prochaine fois."""
+        self._signature = None
+        self._tiles = {}
+
+    def read(self, doc, session, limit):
+        """Copie ce qui a changé depuis la dernière lecture. Faux si rien n'a changé. Le document doit être verrouillé et,
+        en UV, ses guides masqués."""
+        try:
+            return self._read(doc, session, limit)
+        except Exception:
+            self.release()
+            raise
+
+    def _read(self, doc, session, limit):
+        width, height, uv = doc.width(), doc.height(), session.get("mode") == "uv"
+        references = _references(session)
+        nodes = list(_walk(doc.topLevelNodes()))
+        user = [n for n, visible in nodes if visible and n.type() != "grouplayer" and not _is_reference(n, references)]
+        if uv:
+            units = _separable_units(doc, references)
         else:
-            bounds.append(node.bounds().getRect())  # immédiat tant que le calque ne change pas
-    area = live_area.painted_area(bounds, width, height, factor)
-    if area is not None:
-        view = None
-        if session.get("mode") == "uv":
-            view = _bgra_image(doc.pixelData(*area), area[2], area[3]).convertToFormat(QImage.Format_RGB32)
-        sent = _uv_images(doc, view, user, references, area, live_area.reduced_size(area[2], area[3], factor))
-        if sent is not None:
-            def placed(source):
-                target = QImage(size[0], size[1], QImage.Format_RGB32)
-                target.fill(Qt.black)
-                painter = QPainter(target)
-                painter.drawImage(area[0] // factor, area[1] // factor, source)
-                painter.end()
-                return target
+            units = [unit for unit in _units(doc.topLevelNodes(), lambda n: _is_reference(n, references))
+                     if unit[0].type() != "filterlayer"]
+        for node, _, _ in units or ():
+            if len(node.projectionPixelData(0, 0, 1, 1)) != 4:
+                if not uv:
+                    raise BridgeError(tr("The document must stay in 8-bit RGBA (currently: {} {}).").format(
+                        node.colorModel(), node.colorDepth()))
+                units = None  # calque illisible : envoyer ce qu'on voit
+                break
+        groups = None if units is None else _merged(units)
+        # Un trait ne change rien de tout ceci. Les ``units`` à part : leur opacité tient compte des groupes. Le style : il
+        # ne se voit pas dans les pixels du calque.
+        signature = (width, height, limit, session.get("channel"),
+                     [(n.uniqueId().toString(), n.name(), n.type(), n.opacity(), n.blendingMode(), visible, len(n.childNodes()),
+                       n.layerStyleToAsl() if visible and not _is_reference(n, references) else "")
+                      for n, visible in nodes],
+                     None if units is None else [(n.uniqueId().toString(), mode, opacity) for n, mode, opacity in units])
+        restart = signature != self._signature
+        self._signature = None  # remis à la fin : une erreur entre-temps fait tout relire
+        if restart:
+            self._tiles = {}
 
-            color, mask = placed(sent[0]), placed(sent[1])
-            layers = [(blend, placed(part), placed(alpha), identity) for blend, part, alpha, identity in sent[2]]
-    gray = QImage.Format_Grayscale8  # canal de données : gris, comme l'envoi normal
-    kind = gray if session.get("channel") == "Roughness" else QImage.Format_RGB32
-    return (color.convertToFormat(kind), mask.convertToFormat(gray),
-            [(blend, part.convertToFormat(kind), alpha.convertToFormat(gray), identity)
-             for blend, part, alpha, identity in layers])
+        tiles = live_area.tiles(width, height, LIVE_TILE)
+        # Un masque enfant (transformation, filtre...) peut déborder du calque ou le changer.
+        simple = {n.uniqueId().toString(): n for n in user if n.type() == "paintlayer" and not n.childNodes()}
+        if len(user) == 1 and simple and units is not None:
+            sources = {key: node.projectionPixelData for key, node in simple.items()}
+        else:
+            # L'image à l'écran montre un changement sur n'importe quel calque (annulation...). Le calque actif en plus :
+            # un trait de la même couleur que le dessous ne s'y voit pas.
+            sources = {"": doc.pixelData}
+            active = doc.activeNode()
+            key = active.uniqueId().toString() if active is not None else None
+            if key in simple:
+                sources[key] = simple[key].projectionPixelData
+        changed = []
+        for key, fetch in sources.items():
+            changed += self._compare(key, fetch, tiles)
+        for key in set(self._tiles) - set(sources):
+            del self._tiles[key]
+
+        if restart:
+            bounds, changed = [], []
+            for node in user:
+                key = node.uniqueId().toString()
+                if key not in simple:
+                    bounds.append((0, 0, width, height))
+                elif key in self._tiles:  # déjà lu, et bounds() prend jusqu'à 180 ms après un trait
+                    changed += [tile for tile, pixels in self._tiles[key].items() if pixels is not None]
+                else:
+                    bounds.append(node.bounds().getRect())
+            changed += live_area.touching(tiles, bounds)
+        factor = live_area.reduction(width, height, limit)
+        if restart:
+            kind = QImage.Format_Grayscale8 if session.get("channel") == "Roughness" else QImage.Format_RGB888
+            self._pending.append((live_area.reduced_size(width, height, factor), factor, kind, None if groups is None else [
+                (group[0][1], _identity([unit[0] for unit in group])) for group in groups]))
+        # Sans mode de fusion, la peinture seule suffit.
+        whole = uv and (groups is None or len(groups) > 1 or any(group[0][1] != "normal" for group in groups))
+        waiting = 0
+        for area in live_area.regions(changed, width, height, factor):
+            waiting += area[2] * area[3] * 4 * len(user)
+            if waiting > LIVE_WAITING_BYTES:
+                with self._lock:
+                    self._place()
+                waiting = 0
+            layers = [[(node, 1.0) for node in user]] if groups is None else [
+                [(node, opacity) for node, _, opacity in group] for group in groups]
+            self._pending.append((area, doc.pixelData(*area) if whole else None, [
+                [(node.projectionPixelData(*area), opacity) for node, opacity in group] for group in layers]))
+        self._signature = signature
+        return restart or bool(changed)
+
+    def _compare(self, key, fetch, tiles):
+        """Lit ces carrés et renvoie ceux qui ont changé (aucun à la première lecture)."""
+        known, blank, changed = self._tiles.get(key), {}, []
+        current = self._tiles[key] = {}
+        for tile in tiles:
+            pixels = fetch(*tile)
+            size = tile[2] * tile[3] * 4
+            if size not in blank:
+                blank[size] = QByteArray(size, b"\0")
+            before = blank[size] if known is None or known[tile] is None else known[tile]
+            if pixels == before:
+                current[tile] = None if known is None else known[tile]
+                continue
+            current[tile] = None if pixels == blank[size] else pixels
+            if known is not None:
+                changed.append(tile)
+        return changed
+
+    def render_new(self):
+        """(couleur, masque, calques) à envoyer, ou None si Painter les a déjà. Sans l'API de Krita."""
+        with self._lock:
+            images = self._render()
+            if images == self.sent or (self.sent is None and _is_zero(images[1])):
+                return None
+            self.sent = images
+            return images
+
+    def render_reference(self):
+        """L'envoi normal contient déjà ce qui vient d'être lu : ne pas le renvoyer en aperçu."""
+        with self._lock:
+            try:
+                self.sent = self._render()
+            except Exception as exc:  # pylint: disable=broad-except
+                print("[Krita Bridge] Live reference not updated: {}".format(exc))
+
+    def forget_sent(self):
+        with self._lock:  # après ``render_reference``, s'il n'a pas fini
+            self.sent = None
+
+    def _place(self):
+        """Réduit les zones lues et les met en place dans l'aperçu."""
+        try:
+            while self._pending:
+                item = self._pending.popleft()
+                if len(item) == 4:
+                    size, self._factor, kind, groups = item
+                    self._groups = None if groups is None else [
+                        _LiveGroup(blend, identity, size, kind) for blend, identity in groups]
+                    self._view, self._cover = _blank(size, kind), _blank(size, QImage.Format_Grayscale8)
+                    self._painted = []
+                else:
+                    self._painted.append(self._add(*item))
+                del item  # libère les pixels lus
+        except Exception:
+            self.release()
+            raise
+
+    def _render(self):
+        self._place()
+        painted, self._painted = self._painted, []
+        for group in self._groups or ():
+            self._color(group, painted)
+        if self._groups is None:
+            return QImage(self._view), QImage(self._cover), []
+        parts = [group for group in self._groups if not _is_zero(group.mask)]
+        if len(parts) == 1 and parts[0].blend == "normal":
+            return QImage(parts[0].color), QImage(parts[0].mask), []
+        return QImage(self._view), QImage(self._cover), [
+            (group.blend, QImage(group.color), QImage(group.mask), group.identity) for group in parts]
+
+    def _add(self, area, view, layers):
+        """Réduit une zone lue et la met en place. Renvoie son rectangle dans l'aperçu."""
+        x, y, width, height = area
+        left, top = x // self._factor, y // self._factor
+        size = live_area.reduced_size(width, height, self._factor)
+
+        def reduced(image):
+            return image if self._factor == 1 else _padded(image, self._factor).scaled(
+                size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+        if view is not None:
+            _put(self._view, left, top, reduced(_bgra_image(view, width, height).convertToFormat(QImage.Format_RGB32)))
+        cover = _blank(size, QImage.Format_Grayscale8)
+        painter = QPainter(cover)
+        painter.setCompositionMode(QPainter.CompositionMode_Lighten)
+        for index, group in enumerate(layers):
+            paint = _blank((width, height), QImage.Format_ARGB32_Premultiplied)
+            layer_painter = QPainter(paint)
+            for raw, opacity in group:
+                raw = bytes(raw)
+                if len(raw) != width * height * 4:
+                    continue  # calque illisible, pas compté dans le masque
+                layer_painter.setOpacity(opacity)
+                layer_painter.drawImage(0, 0, QImage(raw, width, height, width * 4, QImage.Format_ARGB32))
+            layer_painter.end()
+            if self._groups is None:
+                painter.drawImage(0, 0, reduced(_alpha_mask(paint, 1)))
+                continue
+            paint = reduced(paint)
+            painter.drawImage(0, 0, _alpha_mask(paint, 1))
+            _put(self._groups[index].paint, left, top, paint)
+            _put(self._groups[index].mask, left, top, _alpha_mask(paint))
+        painter.end()
+        _put(self._cover, left, top, cover)
+        return QRect(left, top, *size)
+
+    def _color(self, group, painted):
+        """Recalcule la couleur autour des zones ``painted``, prolongée hors des traits (voir ``_spread_color``)."""
+        key = (group.identity["ids"] or [""])[0]
+        if painted and key not in self._means and not _is_zero(group.mask):
+            self._means[key] = _mean_color(group.paint)
+        if key not in self._means:
+            return  # jamais peint
+        if not group.filled:  # toute l'image, pour qu'une zone effacée soit comme une zone jamais peinte
+            group.color.fill(self._means[key])
+            group.filled = True
+        for rect in painted:
+            inner = rect.adjusted(-SPREAD_REACH, -SPREAD_REACH, SPREAD_REACH, SPREAD_REACH) & group.paint.rect()
+            outer = inner.adjusted(-SPREAD_REACH, -SPREAD_REACH, SPREAD_REACH, SPREAD_REACH) & group.paint.rect()
+            color = _spread_color(group.paint.copy(outer), self._means[key])
+            _put(group.color, inner.x(), inner.y(), color.copy(inner.translated(-outer.topLeft())))
 
 
-def _save_preview(image, path):
-    """PNG d'un aperçu, 5 à 10 fois plus vite que ``QImage.save``."""
+def _save_preview(image, path, encoded):
+    """PNG d'un aperçu, 5 à 10 fois plus vite que ``QImage.save``. ``encoded`` : bandes déjà compressées, par image."""
     gray = image.format() == QImage.Format_Grayscale8
     if not gray:
         image = image.convertToFormat(QImage.Format_RGB888)
     pointer = image.constBits()
     pointer.setsize(image.byteCount())
-    data = fast_png.encode(bytes(pointer), image.width(), image.height(), image.bytesPerLine(), 1 if gray else 3)
+    name = os.path.basename(path).split("_", 3)[3:]  # sans l'horodatage : « mask.png », « 1.png », « mask_1.png »...
+    data = fast_png.encode(bytes(pointer), image.width(), image.height(), image.bytesPerLine(), 1 if gray else 3,
+                           encoded.setdefault("".join(name), {}))
     try:
         with open(path, "wb") as f:
             f.write(data)
@@ -679,20 +914,20 @@ def _remove_old_previews(session_dir):
             pass  # encore ouvert : il partira au prochain envoi
 
 
-def _post_live(session, session_dir, images, capture_ms):
-    """Écrit les images et les envoie à Painter. Appelé dans un thread : ne touche pas à l'API Krita."""
-    start = time.perf_counter()
+def _post_live(session, session_dir, images, capture_ms, start, encoded):
+    """Écrit les images et les envoie à Painter. Appelé dans un thread : ne touche pas à l'API Krita.
+    ``start`` : début du calcul des images. ``encoded`` : voir ``_save_preview``."""
     color, mask, layers = images
     stamp = int(time.time() * 1000)
     paths = [os.path.join(session_dir, "krita_live_{}{}.png".format(stamp, suffix)) for suffix in ("", "_mask")]
     for image, path in zip((color, mask), paths):
-        _save_preview(image, path)
+        _save_preview(image, path, encoded)
     view = session.get("mode") != "uv"
     message = {"action": "live_view_paintover" if view else "live_uv_paintover", "session_id": session["session_id"], "token": session["token"],
                "image": paths[0], "mask": paths[1]}
     if layers:
         message["layers"] = _write_layers(layers, os.path.join(session_dir, "krita_live_{}".format(stamp)),
-                                          _save_preview)
+                                          lambda image, path: _save_preview(image, path, encoded))
     if view:
         _write_list(message.get("layers") or [{"image": paths[0], "mask": paths[1], "blend": "normal"}],
                     os.path.join(session_dir, "krita_live_{}.json".format(stamp)))
@@ -716,7 +951,8 @@ class LiveSender(QObject):
     Le moindre relâchement de stylet, de souris ou de touche déclenche une vérification, et l'image
     n'est envoyée que si elle a changé : annuler, masquer un calque ou l'effacer compte donc aussi."""
 
-    _finished = pyqtSignal(int, str, float, str)  # numéro d'envoi, session, durée en ms, erreur
+    # Numéro d'envoi, session, durée en ms (0 : l'image n'avait pas changé), erreur.
+    _finished = pyqtSignal(int, str, float, str)
 
     _PRESS = (QEvent.TabletPress, QEvent.MouseButtonPress)
     # Drop : un glisser-déposer (calque déplacé) peut se terminer sans relâchement.
@@ -732,7 +968,7 @@ class LiveSender(QObject):
         self._again = False  # vérification demandée pendant un envoi
         self._waiting_since = None  # premier changement possible pas encore vérifié
         self._capture_ms = 0  # durée de la dernière lecture de l'image
-        self._last = {}  # session_id -> dernières images envoyées
+        self._documents = {}  # session_id -> _LiveDocument
         self._previews = set()  # sessions dont Painter affiche un aperçu, pas la pleine résolution
         self._guides = set()  # sessions dont le Live a masqué le guide UV
         self._timer = QTimer(self)
@@ -745,7 +981,7 @@ class LiveSender(QObject):
             return
         self.enabled = True
         self._pen_down = False
-        self._last.clear()
+        self._documents.clear()
         self._waiting_since = None
         QApplication.instance().installEventFilter(self)
         self._schedule()
@@ -756,11 +992,20 @@ class LiveSender(QObject):
         if self._waiting_since is None:
             self._waiting_since = now
         hurry = now - self._waiting_since >= LIVE_MAX_WAIT_S and self._capture_ms <= LIVE_QUICK_CAPTURE_MS
-        if hurry:
-            delay = LIVE_QUICK_DELAY_MS
-        else:
-            delay = LIVE_SHORT_DELAY_MS if 0 < self._capture_ms <= LIVE_QUICK_CAPTURE_MS else LIVE_DELAY_MS
-        self._timer.start(delay)
+        delay = min(LIVE_DELAY_MS, max(LIVE_MIN_DELAY_MS, int(self._capture_ms or LIVE_DELAY_MS)))
+        self._timer.start(LIVE_MIN_DELAY_MS if hurry else delay)
+
+    def _read(self, doc, session):
+        """Relit ce qui a changé dans le document, qui doit être verrouillé. Un seul document à la fois garde ses pixels."""
+        session_id = session["session_id"]
+        for other, live in self._documents.items():
+            if other != session_id:
+                live.release()
+        live = self._documents.setdefault(session_id, _LiveDocument())
+        return live, live.read(doc, session, _live_size())
+
+    def _was_read(self, session_id):
+        return session_id in self._documents
 
     def stop(self, send_final=True):
         """Arrête le Live. ``send_final`` : remplace les aperçus par un envoi en pleine résolution."""
@@ -773,7 +1018,7 @@ class LiveSender(QObject):
                 session, _ = session_for(doc)
                 # Un trait posé pendant un envoi normal n'a pas encore d'aperçu : needs_final le retrouve.
                 if session is not None and (self.has_preview(session) or (
-                        session["session_id"] in self._last and self.needs_final(doc, session))):
+                        self._was_read(session["session_id"]) and self.needs_final(doc, session))):
                     finals.add(session["session_id"])
         self.enabled = False
         QApplication.instance().removeEventFilter(self)
@@ -788,6 +1033,7 @@ class LiveSender(QObject):
             if session["session_id"] in finals:
                 _send(doc)
         self._guides.clear()
+        self._documents.clear()  # plusieurs centaines de Mo
         refresh_dockers()
 
     def wait(self):
@@ -820,6 +1066,8 @@ class LiveSender(QObject):
         if self.has_preview(session) or not self.enabled or not doc.modified():
             return self.has_preview(session)
         self.wait()
+        if self.has_preview(session):  # ajouté par le thread qu'on vient d'attendre
+            return True
         if session.get("mode") != "uv" and any(visible and node.type() == "filterlayer"
                                                for node, visible in _walk(doc.topLevelNodes())):
             self._previews.add(session_id)  # les aperçus ignorent ces calques : impossible de savoir s'ils ont changé
@@ -827,13 +1075,11 @@ class LiveSender(QObject):
         if not doc.tryBarrierLock():
             return False
         try:
-            images = _live_images(doc, session, _live_size())
+            live, _ = self._read(doc, session)
         finally:
             doc.unlock()
-        previous = self._last.get(session_id)
-        if images == previous or (previous is None and _is_zero(images[1])):
+        if live.render_new() is None:
             return False
-        self._last[session_id] = images
         self._previews.add(session_id)
         return True
 
@@ -842,7 +1088,8 @@ class LiveSender(QObject):
 
     def forget_reference(self, session_id):
         """L'envoi normal a échoué : le prochain aperçu doit partir, même identique."""
-        self._last.pop(session_id, None)
+        if session_id in self._documents:
+            self._documents[session_id].forget_sent()
 
     def on_full_capture(self, doc, session):
         """Le document vient d'être lu en pleine résolution : ne pas la remplacer ensuite par un aperçu identique.
@@ -855,9 +1102,10 @@ class LiveSender(QObject):
         doc.waitForDone()  # l'export vient de relancer le calcul de l'image
         if doc.tryBarrierLock():
             try:
-                self._last[session["session_id"]] = _live_images(doc, session, _live_size())
+                live, _ = self._read(doc, session)
             finally:
                 doc.unlock()
+            threading.Thread(target=live.render_reference, daemon=True).start()
 
     def eventFilter(self, _obj, event):  # pylint: disable=invalid-name
         kind = event.type()
@@ -896,6 +1144,9 @@ class LiveSender(QObject):
         try:
             doc = Krita.instance().activeDocument()
             session, session_dir = session_for(doc)
+            if session is None:
+                for live in self._documents.values():
+                    live.release()  # document fermé, ou un autre à l'écran
             if session is not None and _sender().busy(session["session_id"]):
                 self._again = True  # l'aperçu, plus récent, arriverait avant l'envoi normal
             elif session is not None:
@@ -916,23 +1167,24 @@ class LiveSender(QObject):
             return
         start = time.perf_counter()
         try:
-            images = _live_images(doc, session, _live_size())
+            live, changed = self._read(doc, session)
         finally:
             doc.unlock()
         self._waiting_since = None
         capture_ms = self._capture_ms = (time.perf_counter() - start) * 1000
-        previous = self._last.get(session_id)
-        if images == previous or (previous is None and _is_zero(images[1])):
+        if not changed and live.sent is not None:
             return
-        self._last[session_id] = images
-        self._previews.add(session_id)
         self._job += 1
         job = self._job
 
         def work():
             elapsed, error = 0.0, ""
             try:
-                elapsed = _post_live(session, session_dir, images, capture_ms)
+                begin = time.perf_counter()
+                images = live.render_new()
+                if images is not None:
+                    self._previews.add(session_id)
+                    elapsed = _post_live(session, session_dir, images, capture_ms, begin, live.encoded)
             except Exception as exc:  # pylint: disable=broad-except
                 error = str(exc) or type(exc).__name__
             self._finished.emit(job, session_id, elapsed, error)
@@ -952,7 +1204,8 @@ class LiveSender(QObject):
         if error:
             self._fail(session_id, error)
             return
-        _set_status(session_id, tr("Live: sent in {} ms").format(int(round(elapsed))))
+        if elapsed:
+            _set_status(session_id, tr("Live: sent in {} ms").format(int(round(elapsed))))
         if self._again:
             self._again = False
             self._schedule()
@@ -1363,96 +1616,309 @@ class KritaBridgeExtension(Extension):
                 return
 
 
+class _Card(QWidget):
+    """Bloc qui se détache un peu du panneau. Dessiné sans feuille de style : elle figerait la couleur des textes
+    qu'il contient quand on change le thème de Krita."""
+
+    def paintEvent(self, _event):  # pylint: disable=invalid-name
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(128, 128, 128, 30))
+        painter.drawRoundedRect(self.rect(), 4, 4)
+        painter.end()
+
+
+class _Shrinkable:
+    """Bouton ou case dont le texte se termine par « … » quand le panneau est trop étroit."""
+
+    MIN_WIDTH = 60
+    short_text = ""  # à la place du texte complet, avant de couper
+    CONTENTS, CONTROL = None, None  # parties du style Qt
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # par défaut, Qt interdit de les rétrécir
+
+    def minimumSizeHint(self):  # pylint: disable=invalid-name
+        return QSize(min(self.MIN_WIDTH, self.sizeHint().width()), self.sizeHint().height())
+
+    def paintEvent(self, _event):  # pylint: disable=invalid-name
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        room, width = self.style().subElementRect(self.CONTENTS, option, self).width(), self.fontMetrics().horizontalAdvance
+        icon = 0 if self.icon().isNull() else self.iconSize().width() + 4  # 4 : espace laissé par Qt après l'icône
+        if width(option.text) > room - icon:
+            if self.short_text:
+                option.text = self.short_text
+                if width(option.text) > room - icon:
+                    option.icon, icon = QIcon(), 0
+            option.text = self.fontMetrics().elidedText(option.text, Qt.ElideRight, room - icon)
+        painter = QStylePainter(self)
+        painter.drawControl(self.CONTROL, option)
+        painter.end()
+
+
+class _Button(_Shrinkable, QPushButton):
+    CONTENTS, CONTROL = QStyle.SE_PushButtonContents, QStyle.CE_PushButton
+
+
+class _CheckBox(_Shrinkable, QCheckBox):
+    CONTENTS, CONTROL = QStyle.SE_CheckBoxContents, QStyle.CE_CheckBox
+
+
+class _ComboBox(QComboBox):
+    def wheelEvent(self, event):  # pylint: disable=invalid-name
+        event.ignore()  # la molette fait défiler le panneau, sans changer le réglage
+
+
+class _Scroll(QScrollArea):
+    """Contenu du panneau : défile s'il manque de hauteur, suit toujours la largeur."""
+
+    def __init__(self, content):
+        super().__init__()
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setWidgetResizable(True)
+        self.setWidget(content)
+        content.setAutoFillBackground(False)  # garder le fond du panneau
+        self.viewport().setAutoFillBackground(False)
+
+    def eventFilter(self, watched, event):  # pylint: disable=invalid-name
+        if watched is self.widget() and event.type() == QEvent.LayoutRequest:
+            self.updateGeometry()  # le contenu a changé de taille
+        return super().eventFilter(watched, event)
+
+    def content_height(self):
+        layout, width = self.widget().layout(), self.viewport().width()
+        return layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
+
+    def sizeHint(self):  # pylint: disable=invalid-name
+        return self.widget().sizeHint()
+
+    def minimumSizeHint(self):  # pylint: disable=invalid-name
+        bar = self.verticalScrollBar().sizeHint().width()
+        return QSize(self.widget().minimumSizeHint().width() + bar, 60)
+
+
 class KritaBridgeDocker(DockWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Krita Bridge")
         widget = QWidget(self)
+        self._muted = []  # textes secondaires, recolorés avec le thème
 
         # Document lié à Painter (« UV · Corps »), ou explication s'il n'y en a pas.
+        self._mode_shape = "uv"
+        self.mode_icon = QLabel()
         self.title = QLabel()
         self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
+        title_row = QHBoxLayout()
+        title_row.addWidget(self.mode_icon)
+        title_row.addWidget(self.title, 1)
 
         self.normal_picker = NormalPicker()
-        self.send_button = QPushButton(tr("Send to Painter"))
+        self.send_button = _Button(tr("Send to Painter"))
+        self.send_button.short_text = tr("Send")
         self.send_button.setToolTip(tr("Paint on any layer: everything is sent except the reference layers."))
         self.send_button.clicked.connect(_send_active_document)
+        self.live_button = QPushButton(tr("Live"))
+        self.live_button.setCheckable(True)
+        self.live_button.setToolTip(tr("Updates Painter after each stroke, at a reduced size.\n"
+                                       "In UV, the guide is hidden meanwhile. Click again to send at full resolution."))
+        self.live_button.clicked.connect(lambda checked: _live().start() if checked else _live().stop())
+        send_row = QHBoxLayout()
+        send_row.addWidget(self.send_button, 1)
+        send_row.addWidget(self.live_button)
+        paint_card, paint_layout = self._card()
+        paint_layout.addLayout(title_row)
+        paint_layout.addWidget(self.normal_picker)
+        paint_layout.addLayout(send_row)
+
+        # Message long (erreur) : affiché en entier sous les boutons, caché le reste du temps.
         self.message = QLabel()
         self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
 
-        self.auto_check = QCheckBox(tr("Send automatically with Ctrl+S"))
+        self.guide_checks = [_CheckBox() for _ in range(max(map(len, GUIDES.values())))]
+        for index, check in enumerate(self.guide_checks):
+            check.clicked.connect(lambda visible, i=index: self._show_guide(i, visible))
+        self.view_button = _Button()
+        self.view_button.setToolTip(tr("Opens a panel with Painter's 3D view, updated live.\n"
+                                       "Painter can stay hidden behind Krita, but not minimized.\n"
+                                       "Hide it to free up the computer: nothing is captured anymore."))
+        self.view_button.clicked.connect(self._toggle_view)
+        self.display_card, display_layout = self._card()
+        display_layout.addWidget(self._muted_label(tr("Display")))
+        for check in self.guide_checks:
+            display_layout.addWidget(check)
+        display_layout.addWidget(self.view_button)
+
+        self.settings_box = self._build_settings()
+        self.settings_toggle = QToolButton()
+        self.settings_toggle.setCheckable(True)
+        self.settings_toggle.setToolTip(tr("Settings"))
+        self.settings_toggle.setAccessibleName(tr("Settings"))
+        self.settings_toggle.clicked.connect(self._show_settings)
+        for button in (self.send_button, self.live_button, self.view_button, self.settings_toggle):
+            button.setIconSize(QSize(icons.GRID, icons.GRID))
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        footer = QHBoxLayout()
+        footer.addWidget(self.status, 1)
+        footer.addWidget(self.settings_toggle)
+
+        # L'état et l'engrenage restent visibles sous la partie qui défile.
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        for item in (paint_card, self.message, self.display_card, self.settings_box):
+            content_layout.addWidget(item)
+        content_layout.addStretch(1)
+        self.scroll = _Scroll(content)
+        layout = QVBoxLayout(widget)
+        layout.addWidget(self.scroll, 1)
+        layout.addWidget(self._separator())
+        layout.addLayout(footer)
+        self.settings_toggle.setChecked(_settings_open())
+        self.settings_box.setVisible(_settings_open())
+        self.setWidget(widget)
+        self._apply_theme()
+        # Après les événements en cours : Qt place la fenêtre juste après l'avoir détachée.
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._fit_window)
+        self.topLevelChanged.connect(lambda _floating: self._fit_timer.start(0))
+        _dockers.append(self)
+        self.refresh()
+
+    def _build_settings(self):
+        self.auto_check = _CheckBox(tr("Send automatically with Ctrl+S"))
         self.auto_check.setChecked(_auto_send_enabled())
         self.auto_check.toggled.connect(_set_auto_send)
-        self.live_check = QCheckBox(tr("Live"))
-        self.live_check.setToolTip(tr("Updates Painter after each stroke, at a reduced size.\n"
-                                      "In UV, the guide is hidden meanwhile. Untick to send at full resolution."))
-        self.live_check.clicked.connect(lambda checked: _live().start() if checked else _live().stop())
-        self.save_check = QCheckBox(tr("Save automatically when closing"))
-        self.save_check.setToolTip(tr("With Live, closing Krita or the document saves it without asking.\n"
-                                      "Unticked, Krita asks. Painter receives the full resolution either way."))
-        self.save_check.setChecked(_save_on_close_enabled())
-        self.save_check.toggled.connect(_set_save_on_close)
-        self.live_size = QComboBox()
+        self.live_size = _ComboBox()
         self.live_size.setToolTip(tr("Size of the live preview: smaller is faster."))
         for text, value in LIVE_SIZES:
             self.live_size.addItem(text, value)
         self.live_size.setCurrentIndex(self.live_size.findData(_live_size()))
         self.live_size.currentIndexChanged.connect(lambda _: Krita.instance().writeSetting(
             SETTINGS_GROUP, "live_size", str(self.live_size.currentData())))
-        live_row = QHBoxLayout()
-        live_row.addWidget(self.live_check, 1)
-        live_row.addWidget(self.live_size)
-        self.view_button = QPushButton()
-        self.view_button.setToolTip(tr("Opens a panel with Painter's 3D view, updated live.\n"
-                                       "Painter can stay hidden behind Krita, but not minimized.\n"
-                                       "Hide it to free up the computer: nothing is captured anymore."))
-        self.view_button.clicked.connect(self._toggle_view)
-        self.guide_checks = [QCheckBox() for _ in range(max(map(len, GUIDES.values())))]
-        for index, check in enumerate(self.guide_checks):
-            check.clicked.connect(lambda visible, i=index: self._show_guide(i, visible))
+        self.save_check = _CheckBox(tr("Save automatically when closing"))
+        self.save_check.setToolTip(tr("With Live, closing Krita or the document saves it without asking.\n"
+                                      "Unticked, Krita asks. Painter receives the full resolution either way."))
+        self.save_check.setChecked(_save_on_close_enabled())
+        self.save_check.toggled.connect(_set_save_on_close)
+        size_row = QHBoxLayout()
+        size_row.addWidget(QLabel(tr("Preview size")), 1)
+        size_row.addWidget(self.live_size)
 
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(self._section(tr("Sending")))
+        layout.addWidget(self.auto_check)
+        layout.addLayout(self._section(tr("Live")))
+        layout.addLayout(size_row)
+        layout.addWidget(self.save_check)
+        return box
+
+    @staticmethod
+    def _card():
+        """Renvoie (widget, layout)."""
+        card = _Card()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(10, 8, 10, 10)
+        return card, layout
+
+    @staticmethod
+    def _separator():
         line = QFrame()
         line.setFixedHeight(1)
         line.setStyleSheet("background-color: rgba(128, 128, 128, 90);")
-        self.status = QLabel()
-        self.status.setWordWrap(True)
+        return line
 
-        layout = QVBoxLayout(widget)
-        for item in (self.title, self.normal_picker, self.send_button, self.message, self.auto_check):
-            layout.addWidget(item)
-        layout.addLayout(live_row)
-        layout.addWidget(self.save_check)
-        for check in self.guide_checks:
-            layout.addWidget(check)
-        layout.addWidget(self.view_button)
-        layout.addStretch(1)
-        layout.addWidget(line)
-        layout.addWidget(self.status)
-        self.setWidget(widget)
-        _dockers.append(self)
-        self.refresh()
+    def _muted_label(self, text):
+        label = QLabel(text)
+        self._muted.append(label)
+        return label
+
+    def _section(self, title):
+        """Titre suivi d'un trait sur la même ligne."""
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 6, 0, 0)
+        header.setSpacing(8)
+        header.addWidget(self._muted_label(title))
+        header.addWidget(self._separator(), 1)
+        return header
+
+    def _show_settings(self, visible):
+        self.settings_box.setVisible(visible)
+        Krita.instance().writeSetting(SETTINGS_GROUP, "settings_open", "true" if visible else "false")
+        self._fit_timer.start(0)
+
+    def _fit_window(self):
+        """Donne à la fenêtre flottante la hauteur de son contenu. Ancré, le panneau suit la mise en page de Krita."""
+        if not self.isFloating() or not self.isVisible():
+            return
+        self.scroll.widget().layout().activate()
+        self.widget().layout().activate()
+        screen = self.screen().availableGeometry()
+        frame = self.frameGeometry().height() - self.height()
+        height = self.height() - self.scroll.height() + self.scroll.content_height()
+        self.resize(self.width(), min(height, screen.height() - frame))
+        overflow = self.frameGeometry().bottom() - screen.bottom()
+        if overflow > 0:
+            self.move(self.x(), max(screen.top(), self.y() - overflow))
+
+    def _apply_theme(self):
+        """Couleurs qui dépendent du thème de Krita, clair ou sombre."""
+        palette = self.palette()
+        text, back = palette.windowText().color(), palette.window().color()
+        accent = COLOR_OK if back.lightness() < 128 else COLOR_ACCENT_LIGHT
+        muted = QColor(*(round(0.75 * t + 0.25 * b) for t, b in zip(text.getRgb()[:3], back.getRgb()[:3]))).name()
+        for label in self._muted:
+            label.setStyleSheet("color: {};".format(muted))
+        gray = ("rgba(128, 128, 128, 70)", text.name(), "rgba(128, 128, 128, 110)", "rgba(128, 128, 128, 40)")
+        self.send_button.setStyleSheet(
+            BUTTON_STYLE.format("#2f7a72", "white", "#37897f", "#28685f", "center", COLOR_OK))
+        self.live_button.setStyleSheet(BUTTON_STYLE.format(*gray, "center", accent))
+        self.view_button.setStyleSheet(BUTTON_STYLE.format(*gray, "left", accent))
+        self.settings_toggle.setStyleSheet(GEAR_BUTTON.format(accent))
+        self.send_button.setIcon(icons.icon("send", "white"))
+        self.live_button.setIcon(icons.icon("live", text, accent))
+        self.view_button.setIcon(icons.icon("cube", text))
+        self.settings_toggle.setIcon(icons.icon("gear", muted, accent))
+        self._show_mode_icon()
+
+    def _show_mode_icon(self):
+        self.mode_icon.setPixmap(icons.pixmap(
+            self._mode_shape, self.palette().windowText().color(), self.devicePixelRatioF()))
+
+    def changeEvent(self, event):  # pylint: disable=invalid-name
+        super().changeEvent(event)
+        if event.type() == QEvent.PaletteChange and self.widget() is not None:
+            self._apply_theme()
 
     def refresh(self):
         """Met le panneau à jour d'après le document actif et son dernier envoi."""
         doc = Krita.instance().activeDocument()
         session, _ = session_for(doc)
         linked = session is not None
+        self.mode_icon.setVisible(linked)
         self.send_button.setVisible(linked)
         self.normal_picker.setVisible(linked and session.get("channel") == "Normal")
-        self.auto_check.setVisible(linked)
         # Aussi sur un document ordinaire si le panneau est ouvert, pour pouvoir le fermer.
         shown = self._view_shown()
-        self.view_button.setVisible(linked or shown)
+        self.display_card.setVisible(linked or shown)
         self.view_button.setText(tr("Hide the Painter view") if shown else tr("Show the Painter view"))
-        self.live_check.setVisible(linked)
-        self.live_check.setChecked(_live().enabled)
-        self.save_check.setVisible(linked)
+        self.live_button.setVisible(linked)
+        self.live_button.setChecked(_live().enabled)
         self.save_check.setEnabled(_live().enabled)
-        self.live_size.setVisible(linked)
         if linked:
             uv = session.get("mode") != "view"
+            self._mode_shape = "uv" if uv else "cube"
+            self._show_mode_icon()
             title = "UV \u00b7 {}".format(session.get("texture_set", "?")) if uv else tr("3D view")
             if session.get("channel", "BaseColor") != "BaseColor":
                 title += " \u00b7 {}".format(session["channel"])
@@ -1460,8 +1926,8 @@ class KritaBridgeDocker(DockWidget):
             text, color, message, error = _last_status.get(
                 session.get("session_id"), (tr("Ready"), COLOR_OK, "", False))
         else:
-            self.title.setText(tr("This document does not come from Painter. To start, click a Paint Over "
-                                  "button in Painter."))
+            self.title.setText(tr("This document does not come from Painter. To start, click UV or 3D view "
+                                  "in the Krita Bridge panel in Painter."))
             text, color, message, error = tr("No session"), COLOR_IDLE, "", False
         self.message.setText(message)
         self.message.setStyleSheet("color: {};".format(COLOR_WARNING) if error else "")
@@ -1469,6 +1935,7 @@ class KritaBridgeDocker(DockWidget):
         self.status.setText('<span style="color:{}">\u25cf</span> {}'.format(color, html.escape(text)))
         self._refresh_guides(doc, session)
         # La lecture du document bloque Krita : afficher l'état tout de suite.
+        self.scroll.widget().layout().activate()
         self.widget().layout().activate()
         self.widget().repaint()
 

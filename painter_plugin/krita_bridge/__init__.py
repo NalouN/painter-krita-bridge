@@ -18,8 +18,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoc
 
 import substance_painter as sp
 
-from . import background, brush_cursor, cleanup, generators, icons, normal_from_color, storage, uv_paintover, view_paintover
+from . import (background, brush_cursor, cleanup, generators, icons, normal_from_color, panel_style, storage, uv_paintover,
+               view_paintover)
 from .bridge_server import BridgeServer
+from .panel_style import COLOR_ICON, COLOR_MUTED, COLOR_OK, COLOR_WARNING, GENERATE_BUTTON, PAINT_BUTTON
 from .texts import tr
 from .updates import DOWNLOAD_PAGE, UpdateChecker
 from .version import VERSION
@@ -37,21 +39,6 @@ VIEW_DOCUMENTS = 5  # documents vue 3D proposés à la réouverture
 # Messages qui modifient le projet : ils attendent la fin d'un enregistrement.
 PAINT_ACTIONS = ("apply_uv_paintover", "apply_view_paintover", "live_uv_paintover", "live_view_paintover")
 
-# Couleurs lisibles sur le thème sombre de Painter.
-COLOR_OK, COLOR_WARNING, COLOR_MUTED = "#5fd3c7", "#ffa033", "#a5a5a5"
-COLOR_ICON = "#d6d6d6"
-
-# Styles complets : Painter encadre les boutons et limite parfois leur largeur.
-BUTTON_STYLE = """
-QPushButton {{ background: {0}; color: {1}; border: 1px solid #222222; border-radius: 3px; padding: 6px 10px;
-               max-width: 2000px; text-align: {4}; }}
-QPushButton:hover {{ background: {2}; }}
-QPushButton:pressed {{ background: {3}; }}
-QPushButton:focus {{ border-color: #5fd3c7; }}
-QPushButton:disabled {{ background: #3a3a3a; color: #808080; }}
-"""
-PAINT_BUTTON = BUTTON_STYLE.format("#2f7a72", "white", "#37897f", "#28685f", "center")
-GENERATE_BUTTON = BUTTON_STYLE.format("#4a4a4a", "#e0e0e0", "#585858", "#3f3f3f", "left")
 GEAR_BUTTON = """
 QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px; }
 QToolButton:hover, QToolButton:checked { background: rgba(255, 255, 255, 25); }
@@ -152,18 +139,17 @@ def _dispatch(action, message, reply):
     if action == "apply_view_paintover":
         _receive(message, view_paintover.handle_return, reply, tr("Received, projecting onto the model..."))
         return
-    if action == "live_view_paintover":
+    if action in ("live_uv_paintover", "live_view_paintover"):
         def answer(text, exc):
             brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
             reply(exc is None, text if exc is None else _error_text(exc))
 
         try:
-            view_paintover.handle_live(message, answer)
+            (uv_paintover if action == "live_uv_paintover" else view_paintover).handle_live(message, answer)
         except Exception as exc:  # pylint: disable=broad-except
             answer(None, exc)
         return
     handlers = {
-        "live_uv_paintover": uv_paintover.handle_live,
         "locate_view": view_paintover.locate_view,
         "move_view": view_paintover.move_view,
     }
@@ -172,7 +158,7 @@ def _dispatch(action, message, reply):
         return
     try:
         text = handlers[action](message)
-        if action in ("locate_view", "live_uv_paintover"):
+        if action == "locate_view":
             brush_cursor.hide()  # la vue de Painter est peut-être affichée dans Krita
     except Exception as exc:  # pylint: disable=broad-except
         reply(False, _error_text(exc))
@@ -258,11 +244,11 @@ class BridgeWidget(QWidget):
         paint_row = QHBoxLayout()
         paint_row.addWidget(self.uv_button, 1)
         paint_row.addWidget(self.view_button, 1)
-        paint_card, paint_layout = self._card(tr("Paint in Krita"))
+        paint_card, paint_layout = panel_style.card(tr("Paint in Krita"))
         paint_layout.addLayout(channel_row)
         paint_layout.addLayout(paint_row)
 
-        generate_card, generate_layout = self._card(tr("Generate in Painter"))
+        generate_card, generate_layout = panel_style.card(tr("Generate in Painter"))
         for button in (self.material_button, self.roughness_button, self.normal_button):
             generate_layout.addWidget(button)
 
@@ -347,6 +333,15 @@ class BridgeWidget(QWidget):
             tr("Switches smaller texture sets to this resolution during the capture,\n"
                "then restores their original resolution. You will see the viewport\n"
                "update for a few seconds."))
+        largest = view_paintover.MAX_PROJECTION_SIZE
+        self.projection = self._add_choice(
+            grid, tr("Projection (Ctrl+S)"), "projection_limit", [
+                (tr("{}K (sharpest)").format(value // 1024) if value == largest else "{}K".format(value // 1024), value)
+                for value in view_paintover.PROJECTION_SIZES], largest,
+            tr("Largest size of the image projected onto the model with each Ctrl+S.\n"
+               "4K or 2K: Painter receives it several times faster, but you lose detail\n"
+               "if you raise the texture set resolution afterwards.\n"
+               "Never smaller than the texture set."))
 
         self.undock = QCheckBox(tr("Undock the 3D view"))
         self.undock.setToolTip(tr("Opens Painter's 3D view in its own window when a document opens in Krita,\n"
@@ -390,19 +385,6 @@ class BridgeWidget(QWidget):
         button.setIconSize(QSize(icons.GRID, icons.GRID))
         button.setStyleSheet(style)
         return button
-
-    @staticmethod
-    def _card(title):
-        """Bloc un peu plus clair que le panneau, avec un titre. Renvoie (widget, layout)."""
-        card = QWidget()
-        card.setObjectName("KritaBridgeCard")
-        card.setStyleSheet("#KritaBridgeCard { background: rgba(255, 255, 255, 12); border-radius: 4px; }")
-        label = QLabel(title)
-        label.setStyleSheet("color: {};".format(COLOR_MUTED))
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.addWidget(label)
-        return card, layout
 
     @staticmethod
     def _container():

@@ -13,7 +13,7 @@ Krita Bridge is a free, open-source plugin that connects Substance 3D Painter an
 texture (or your 3D view) to Krita, paint with your usual brushes, and Painter picks up the result as an editable
 layer. No more exporting, reimporting and realigning textures by hand.
 
-- **Live preview**. Tick **Live** and Painter updates after each stroke, without saving. You can
+- **Live preview**. Turn on **Live** and Painter updates after each stroke, without saving. You can
   even show Painter's 3D view inside Krita.
 - **Or send when you are ready.** Press Ctrl+S in Krita to send your paint in full resolution.
 - **Your usual Krita brushes and layers.** Every visible layer is sent; the reference layers are left out.
@@ -26,6 +26,8 @@ layer. No more exporting, reimporting and realigning textures by hand.
 > selection, and it fits the object in one click.
 
 ![Demo of Live, with simulated brush strokes: a face painted in Krita appears stroke by stroke on the model in Substance 3D Painter](docs/images/demo.gif)
+
+*The UV guide stays visible here to make the demo easier to follow. In the plugin, it is hidden while **Live** is on.*
 
 | Mode | What it does | Status |
 |---|---|---|
@@ -65,19 +67,23 @@ zip, so it works offline. You can delete the extracted folder afterwards.
 
 ### UV Paint Over
 
+![Krita with the texture of the model open, the Krita Bridge panel on the right, and Painter's 3D view shown live on the left](docs/images/screenshot-uv.png)
+
+*The texture in Krita, with Painter's 3D view next to it (**Show the Painter view**). The model in these screenshots is the Jade Toad sample from Painter, with demo paint.*
+
 1. In Painter, select the texture set, choose the **Channel** (Base Color, Roughness or Normal) and click **UV** under *Paint in Krita*.
 2. Krita opens with a `Paint 1` layer ready to paint on. Add as many layers as you like: **every visible layer is
    sent**, except the reference layers (`UV Guide` and `Base Color (Painter)`,
    `Roughness (Painter)` or `Normal (Painter)`). Inside the `PaintOver` group, everything visible is sent, whatever its name.
-3. Tick **Live** in the Krita panel to see each stroke in Painter as you paint. Or press **Ctrl+S**, or
+3. Click **Live** in the Krita panel to see each stroke in Painter as you paint. Or press **Ctrl+S**, or
    click **Send to Painter**, when you are ready.
 4. A **Krita Paint Over** fill layer appears at the top of your stack in Painter. Each new send updates it.
 
 **Live:** Painter updates after each stroke, without saving. It is a 1K or 2K preview, and
-the UV guide is hidden meanwhile. In the 3D view, the first stroke takes a second or two longer. Untick **Live** or press **Ctrl+S** to send the full
-resolution, always before you save and close your Painter project. Closing Krita with **Live** ticked does it
-for you: the document is sent, and saved without asking (untick *Save automatically when closing* to be asked). If Krita stutters after each stroke, start the
-session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K), or choose the 1K preview.
+the UV guide is hidden meanwhile. In the 3D view, the first stroke takes a second or two longer. Click **Live** again or press **Ctrl+S** to send the full
+resolution, always before you save and close your Painter project. Closing Krita with **Live** on does it
+for you: the document is sent, and saved without asking (untick *Save automatically when closing* in the panel settings, behind the gear, to be asked). If Krita stutters after each stroke, start the
+session with a smaller UV *Resolution* in the Painter settings (2K or 4K instead of 8K), or choose the 1K *Preview size* in the Krita panel settings.
 
 **Painter View:** click **Show the Painter view** in the Krita panel to see Painter's 3D view live inside
 Krita. Painter can stay hidden behind Krita, but not minimized. Drag to turn the model, right-drag to move it, use the
@@ -105,6 +111,14 @@ plugin offers to save the document as `.kra`: accept, and everything is kept. Ct
 window when a document opens in Krita. Move it to your other screen.
 
 ### 3D View Paint Over
+
+![The 3D view of the model painted over in Krita, on separate layers, with the Krita Bridge panel](docs/images/screenshot-krita.png)
+
+*1. The captured 3D view, painted over in Krita.*
+
+![The same paint on the model in Substance 3D Painter, in its own folder at the top of the layer stack, with the Krita Bridge panel on the left](docs/images/screenshot-painter.png)
+
+*2. The paint on the model in Painter, in its own folder.*
 
 1. In Painter, frame your model in the 3D view and click **3D view** under *Paint in Krita*. The 2D/3D split works too, and
    if the 3D view is hidden, Painter switches to it by itself. Small texture sets switch to 4K for a few seconds to get a sharper capture, then
@@ -141,15 +155,22 @@ itself. If you add a layer above it, move it below for the Roughness to follow i
 
 ### Normal from Base Color
 
+![The Normal from Base Color window next to the model in Painter: the painted spots, spirals and scales now have relief](docs/images/screenshot-normal.png)
+
 1. In Painter, select the texture set and click **Normal from Base Color...**. Krita is not needed.
 2. Adjust the relief while looking at the preview:
-   - **Base Color relief**: how deep the painted details are. Light details are raised, dark ones are dug in
+   - **Preset**: a starting point (subtle, wood, scratched metal, cloth). Then adjust the sliders.
+   - **Intensity**: how deep the painted details are. Light details are raised, dark ones are dug in
      (tick **Dark details are raised** for the opposite).
    - **Detail size**: only grain and scratches on the left, larger shapes too on the right.
-   - **Baked maps relief**: raises the edges and digs the cavities, from the baked Curvature and AO.
+   - **Ignore the noise**: flattens the small variations of the Base Color. **Soften**: rounds the edges of the details.
+   - **Edges** and **Cavities**: raise the edges and dig the cavities, from the baked Curvature and AO.
    - **Ignore the painted shading**: shadows and light you painted from the baked maps do not become relief.
    - **Live preview on the model**: the relief also shows in Painter while you adjust it. You can turn around the model with the window
-     open. The preview is limited to 1K: the final layer is sharper.
+     open. This preview is limited to 1K: the final layer is sharper.
+
+   In the window, zoom with the wheel, drag to move, and drag the yellow dot to move the light. Hold **Before** to hide the relief.
+   When you zoom in, the visible part is computed in full resolution.
 3. Click **Create the layer**, or **Cancel** to put everything back as before. A **Normal from Base Color** layer appears in your stack, in the Normal channel only. Click the button
    again to change it: the window opens with the settings of this layer, even after you close the project, and the same layer is
    updated.
@@ -198,28 +219,32 @@ skips it.
 | 7 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
 | 8 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
 | 9 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
-| 10 | **Location** | Where `krita.exe` is. Usually found for you |
-| 11 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
-| 12 | **Status and version** | What the plugin is doing. Errors are explained in orange below the buttons. An orange **(!)** next to the version means an update is available: click it to download |
-| 13 | **Settings** (gear) | Shows or hides settings 7 to 11. The defaults work for most projects |
+| 10 | **Projection (Ctrl+S)** | Largest size of the image projected onto the model. 4K or 2K is several times faster, with less detail if you raise the texture set resolution afterwards |
+| 11 | **Location** | Where `krita.exe` is. Usually found for you |
+| 12 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
+| 13 | **Status and version** | What the plugin is doing. Errors are explained in orange below the buttons. An orange **(!)** next to the version means an update is available: click it to download |
+| 14 | **Settings** (gear) | Shows or hides settings 7 to 12. The defaults work for most projects |
 
 ### In Krita
 
 The panel changes with the document: UV on the left, Normal in the middle, 3D view on the right. If you closed it, use
 *Settings > Dockers > Krita Bridge*.
 
-<img src="docs/images/panel-krita.png" width="1086" alt="The Krita Bridge panel in Krita, for a UV document, a Normal document and for a 3D view document, with numbered controls">
+<img src="docs/images/panel-krita.png" width="1142" alt="The Krita Bridge panel in Krita, for a UV document, a Normal document and for a 3D view document, with numbered controls">
 
 | | Control | What it does |
 |---|---|---|
 | 1 | **Linked document** | The mode, and in UV the Painter texture set this document belongs to |
 | 2 | **Send to Painter** | Sends your visible layers now |
-| 3 | **Send automatically with Ctrl+S** | Each save also sends your paint. Untick it to save without sending |
-| 4 | **Live** | Updates Painter after each stroke with a 1K or 2K preview. **Save automatically when closing**: with Live, closing Krita saves the document without asking |
-| 5 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
-| 6 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
-| 7 | **Status** | When your paint was last sent, or what went wrong |
-| 8 | **Sphere** (Normal) | Click where the surface should face: your brush takes the right color |
+| 3 | **Live** | Updates Painter after each stroke with a smaller preview. Click it again to stop and send the full resolution |
+| 4 | **Show the UV guide / the mesh / the alignment check** | Shows or hides the guides. They are never sent to Painter |
+| 5 | **Show the Painter view** | Opens or closes a second panel with Painter's 3D view, live |
+| 6 | **Send automatically with Ctrl+S** | Each save also sends your paint. Untick it to save without sending |
+| 7 | **Preview size** | Size of the Live preview: 1K is faster, 2K is sharper |
+| 8 | **Save automatically when closing** | With Live, closing Krita saves the document without asking |
+| 9 | **Status** | When your paint was last sent, or what went wrong |
+| 10 | **Settings** (gear) | Shows or hides settings 6 to 8 |
+| 11 | **Sphere** (Normal) | Click where the surface should face: your brush takes the right color |
 
 ## Current limits
 

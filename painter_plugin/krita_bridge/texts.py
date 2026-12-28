@@ -48,6 +48,18 @@ FRENCH = {
         "Passe les texture sets plus petits à cette résolution le temps de la capture,\n"
         "puis remet leur résolution d'origine. Le viewport se recalcule sous tes yeux\n"
         "pendant quelques secondes.",
+    "Projection (Ctrl+S)":
+        "Projection (Ctrl+S)",
+    "{}K (sharpest)":
+        "{}K (le plus net)",
+    "Largest size of the image projected onto the model with each Ctrl+S.\n"
+    "4K or 2K: Painter receives it several times faster, but you lose detail\n"
+    "if you raise the texture set resolution afterwards.\n"
+    "Never smaller than the texture set.":
+        "Taille maximale de l'image projetée sur le modèle à chaque Ctrl+S.\n"
+        "4K ou 2K : Painter la reçoit plusieurs fois plus vite, mais tu perds du détail\n"
+        "si tu augmentes ensuite la résolution du texture set.\n"
+        "Jamais plus petite que le texture set.",
     "Settings":
         "Réglages",
     "Krita was not found. Show where it is installed.":
@@ -259,6 +271,8 @@ FRENCH = {
         "1x (écran)",
     "Could not capture the 3D view.":
         "Capture de la vue 3D impossible.",
+    "Painter is minimized. Show its window, then try again: it can stay behind other windows.":
+        "Painter est réduit. Affiche sa fenêtre, puis réessaie : elle peut rester derrière d'autres fenêtres.",
     "The exported mesh has no faces.":
         "Le mesh exporté ne contient aucune face.",
     "A capture is already in progress.":
@@ -352,18 +366,82 @@ FRENCH = {
         "Calcul de la normal...",
     "Normal created for '{}'":
         "Normal créée pour « {} »",
-    "Base Color relief":
-        "Relief de la Base Color",
     "Light details are raised, dark ones are dug in.":
         "Les détails clairs ressortent, les sombres se creusent.",
+    "Normal from Base Color - {}":
+        "Normal depuis la Base Color – {}",
+    "Computing...":
+        "Calcul...",
+    "Relief":
+        "Relief",
+    "The relief, lit. Drag the yellow dot to move the light.":
+        "Le relief éclairé. Glisse le point jaune pour déplacer la lumière.",
+    "The normal map in color, with green facing up (OpenGL).":
+        "La normal map en couleur, avec le vert vers le haut (OpenGL).",
+    "The texture the relief comes from.":
+        "La texture d'où vient le relief.",
+    "Before":
+        "Avant",
+    "Hold to hide the relief, here and on the model.":
+        "Garde le bouton enfoncé pour cacher le relief, ici et sur le modèle.",
+    "Default":
+        "Par défaut",
+    "Subtle":
+        "Subtil",
+    "Wood":
+        "Bois",
+    "Scratched metal":
+        "Métal rayé",
+    "Cloth":
+        "Tissu",
+    "Custom":
+        "Personnalisé",
+    "Preset":
+        "Préréglage",
+    "A starting point: then adjust the sliders.":
+        "Un point de départ : ajuste ensuite les curseurs.",
+    "Intensity":
+        "Intensité",
+    "Ignore the noise":
+        "Ignorer le bruit",
+    "Flattens the small variations of the Base Color, and keeps the clear details.":
+        "Aplatit les petites variations de la Base Color et garde les détails bien marqués.",
+    "Soften":
+        "Adoucir",
+    "Rounds the edges of the painted details.":
+        "Arrondit les bords des détails peints.",
+    "Baked maps":
+        "Maps bakées",
+    "Edges (Curvature)":
+        "Arêtes (Curvature)",
+    "Raises the edges, from the baked Curvature.":
+        "Fait ressortir les arêtes, d'après la Curvature bakée.",
+    "Cavities (AO)":
+        "Creux (AO)",
+    "Digs the cavities, from the baked AO.":
+        "Creuse les cavités, d'après l'AO bakée.",
+    "Reset":
+        "Réinitialiser",
+    "Puts the default relief settings back.":
+        "Remet les réglages du relief par défaut.",
+    "Double-click the name to put the default value back.":
+        "Double-clique sur le nom pour remettre la valeur par défaut.",
+    "The preview could not be computed: {}":
+        "L'aperçu n'a pas pu être calculé : {}",
+    "The preview on the model stopped: {}":
+        "L'aperçu sur le modèle s'est arrêté : {}",
+    "Wheel: zoom. Drag: move. Double-click: see the whole texture.":
+        "Molette : zoomer. Glisser : se déplacer. Double-clic : voir toute la texture.",
+    "Zoom out":
+        "Dézoomer",
+    "Zoom in":
+        "Zoomer",
+    "See the whole texture":
+        "Voir toute la texture",
     "Detail size":
         "Taille des détails",
     "Left: only fine details, such as grain and scratches. Right: larger shapes too.":
         "À gauche : seulement les détails fins, comme le grain et les rayures. À droite : aussi les formes plus larges.",
-    "Baked maps relief":
-        "Relief des maps bakées",
-    "Raises the edges and digs the cavities, from the baked Curvature and AO.":
-        "Fait ressortir les arêtes et creuse les cavités, d'après la Curvature et l'AO bakées.",
     "Dark details are raised":
         "Les détails sombres ressortent",
     "Ignore the painted shading":

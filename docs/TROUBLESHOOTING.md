@@ -41,6 +41,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `This filter hides the Roughness you painted in Krita` | *Roughness from Base Color* was created above your painted Roughness. In the layer stack, drag the Krita folder that holds your Roughness above it. |
 | The Roughness does not follow some of the Base Color | *Roughness from Base Color* only sees the layers below it. Move the others below it in the layer stack. |
 | `The Painter project was closed or changed in the meantime` | The normal was not created. Open the project again, then click *Normal from Base Color...* again. |
+| `The preview could not be computed` / `The preview on the model stopped` | *Normal from Base Color*: often a lack of memory, or a layer that Painter could not change. You can still create the layer. For the model, tick *Live preview on the model* again. If it comes back, close the window and click the button again. |
 | The relief looks inverted (bumps look like holes) | *Normal from Base Color*: tick *Dark details are raised*. Painted Normal: green faces up, choose your colors on the sphere of the Krita panel. |
 | `Texture set … has no Base Color channel` / `Roughness channel` / `Normal channel` | Add this channel (*Texture Set Settings*), or choose another *Channel* in the panel. |
 | `No texture set has a Roughness channel` | 3D view: add the channel to at least one texture set (*Texture Set Settings*), or choose Base Color in the panel. |
@@ -58,6 +59,7 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `Krita could not save the document` | Disk full or folder removed. Use *File > Save As* in Krita before closing. |
 | `Painter's 3D view could not be shown` | Painter could not switch to the 3D view by itself. Leave the Baking or Rendering (Iray) mode, press F2 (*3D only*), then click again. |
 | `3D view not found` / wrong capture | Switch to the 3D view only (F2). The candidates are listed in the log (`3D view candidates`). |
+| `Painter is minimized` | The 3D view cannot be captured while Painter is minimized. Show its window and click again: it can stay behind other windows. |
 | `A capture is already in progress` | Wait for the previous capture to finish. |
 | `Blending mode with no equivalent in Painter, applied as Normal` | Painter doesn't have this mode (e.g. *Erase*, *Dissolve*). Use a common one: Color, Multiply, Screen, Overlay... |
 | `Painter cannot apply this blending mode` | UV: Painter doesn't have this mode (or it is a color mode on Roughness, or a mode other than Normal and *Combine Normal* on the Normal channel), so it received the paint mixed with the texture it was painted on. To follow later changes in Painter, use a common mode: Multiply, Screen, Overlay... |
@@ -74,13 +76,13 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 
 | Message | Cause / fix |
 |---|---|
-| `This document does not come from Painter` | Start from Painter with a *Paint Over* button. For a session document, don't move it away from its `session.json`. |
+| `This document does not come from Painter` | In Painter, click *UV* or *3D view* in the Krita Bridge panel. For a session document, don't move it away from its `session.json`. |
 | `This document was not opened from Substance Painter` | The document is no longer next to its `session.json`. Don't use *Save As* to another folder. |
 | `The document must stay in 8-bit RGBA` | *Image > Convert Image Color Space* > RGB/Alpha, 8-bit integer. |
 | `No visible layer to send` | Only the reference layers are visible: paint on another layer. |
 | `Nothing to send` | Nothing is painted on a **visible** layer other than the reference layers. |
 | `Could not reach Painter on port …` | Painter is closed, or the plugin restarted on another port. Start a new session from Painter. |
-| `Live stopped` | A live preview failed: the reason is shown below the button. Fix it, then tick *Live* again. Your painting in Krita is not affected. |
+| `Live stopped` | A live preview failed: the reason is shown below the button. Fix it, then click *Live* again. Your painting in Krita is not affected. |
 | The Krita Paint Over layer is blurry after reopening the Painter project | The project was saved with a live preview, in 1K or 2K. Send again from Krita with Ctrl+S. |
 | `Painter is minimized` | Painter View panel: Windows does not draw a minimized window. Restore Painter; it can stay behind Krita. |
 | Painter's brush circle shows in the Painter View | Paint a first stroke with *Live*, or send once: the plugin then selects the *Krita Paint Over* layer, which has no brush. |

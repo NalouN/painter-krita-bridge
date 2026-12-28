@@ -13,7 +13,7 @@ Krita Bridge est un plugin gratuit et open source qui relie Substance 3D Painter
 Tu envoies ta texture (ou ta vue 3D) dans Krita, tu peins avec tes brosses habituelles, et Painter récupère le
 résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter et de recaler les textures à la main.
 
-- **Aperçu en direct**. Coche **Live** et Painter se met à jour après chaque trait, sans
+- **Aperçu en direct**. Active **Live** et Painter se met à jour après chaque trait, sans
   enregistrer. Tu peux même afficher la vue 3D de Painter dans Krita.
 - **Ou envoie quand tu es prêt.** Fais Ctrl+S dans Krita pour envoyer ta peinture en pleine résolution.
 - **Tes brosses et tes calques Krita habituels.** Tous les calques visibles sont envoyés, sauf les références.
@@ -26,6 +26,8 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 > une sélection grossière, et elle épouse l'objet en un clic.
 
 ![Démo du mode Live, avec des coups de pinceau simulés : un visage peint dans Krita apparaît trait par trait sur le modèle dans Substance 3D Painter](docs/images/demo.fr.gif)
+
+*Le guide UV reste visible ici pour mieux suivre la démo. Dans le plugin, il est masqué tant que **Live** est activé.*
 
 | Mode | Ce que ça fait | État |
 |---|---|---|
@@ -65,21 +67,25 @@ dans le zip : pas besoin de connexion. Tu peux ensuite supprimer le dossier déc
 
 ### UV Paint Over
 
+![Krita avec la texture du modèle ouverte, le panneau Krita Bridge à droite et la vue 3D de Painter en direct à gauche](docs/images/screenshot-uv.png)
+
+*La texture dans Krita, avec la vue 3D de Painter à côté (**Afficher la vue de Painter**). Le modèle de ces captures est l'exemple « Jade Toad » fourni avec Painter, avec une peinture de démonstration. L'interface y est en anglais ; elle est en français si Windows est en français.*
+
 1. Dans Painter, sélectionne le texture set, choisis le **Canal** (Base Color, Roughness ou Normal), puis clique sur **UV** dans *Peindre dans Krita*.
 2. Krita s'ouvre avec un calque `Paint 1` prêt à peindre. Ajoute autant de calques que tu veux : **tous les calques
    visibles sont envoyés**, sauf les références (`UV Guide` et `Base Color (Painter)`,
    `Roughness (Painter)` ou `Normal (Painter)`). Dans le groupe `PaintOver`, tout ce qui est visible est envoyé, quel que soit son nom.
-3. Coche **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins. Ou
+3. Clique sur **Live** dans le panneau de Krita pour voir chaque trait dans Painter pendant que tu peins. Ou
    fais **Ctrl+S**, ou clique sur **Envoyer vers Painter**, quand tu es prêt.
 4. Un fill layer **Krita Paint Over** apparaît en haut de la pile dans Painter. Chaque envoi le met à jour.
 
 **Live :** Painter se met à jour après chaque trait, sans enregistrer. C'est un
-aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. En vue 3D, le premier trait prend une ou deux secondes de plus. Décoche **Live** ou fais
+aperçu en 1K ou 2K, et le guide UV est masqué pendant ce temps. En vue 3D, le premier trait prend une ou deux secondes de plus. Reclique sur **Live** ou fais
 **Ctrl+S** pour envoyer la pleine résolution, toujours avant d'enregistrer et de fermer ton projet Painter. Fermer
-Krita avec **Live** coché le fait pour toi : le document est envoyé, et enregistré sans question
-(décoche *Sauvegarder automatiquement en quittant* pour que Krita demande). Si Krita
+Krita avec **Live** actif le fait pour toi : le document est envoyé, et enregistré sans question
+(décoche *Sauvegarder automatiquement en quittant* dans les réglages du panneau, derrière l'engrenage, pour que Krita demande). Si Krita
 saccade après chaque trait, relance une session avec une *Résolution* UV plus petite dans les réglages de Painter (2K
-ou 4K au lieu de 8K), ou choisis l'aperçu en 1K.
+ou 4K au lieu de 8K), ou choisis 1K dans *Taille de l'aperçu*, dans les réglages du panneau de Krita.
 
 **Vue Painter :** clique sur **Afficher la vue de Painter** dans le panneau de Krita pour voir la vue 3D
 de Painter en direct dans Krita. Painter peut rester caché derrière Krita, mais pas réduit dans la barre des tâches.
@@ -110,6 +116,14 @@ toujours ta peinture à Painter.
 Painter s'ouvre dans sa propre fenêtre quand un document s'ouvre dans Krita. Pose-la sur ton autre écran.
 
 ### 3D View Paint Over
+
+![La vue 3D du modèle peinte dans Krita, sur des calques séparés, avec le panneau Krita Bridge](docs/images/screenshot-krita.png)
+
+*1. La vue 3D capturée, peinte dans Krita.*
+
+![La même peinture sur le modèle dans Substance 3D Painter, dans son propre dossier en haut de la pile de calques, avec le panneau Krita Bridge à gauche](docs/images/screenshot-painter.png)
+
+*2. La peinture sur le modèle dans Painter, dans son propre dossier.*
 
 1. Dans Painter, cadre ton modèle dans la vue 3D, puis clique sur **Vue 3D** dans *Peindre dans Krita*. Le split 2D/3D
    marche aussi, et si la vue 3D est cachée, Painter l'affiche tout seul. Les petits texture sets passent quelques secondes en 4K pour une capture plus
@@ -148,15 +162,22 @@ retrouver le calque et ses réglages.
 
 ### Normal depuis la Base Color
 
+![La fenêtre Normal depuis la Base Color à côté du modèle dans Painter : les taches, les spirales et les écailles ont maintenant du relief](docs/images/screenshot-normal.png)
+
 1. Dans Painter, sélectionne le texture set et clique sur **Normal depuis la Base Color...**. Krita n'est pas nécessaire.
 2. Règle le relief en regardant l'aperçu :
-   - **Relief de la Base Color** : la profondeur des détails peints. Les détails clairs ressortent, les sombres se creusent
+   - **Préréglage** : un point de départ (subtil, bois, métal rayé, tissu). Ajuste ensuite les curseurs.
+   - **Intensité** : la profondeur des détails peints. Les détails clairs ressortent, les sombres se creusent
      (coche **Les détails sombres ressortent** pour l'inverse).
    - **Taille des détails** : seulement le grain et les rayures à gauche, aussi les formes plus larges à droite.
-   - **Relief des maps bakées** : fait ressortir les arêtes et creuse les cavités, d'après la Curvature et l'AO bakées.
+   - **Ignorer le bruit** : aplatit les petites variations de la Base Color. **Adoucir** : arrondit les bords des détails.
+   - **Arêtes** et **Creux** : font ressortir les arêtes et creusent les cavités, d'après la Curvature et l'AO bakées.
    - **Ignorer l'ombrage peint** : les ombres et lumières peintes d'après les maps bakées ne deviennent pas du relief.
    - **Aperçu en direct sur le modèle** : le relief se voit aussi dans Painter pendant le réglage. Tu peux tourner autour du modèle, la
-     fenêtre reste ouverte. L'aperçu est limité à 1K : le calque final est plus net.
+     fenêtre reste ouverte. Cet aperçu est limité à 1K : le calque final est plus net.
+
+   Dans la fenêtre, zoome avec la molette, glisse pour te déplacer, et glisse le point jaune pour déplacer la lumière. Garde **Avant**
+   enfoncé pour cacher le relief. Quand tu zoomes, la partie visible est calculée en pleine résolution.
 3. Clique sur **Créer le calque**, ou sur **Annuler** pour tout remettre comme avant. Un calque **Normal from Base Color** apparaît dans ta pile, dans le seul canal Normal. Reclique sur le
    bouton pour le modifier : la fenêtre s'ouvre avec les réglages de ce calque, même après avoir fermé le projet, et le même calque
    est mis à jour.
@@ -206,28 +227,32 @@ l'ignore toujours.
 | 7 | **Résolution** (UV) | Taille du document Krita. Choisis 2K ou 4K si Krita rame |
 | 8 | **Échelle** (vue 3D) | Taille du document Krita par rapport au viewport. À 2x ou plus, tu peins plus fin que l'écran |
 | 9 | **Texture (capture)** | Passe les texture sets plus petits en 4K le temps de la capture, pour une image plus nette. *Actuelle* n'y touche pas |
-| 10 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
-| 11 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille. **Nettoyer...** libère de la place |
-| 12 | **État et version** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons. Un **(!)** orange à côté de la version signale une mise à jour : clique dessus pour la télécharger |
-| 13 | **Réglages** (engrenage) | Affiche ou masque les réglages 7 à 11. Ceux par défaut conviennent à la plupart des projets |
+| 10 | **Projection (Ctrl+S)** | Taille maximale de l'image projetée sur le modèle. 4K ou 2K est plusieurs fois plus rapide, avec moins de détail si tu augmentes ensuite la résolution du texture set |
+| 11 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
+| 12 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille. **Nettoyer...** libère de la place |
+| 13 | **État et version** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons. Un **(!)** orange à côté de la version signale une mise à jour : clique dessus pour la télécharger |
+| 14 | **Réglages** (engrenage) | Affiche ou masque les réglages 7 à 12. Ceux par défaut conviennent à la plupart des projets |
 
 ### Dans Krita
 
 Le panneau s'adapte au document : UV à gauche, Normal au milieu, vue 3D à droite. Si tu l'as fermé, passe par
 *Settings > Dockers > Krita Bridge*.
 
-<img src="docs/images/panel-krita.fr.png" width="1086" alt="Le panneau Krita Bridge dans Krita, pour un document UV, un document Normal et pour un document vue 3D, avec des éléments numérotés">
+<img src="docs/images/panel-krita.fr.png" width="1142" alt="Le panneau Krita Bridge dans Krita, pour un document UV, un document Normal et pour un document vue 3D, avec des éléments numérotés">
 
 | | Élément | À quoi ça sert |
 |---|---|---|
 | 1 | **Document lié** | Le mode et, en UV, le texture set de Painter auquel ce document appartient |
 | 2 | **Envoyer vers Painter** | Envoie tout de suite tes calques visibles |
-| 3 | **Envoi auto avec Ctrl+S** | Chaque enregistrement envoie aussi ta peinture. Décoche pour enregistrer sans envoyer |
-| 4 | **Live** | Met Painter à jour après chaque trait, avec un aperçu en 1K ou 2K. **Sauvegarder automatiquement en quittant** : en Live, fermer Krita enregistre le document sans question |
-| 5 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
-| 6 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
-| 7 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |
-| 8 | **Sphère** (Normal) | Clique vers où la surface doit être tournée : ton pinceau prend la bonne couleur |
+| 3 | **Live** | Met Painter à jour après chaque trait, avec un aperçu réduit. Reclique pour l'arrêter et envoyer la pleine résolution |
+| 4 | **Afficher le guide UV / le maillage / le contrôle d'alignement** | Affiche ou masque les guides. Ils ne partent jamais vers Painter |
+| 5 | **Afficher la vue de Painter** | Ouvre ou ferme un second panneau avec la vue 3D de Painter, en direct |
+| 6 | **Envoi auto avec Ctrl+S** | Chaque enregistrement envoie aussi ta peinture. Décoche pour enregistrer sans envoyer |
+| 7 | **Taille de l'aperçu** | Taille de l'aperçu Live : 1K est plus rapide, 2K plus net |
+| 8 | **Sauvegarder automatiquement en quittant** | En Live, fermer Krita enregistre le document sans question |
+| 9 | **État** | Quand ta peinture a été envoyée pour la dernière fois, ou ce qui n'a pas marché |
+| 10 | **Réglages** (engrenage) | Affiche ou masque les réglages 6 à 8 |
+| 11 | **Sphère** (Normal) | Clique vers où la surface doit être tournée : ton pinceau prend la bonne couleur |
 
 ## Limites actuelles
 

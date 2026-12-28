@@ -73,17 +73,24 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Deux texture sets avec des réglages différents : chacun retrouve les siens, aussi après fermeture et réouverture du projet.
 - [ ] Avec une Base Color ombrée d'après les maps bakées, cocher « Ignorer l'ombrage peint » retire le faux relief.
 - [ ] Sans maps bakées : la fenêtre le signale, et le calque est créé quand même.
+- [ ] Zoomer dans l'aperçu : la partie visible devient nette après un instant, et ressemble au calque final (texture 4K).
+- [ ] Garder *Avant* enfoncé cache le relief dans la fenêtre et sur le modèle ; le relâcher le remet, aussi juste avant *Créer le calque*.
+- [ ] Taper un nombre puis Entrée change le relief sans fermer la fenêtre. *Réinitialiser* et les préréglages changent tous les curseurs.
+- [ ] Un calque créé avec la 0.5.0 se rouvre avec le même relief (Arêtes et Creux à l'ancienne valeur, bruit et adoucir à 0).
 
 ### Mode Live
-- [ ] Cocher Live masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
+- [ ] Activer Live (bouton turquoise) masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
 - [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.
 - [ ] Des traits rapides au stylet ne saccadent pas ; le dernier trait finit toujours par arriver.
 - [ ] Des hachures rapides, sans pause, mettent aussi Painter à jour entre deux traits (document 2K).
 - [ ] Après plus de 20 traits, le dossier de session garde 20 aperçus (`krita_live_<ms>`) et le calque reste intact.
 - [ ] Annuler, gommer et masquer un calque se voient aussi dans Painter.
 - [ ] L'outil Transformation n'est pas validé tout seul pendant qu'on l'utilise.
-- [ ] Décocher Live renvoie en pleine résolution et réaffiche le guide.
+- [ ] Recliquer sur Live renvoie en pleine résolution et réaffiche le guide.
 - [ ] Projet Painter enregistré pendant le Live puis rouvert : noter si l'aperçu est toujours là.
+- [ ] Deux calques peints ; annuler un trait du calque **non actif**, changer l'opacité d'un calque, peindre dans un masque, déplacer
+      un calque, changer de calque actif puis peindre : chaque changement apparaît dans Painter, comme après Ctrl+S.
+- [ ] Document 8K peint un peu partout : enchaîner des traits sans que Krita accroche.
 - [ ] Relever `live_timings.csv` (dossier de session) et les lignes « Live preview » du log Painter.
 
 ### Fermeture et reprise
@@ -95,7 +102,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Nettoyer, vieux documents : ils sont dans la Corbeille ; ceux des calques du projet sont gardés.
 - [ ] Live, un trait, puis fermer Krita : pas de question, le document est enregistré et Painter reçoit la pleine résolution.
 - [ ] Idem avec « Sauvegarder automatiquement en quittant » décochée : Painter reçoit la pleine résolution, Krita demande.
-- [ ] Live décoché, un trait, puis fermer Krita : Krita demande s'il faut enregistrer.
+- [ ] Live désactivé, un trait, puis fermer Krita : Krita demande s'il faut enregistrer.
 - [ ] Idem en fermant seulement l'onglet du document, puis avec Painter fermé (message).
 - [ ] UV Paint Over avec un document enregistré : proposition de le rouvrir ; un trait envoyé met à jour le même calque.
 - [ ] Fermer Krita sans enregistrer, puis UV Paint Over > Retrouver mes traits : ils sont dans un calque, et un nouveau
@@ -133,6 +140,8 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 
 ### Mode vue 3D
 - [ ] La capture correspond au viewport (pas de barre d'outils, bonne taille).
+- [ ] Mettre une autre fenêtre devant Painter pendant l'attente : elle n'apparaît pas dans la capture. Avec la vue 3D détachée aussi.
+      Réduire Painter pendant l'attente : message d'erreur, et les texture sets retrouvent leur résolution.
 - [ ] Split 2D/3D, puis vues inversées (*Swap 3D/2D*) : seule la vue 3D est capturée, la disposition ne change pas, le contrôle
       d'alignement colle, y compris en perspective avec une vue 3D plus haute que large.
 - [ ] 2D seule : Painter passe en 3D seule, puis capture. Avec « Texture (capture) » en 4K et en « Actuelle ».
@@ -144,6 +153,7 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
       dans Painter à l'envoi suivant.
 - [ ] Le retour crée un **Krita View Paint Over** par texture set touché.
 - [ ] Après l'envoi, « Reçu, projection sur le modèle... » s'affiche et on peut tourner la vue de Painter pendant le calcul.
+- [ ] « Projection (Ctrl+S) » en 8K, 4K puis 2K : la peinture tombe au même endroit, et le log (`Full send`) est de plus en plus court.
 - [ ] Les faces cachées ou de dos ne reçoivent rien ; pas de débordement visible sur les bords d'îlots.
 
 - [ ] Live : chaque trait apparaît sur le modèle (premier trait : 1 à 2 s de plus), à la même place qu'après Ctrl+S. Essayer 1K et 2K.
@@ -181,6 +191,10 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
       peinture reste intacte. À l'ouverture d'une vue 3D, seul le contrôle d'alignement est décoché.
 - [ ] En passant d'un document à l'autre, chacun retrouve son dernier état ; un document ordinaire affiche
       « Pas de session ».
+- [ ] L'engrenage affiche ou masque les réglages, et leur état est gardé après un redémarrage de Krita.
+- [ ] Rétrécir le panneau : les textes longs finissent par « … ». Le raccourcir : il défile, l'état et l'engrenage restent
+      visibles. Détaché, il prend la hauteur de son contenu, aussi en ouvrant les réglages.
+- [ ] Changer le thème de Krita (clair, sombre) recolore les textes, boutons et icônes du panneau.
 
 ### Mise à jour
 - [ ] Le bas du panneau Painter affiche la version, sans (!) si elle est à jour.

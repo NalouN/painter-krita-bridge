@@ -15,13 +15,13 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog
 
 import substance_painter as sp
 
-from . import blend_modes, obj_uv, ora, orbit, storage
+from . import blend_modes, fast_png, obj_uv, ora, orbit, storage, window_capture
 from .texts import tr
 from .uv_paintover import (CAPTURE_NAME, CHANNELS, DEFAULT_CHANNEL, FIX_LIVE_SIZE, FIX_SIZE, BridgeError, MAX_LAYERS,
                            PAINT_GROUP_NAME, _empty_image, _export_channel, _export_mesh_obj, _png_bytes,
                            apply_or_defer, base_layer_name, check_ready, checked_image, color_fixes, delete_empty_group,
                            fix_size, import_preview, layer_exists, layer_identity, load_numpy, message_layers,
-                           new_session, open_in_krita, prepare_texture, qimage_to_rgba, reopen_document, run_send,
+                           new_session, open_in_krita, prepare_pixels, prepare_texture, qimage_to_rgba, reopen_document, run_send,
                            safe_name, save_png, sent_paint, session_channel, session_for_message, update_layers)
 
 LAYER_NAME = "Krita View Paint Over"
@@ -43,13 +43,16 @@ VIEW_NOT_SHOWN = tr("Painter's 3D view could not be shown. Go back to the painti
                     "layout menu above Painter's view (F2), then try again.")
 
 MAX_PROJECTION_SIZE = 8192
+PROJECTION_SIZES = (MAX_PROJECTION_SIZE, 4096, 2048)
 MAX_DOCUMENT_SIZE = 8192  # plus grand côté du document Krita en vue 3D
 VIEW_SCALES = [(tr("1x (screen)"), 1), ("2x", 2), ("3x", 3), ("4x", 4)]
 DEFAULT_VIEW_SCALE = 2
 LIVE_SIZES = (1024, 2048)  # plus grand côté d'une texture projetée en Live, selon la taille de l'aperçu
+LIVE_FAST_LAYERS = 12  # projections gardées pour ne refaire que ce qui change, tous texture sets compris (80 Mo chacune)
 LIVE_KEPT = 20  # aperçus projetés gardés sur le disque
 
 _mesh_cache = {}
+_live_bands = {}  # bandes de PNG déjà compressées pour ce document (voir fast_png)
 _live_maps = {}  # projections préparées du dernier document en Live : {(session, largeur, hauteur): [ProjectionMap]}
 
 
@@ -68,6 +71,15 @@ def projection_scale():
         return max(1.0, float(QSettings("KritaBridge", "SubstancePainter").value("projection_scale", 2)))
     except (TypeError, ValueError):
         return 2.0
+
+
+def projection_limit():
+    """Taille maximale d'une projection (réglage « Projection » du panneau)."""
+    try:
+        size = int(QSettings("KritaBridge", "SubstancePainter").value("projection_limit", MAX_PROJECTION_SIZE))
+    except (TypeError, ValueError):
+        return MAX_PROJECTION_SIZE
+    return size if size in PROJECTION_SIZES else MAX_PROJECTION_SIZE
 
 
 # --------------------------------------------------------------------------- capture
@@ -362,15 +374,21 @@ def find_viewport_rect():
     return candidates[0][2], candidates[0][3], log
 
 
+def _window_area(rect):
+    """``(HWND, [x, y, largeur, hauteur])`` : la fenêtre de Painter qui contient ``rect`` (zone de la vue 3D), et cette
+    zone en pixels depuis le coin intérieur de la fenêtre."""
+    window = _detached_view() or sp.ui.get_main_window()
+    ratio = window.devicePixelRatioF()
+    local = rect.translated(-window.mapToGlobal(QPoint(0, 0)))
+    return int(window.winId()), [round(v * ratio) for v in local.getRect()]
+
+
 def locate_view(_message):
     """Callback du serveur TCP pour ``action == "locate_view"`` : où Krita peut photographier la vue 3D.
 
     JSON ``{"window": HWND, "area": [x, y, largeur, hauteur]}``, en pixels depuis le coin intérieur de la fenêtre."""
-    window = _detached_view() or sp.ui.get_main_window()
-    rect = find_viewport_rect()[0].translated(-window.mapToGlobal(QPoint(0, 0)))
-    ratio = window.devicePixelRatioF()
-    return json.dumps({"window": int(window.winId()),
-                       "area": [round(v * ratio) for v in rect.getRect()]})
+    window, area = _window_area(find_viewport_rect()[0])
+    return json.dumps({"window": window, "area": area})
 
 
 def _numbers(message, key, count, limit):
@@ -463,18 +481,24 @@ def _strip_toolbars(central, rect):
 
 
 def capture_rect(rect):
-    """Capture une zone de l'écran (fonctionne aussi pour un rendu Vulkan / OpenGL)."""
-    screen = QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()
-    geo = screen.geometry()
-    pixmap = screen.grabWindow(0, rect.x() - geo.x(), rect.y() - geo.y(), rect.width(), rect.height())
-    image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-    if image.isNull() or image.width() == 0:
+    """Photographie la vue 3D dans la fenêtre de Painter (fonctionne aussi pour un rendu Vulkan / OpenGL).
+
+    Jamais l'écran, même en cas d'échec : une autre fenêtre passée devant Painter (navigateur, messages...) se
+    retrouverait dans le document."""
+    window, area = _window_area(rect)
+    if window_capture.is_minimized(window):
+        raise BridgeError(tr("Painter is minimized. Show its window, then try again: it can stay behind other windows."))
+    grabbed = window_capture.grab(window, area, area[2], area[3])
+    if grabbed is None:
         raise BridgeError(tr("Could not capture the 3D view."))
+    pixels, width, height = grabbed
+    image = QImage(pixels, width, height, width * 4, QImage.Format.Format_RGB32).convertToFormat(
+        QImage.Format.Format_ARGB32)  # une copie : ``pixels`` est libéré ensuite
     expected = rect.width() / float(rect.height())
     got = image.width() / float(image.height())
     if abs(got - expected) > 0.01 * expected:
         sp.logging.warning("[Krita Bridge] Truncated capture ({}x{} instead of {}x{} logical): does the 3D "
-                           "view extend past the screen?".format(
+                           "view extend past the window?".format(
                                image.width(), image.height(), rect.width(), rect.height()))
     return image
 
@@ -1088,9 +1112,9 @@ def _painter_modes(session, layers):
     return unknown
 
 
-def _project(session, layers, factor, check):
+def _project(session, layers, factor, limit, check):
     """Projette chaque calque de ``layers`` (voir ``_message_layers``) sur les texture sets, et écrit les
-    images à importer. ``factor`` : voir ``projection_scale``. Renvoie ((images, tailles idéales, modes inconnus),
+    images à importer. ``factor``, ``limit`` : voir ``projection_scale`` et ``projection_limit``. Renvoie ((images, tailles idéales, modes inconnus),
     avertissement pour le log).
 
     Sans l'API de Painter : tourne dans un thread. ``check()`` l'interrompt si le résultat ne sert plus."""
@@ -1118,21 +1142,18 @@ def _project(session, layers, factor, check):
             needed = reproject.required_scale(mesh, cam, pc, paint, target["materials"],
                                               target["width"], target["height"])
             scale = _pow2_at_least(max(factor, needed))
-            proj_w = min(int(target["width"] * scale), MAX_PROJECTION_SIZE)
-            proj_h = min(int(target["height"] * scale), MAX_PROJECTION_SIZE)
+            largest = max(limit, target["width"], target["height"])  # jamais moins fin que le texture set
+            proj_w = min(int(target["width"] * scale), largest)
+            proj_h = min(int(target["height"] * scale), largest)
             out = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, target["materials"],
                                             proj_w, proj_h, radius, zbuf_cam=zcam, check=check)
             if not out[..., 3].any():
                 continue
-            uv_path = os.path.join(session_dir, "projected_{}_{}.png".format(
-                safe_name(target["texture_set"]), index))
-            save_png(_rgba_to_qimage(out), uv_path)
-            images = prepare_texture(session_id, target["texture_set"], proj_w, proj_h, uv_path,
-                                     blend_mode=layer["blend"], file_suffix="_{}".format(index),
-                                     channel_id=session_channel(session))
+            images = prepare_pixels(session_id, target["texture_set"], out, layer["blend"], "_{}".format(index),
+                                    session_channel(session))
             projected.setdefault(t_index, []).append((dict(layer, width=proj_w), images))
             ideals[t_index] = max(ideals.get(t_index, 0), min(
-                _pow2_at_least(target["width"] * needed), MAX_PROJECTION_SIZE))
+                _pow2_at_least(target["width"] * needed), largest))
     if painted and not projected:
         raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
     if not painted:  # tout a été effacé ou masqué : garder les calques de Painter, vides
@@ -1227,8 +1248,8 @@ def handle_return(message, done):
     session = session_for_message(message, "view")
     layers = _message_layers(message, session)
     _prepare_session(session, layers)
-    factor = projection_scale()
-    run_send(message, session, lambda check: _project(session, layers, factor, check),
+    factor, limit = projection_scale(), projection_limit()
+    run_send(message, session, lambda check: _project(session, layers, factor, limit, check),
              lambda result: apply_or_defer(session, lambda: _apply(session, result)), done)
 
 
@@ -1252,7 +1273,8 @@ def _projection_maps(session, width, height, check):
         mesh, cam, zbuf, zcam, pc, radius = _scene(session, width, height)
         maps = [reproject.ProjectionMap(mesh, cam, zbuf, pc, target["materials"], *fix_size(
             target["width"], target["height"], limit), radius, zcam, check) for target in session["targets"]]
-        _live_maps.clear()  # un seul document à la fois : plusieurs dizaines de Mo
+        _live_maps.clear()  # un seul document à la fois : plusieurs centaines de Mo
+        _live_bands.clear()
         _live_maps[key] = maps
     return _live_maps[key]
 
@@ -1285,13 +1307,16 @@ def _project_live(session, layers, check):
             check()
             if paint.shape[:2] != projection.screen[::-1]:
                 raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
-            out = projection.project(paint)
+            fast = index < max(1, LIVE_FAST_LAYERS // len(maps))
+            out = projection.project(paint, key=index if fast else None)
             if not out[..., 3].any():
                 continue
             height, width = out.shape[:2]
             paths = [os.path.join(session_dir, "{}_{}_{}{}.png".format(stamp, t_index, index, end)) for end in ("", "_mask")]
-            save_png(QImage(out[..., :3].tobytes(), width, height, width * 3, QImage.Format.Format_RGB888), paths[0])
-            save_png(QImage(out[..., 3].tobytes(), width, height, width, QImage.Format.Format_Grayscale8), paths[1])
+            for path, pixels, channels in ((paths[0], out[..., :3], 3), (paths[1], out[..., 3], 1)):
+                with open(path, "wb") as f:
+                    f.write(fast_png.encode(pixels.tobytes(), width, height, width * channels, channels,
+                                            _live_bands.setdefault((t_index, index, channels), {}) if fast else None))
             items.append((layer, *paths))
         if items:
             fixes, warning = _match_krita(session, target, items, FIX_LIVE_SIZE,

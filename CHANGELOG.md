@@ -4,6 +4,32 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-28
+
+### Changed
+- New Krita panel, with the same look as the Painter panel: blocks, icons and a colored *Send to Painter* button. *Live* is now a button
+  next to it, and *Send automatically with Ctrl+S*, *Preview size* and *Save automatically when closing* open with the gear at the bottom.
+  The panel follows light and dark Krita themes.
+- The Krita panel can be made much narrower and shorter: long texts are cut with "...", and the panel scrolls when it lacks height.
+  As a floating window, it takes the height of its content.
+- *Normal from Base Color*: new window. Zoom and move in the preview (sharp in full resolution), move the light, look at the normal map or
+  the Base Color, and hold *Before* to compare. The window can be resized, values can be typed, and there are presets and a *Reset* button.
+  *Ignore the noise* and *Soften* give a cleaner relief, and edges and cavities have their own sliders. Existing layers keep their relief.
+- *Live* is faster: after a stroke, only what changed is read, computed and projected. The larger the document and the more you have
+  painted, the bigger the difference, in UV and in the 3D view. Krita is also blocked for a shorter time, and layers with blending
+  modes no longer block Painter while their colors are matched.
+
+- *3D view*: Ctrl+S reaches Painter much faster. In our test (a 1K texture set projected in 8K), Painter prepared the images in 6 seconds
+  instead of 32, with the same result.
+- *3D view*: new *Projection (Ctrl+S)* setting in Painter. Choose 4K or 2K for even faster sends, with less detail kept for larger exports.
+- *UV*: Painter imports the images from Krita as they are when their size already matches, about 0.4 seconds faster in 4K.
+
+### Fixed
+- *3D view*: when two painted parts share the same UVs, Ctrl+S could mix their colors in patches. One color now wins, as in *Live*.
+- *3D view*: a very small stroke at the edge of a polygon could show in *Live* and be missing after Ctrl+S.
+- *3D view*: another window in front of Painter (a browser, a chat...) could end up in the capture sent to Krita. The plugin now captures
+  Painter's own window, so you can switch to another app while you wait.
+
 ## 0.5.0 - 2026-12-28
 
 ### Added

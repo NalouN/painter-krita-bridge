@@ -15,7 +15,7 @@ import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLineF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen
 
 import substance_painter as sp
 
@@ -742,6 +742,12 @@ def fix_size(width, height, limit):
     return max(1, int(width * scale)), max(1, int(height * scale))
 
 
+def _needs_match(session, layers):
+    """Vrai si ``_match_krita`` a quelque chose à calculer."""
+    channel = CHANNELS[session_channel(session)]
+    return "krita" in layers[0][2] and len(layers) <= MAX_LAYERS - 2 and not channel.gray and not channel.normal
+
+
 def _match_krita(session, layers, limit):
     """Ajoute à ``layers`` (voir ``_uv_message``) les calques de ``color_fixes``, seulement s'il y a des modes de fusion.
     Calculé à ``limit`` pixels au plus.
@@ -751,8 +757,7 @@ def _match_krita(session, layers, limit):
     correction. N'utilise pas l'API de Painter : peut tourner dans un thread.
 
     Canal de données (Roughness, Normal) : aucune correction, Painter mélange les valeurs brutes comme Krita."""
-    channel = CHANNELS[session_channel(session)]
-    if "krita" not in layers[0][2] or len(layers) > MAX_LAYERS - 2 or channel.gray or channel.normal:
+    if not _needs_match(session, layers):
         return layers, ""
     try:
         size = fix_size(session["width"], session["height"], limit)
@@ -970,6 +975,45 @@ def delete_layers(layer_keys):
     sp.project.Metadata(METADATA_CONTEXT).set("layers", layers)
 
 
+def _same_png(image_path, mask_path, width, height, gray):
+    """Vrai si ces deux images peuvent être importées telles quelles : bonne taille, couleur sans alpha, masque gris."""
+    formats = (QImage.Format.Format_Grayscale8,) if gray else (QImage.Format.Format_RGB32, QImage.Format.Format_RGB888)
+    for path, allowed in ((image_path, formats), (mask_path, (QImage.Format.Format_Grayscale8,))):
+        reader = QImageReader(path)  # ne lit que l'en-tête
+        size = reader.size()
+        if (bytes(reader.format().data()) != b"png" or (size.width(), size.height()) != (width, height)
+                or reader.imageFormat() not in allowed):
+            return False
+    return True
+
+
+def _return_paths(session_id, texture_set_name, file_suffix):
+    """(chemins de la couleur et du masque à importer, horodatage)."""
+    now = time.time()
+    stamp = "{}{:03d}{}".format(time.strftime("%H%M%S", time.localtime(now)), int(now * 1000) % 1000, file_suffix)
+    return [os.path.join(storage.session_dir(session_id), "return_{}_{}_{}.png".format(
+        kind, safe_name(texture_set_name), stamp)) for kind in ("color", "mask")], stamp
+
+
+def _save_both(images, paths):
+    """Écrit la couleur et le masque en même temps : compresser un PNG 8K prend une seconde."""
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        list(pool.map(save_png, images, paths))
+
+
+def prepare_pixels(session_id, texture_set_name, rgba, blend_mode, file_suffix, channel_id):
+    """Comme ``prepare_texture``, à partir d'une image numpy (H, W, 4) uint8 déjà à la bonne taille."""
+    height, width = rgba.shape[:2]
+    paths, stamp = _return_paths(session_id, texture_set_name, file_suffix)
+    color_bytes, mask_bytes = rgba[..., :3].tobytes(), rgba[..., 3].tobytes()  # gardés : QImage ne les copie pas
+    color = QImage(color_bytes, width, height, width * 3, QImage.Format.Format_RGB888)
+    if CHANNELS[channel_id].gray:
+        color = color.convertToFormat(QImage.Format.Format_Grayscale8)
+    _save_both((color, QImage(mask_bytes, width, height, width, QImage.Format.Format_Grayscale8)), paths)
+    return {"color": paths[0], "mask": paths[1], "stamp": stamp,
+            "digest": storage.digest(paths, width, height, blend_mode, channel_id)}
+
+
 def prepare_texture(session_id, texture_set_name, width, height, image_path, mask_path=None, blend_mode="Normal",
                     file_suffix="", channel_id=DEFAULT_CHANNEL):
     """Écrit la couleur et le masque à importer. Sans l'API de Painter : peut tourner dans un thread.
@@ -977,16 +1021,15 @@ def prepare_texture(session_id, texture_set_name, width, height, image_path, mas
     ``blend_mode`` : nom d'un ``BlendingMode`` de Painter. ``file_suffix`` distingue les images de plusieurs calques
     envoyés au même moment."""
     digest = storage.digest(filter(None, (image_path, mask_path)), width, height, blend_mode, channel_id)
-    session_dir = storage.session_dir(session_id)
-    now = time.time()
-    stamp = "{}{:03d}{}".format(time.strftime("%H%M%S", time.localtime(now)), int(now * 1000) % 1000, file_suffix)
-    color, mask = _split_color_and_mask(image_path, width, height, mask_path)
-    if CHANNELS[channel_id].gray:  # de la couleur peinte par erreur devient du gris
-        color = color.convertToFormat(QImage.Format.Format_Grayscale8)
-    paths = [os.path.join(session_dir, "return_{}_{}_{}.png".format(kind, safe_name(texture_set_name), stamp))
-             for kind in ("color", "mask")]
-    save_png(color, paths[0])
-    save_png(mask, paths[1])
+    paths, stamp = _return_paths(session_id, texture_set_name, file_suffix)
+    if mask_path and _same_png(image_path, mask_path, width, height, CHANNELS[channel_id].gray):
+        for source, path in zip((image_path, mask_path), paths):
+            shutil.copyfile(source, path)
+    else:
+        color, mask = _split_color_and_mask(image_path, width, height, mask_path)
+        if CHANNELS[channel_id].gray:  # de la couleur peinte par erreur devient du gris
+            color = color.convertToFormat(QImage.Format.Format_Grayscale8)
+        _save_both((color, mask), paths)
     return {"color": paths[0], "mask": paths[1], "stamp": stamp, "digest": digest}
 
 
@@ -1293,22 +1336,25 @@ def _apply_pending(session_id):
 
 # --------------------------------------------------------------------------- mode Live
 
-def handle_live(message):
-    """Callback du serveur TCP pour ``action == "live_uv_paintover"`` : aperçu réduit, après chaque trait."""
+def handle_live(message, done):
+    """Callback du serveur TCP pour ``action == "live_uv_paintover"`` : aperçu réduit, après chaque trait.
+    ``done`` : voir ``run_send``."""
     session = session_for_message(message, "uv")
     checked_image(message.get("mask"), session)  # obligatoire pour un aperçu
     layers, note = _uv_message(message, session)
+    if _needs_match(session, layers):  # long : dans un thread
+        run_send(message, session, lambda _check: _match_krita(session, layers, FIX_LIVE_SIZE),
+                 lambda matched: apply_or_defer(session, lambda: _apply_live(session, matched)) + note, done,
+                 "Live preview")
+        return
     _latest[session["session_id"]] = message
-    return apply_or_defer(session, lambda: _apply_live(session, layers)) + note
+    done(apply_or_defer(session, lambda: _apply_live(session, layers)) + note, None)
 
 
 def _apply_live(session, layers):
     """Importe les images telles quelles, comme ressources de session : elles n'alourdissent pas le
     projet. L'envoi normal (Ctrl+S ou fin du Live) les remplace par des ressources du projet."""
     start = time.perf_counter()
-    layers, warning = _match_krita(session, layers, FIX_LIVE_SIZE)
-    if warning:
-        sp.logging.warning("[Krita Bridge] " + warning)
     items = [(item, import_preview(image_path, mask_path)) for image_path, mask_path, item in layers]
     imported = time.perf_counter()
     _apply(session, items)

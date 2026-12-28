@@ -48,6 +48,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Ce filtre cache la Roughness que tu as peinte dans Krita` | *Roughness depuis la Base Color* a été créé au-dessus de ta Roughness peinte. Dans la pile de calques, glisse au-dessus le dossier Krita qui contient ta Roughness. |
 | La Roughness ne suit pas une partie de la Base Color | *Roughness depuis la Base Color* ne voit que les calques en dessous. Descends les autres sous lui dans la pile. |
 | `Le projet Painter a été fermé ou changé entre-temps` | La normal n'a pas été créée. Rouvre le projet, puis reclique sur *Normal depuis la Base Color...*. |
+| `L'aperçu n'a pas pu être calculé` / `L'aperçu sur le modèle s'est arrêté` | *Normal depuis la Base Color* : souvent un manque de mémoire, ou un calque que Painter n'a pas pu modifier. Tu peux quand même créer le calque. Pour le modèle, recoche *Aperçu en direct sur le modèle*. Si ça revient, ferme la fenêtre et reclique sur le bouton. |
 | Le relief paraît inversé (les bosses ressemblent à des creux) | *Normal depuis la Base Color* : coche *Les détails sombres ressortent*. Normal peinte : le vert est tourné vers le haut, choisis tes couleurs sur la sphère du panneau Krita. |
 | `Le texture set … n'a pas de canal Base Color` / `Roughness` / `Normal` | Ajoute ce canal au texture set (*Texture Set Settings*), ou choisis un autre *Canal* dans le panneau. |
 | `Aucun texture set n'a de canal Roughness` | Vue 3D : ajoute le canal à au moins un texture set (*Texture Set Settings*), ou choisis Base Color dans le panneau. |
@@ -74,6 +75,7 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Painter ne peut pas appliquer ce mode de fusion` | UV : Painter n'a pas ce mode (ou c'est un mode de couleur en Roughness, ou un mode autre que Normal et *Combine Normal* dans le canal Normal), il a donc reçu la peinture mélangée à la texture sur laquelle elle a été peinte. Pour qu'elle suive tes changements dans Painter, choisis un mode courant : Multiply, Screen, Overlay... |
 | `Liste de calques invalide` | Plus de 64 calques avec mode de fusion : fusionnes-en dans Krita. |
 | Log : `Colors not matched to Krita` | Les calques avec mode de fusion ont été envoyés sans correction des couleurs. Vue 3D : si la Base Color d'origine manque, supprime les calques *Krita View Paint Over* dans Painter, puis renvoie. |
+| `Painter est réduit` | La vue 3D ne peut pas être capturée quand Painter est réduit. Affiche sa fenêtre et reclique : elle peut rester derrière d'autres fenêtres. |
 | `Une capture est déjà en cours.` | Attends la fin de la capture précédente (statut « Texture en haute résolution… »). |
 | Log : `The exported OBJ does not match the scene bounding box` | Les axes de l'OBJ et de la scène diffèrent : la projection risque d'être décalée. Signale-le avec le log. |
 
@@ -81,12 +83,12 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 
 | Message | Cause / solution |
 |---|---|
-| `Ce document ne vient pas de Painter` | Pars de Painter avec un bouton *Paint Over*. Si c'est un document de session, laisse-le à côté de son `session.json`. |
+| `Ce document ne vient pas de Painter` | Dans Painter, clique sur *UV* ou *Vue 3D* dans le panneau Krita Bridge. Si c'est un document de session, laisse-le à côté de son `session.json`. |
 | `Ce document n'a pas été ouvert depuis Substance Painter` | Le document n'est pas à côté de son `session.json`. N'utilise pas « Enregistrer sous » ailleurs. |
 | `Le document doit rester en RGBA 8 bits` | *Image > Convert Image Color Space* > RGB/Alpha, 8 bits entiers. |
 | `Aucun calque visible à envoyer` | Seuls les calques de référence sont visibles : peins sur un autre calque, dans `PaintOver` ou ailleurs. |
 | `Impossible de joindre Painter sur le port …` | Painter est fermé, ou le plugin a été rechargé sur un autre port. Relance une session depuis Painter. |
-| `Live arrêté` | Un aperçu live a échoué : la raison s'affiche sous le bouton. Corrige-la, puis recoche *Live*. Ta peinture dans Krita n'est pas touchée. |
+| `Live arrêté` | Un aperçu live a échoué : la raison s'affiche sous le bouton. Corrige-la, puis reclique sur *Live*. Ta peinture dans Krita n'est pas touchée. |
 | Le calque Krita Paint Over est flou en rouvrant le projet Painter | Le projet a été enregistré avec un aperçu live, en 1K ou 2K. Renvoie depuis Krita avec Ctrl+S. |
 | `Painter est réduit dans la barre des tâches` | Panneau Vue Painter : Windows ne dessine pas une fenêtre réduite. Rouvre Painter ; il peut rester derrière Krita. |
 | Le rond du pinceau de Painter apparaît dans la Vue Painter | Fais un premier trait avec *Live*, ou un premier envoi : le plugin sélectionne alors le calque *Krita Paint Over*, qui n'a pas de pinceau. |
