@@ -28,6 +28,7 @@ SENDS_BETWEEN_HINTS = 10  # rappel sur la taille du projet
 PAINT_GROUP_NAME = "PaintOver"
 LAYER_NAME = "Krita Paint Over"
 FIX_SIZE, FIX_LIVE_SIZE = 2048, 1024  # taille de calcul de la correction des couleurs (envoi normal, Live)
+MIRROR = "~mirror"  # après l'identifiant de session, dans la clé des calques posés par « Appliquer un miroir »
 MAX_LAYERS = 64  # calques ayant un mode de fusion dans un message
 OPEN_MARKER = "krita_open.txt"  # gardé ouvert par le plugin Krita tant que le document l'est
 CAPTURE_NAME = "capture.png"  # vue 3D : image de départ, pour reconstruire le document
@@ -632,6 +633,11 @@ def session_channel(session):
     return channel_id if channel_id in CHANNELS else DEFAULT_CHANNEL
 
 
+def layers_id(session):
+    """Début de la clé des calques d'une session. Son miroir a les siens : les deux se mettent à jour séparément."""
+    return session["session_id"] + (MIRROR if session.get("mirror") else "")
+
+
 def message_layers(message):
     """Liste ``layers`` d'un message, dont la forme est contrôlée (pas les chemins). Vide si absente."""
     raw = message.get("layers") or []
@@ -1171,8 +1177,12 @@ def _group_position(layer_key, layers, stack, channel):
         if any(key.split("#")[0] == group_key and _find_node(entry.get("layer")) is not None
                for key, entry in layers.items()):
             return root
-        group = sp.layerstack.insert_group(_new_group_position(stack, channel))
-        group.set_name(storage.group_name(session_of_layer(layer_key), "/" in layer_key))
+        mirror = MIRROR + "/" in group_key
+        # Un miroir va sous la peinture d'origine : elle reste visible là où les deux se touchent.
+        original = _find_node(groups.get(group_key.replace(MIRROR, "", 1))) if mirror else None
+        group = sp.layerstack.insert_group(_new_group_position(stack, channel) if original is None else
+                                           sp.layerstack.InsertPosition.below_node(original))
+        group.set_name(storage.group_name(session_of_layer(layer_key), "/" in layer_key, mirror))
         groups[group_key] = int(group.uid())
         metadata.set("groups", groups)
     # Un dossier est en Normal par défaut (NormalMapDetail dans le canal Normal) : les modes de ses calques n'agiraient
@@ -1268,7 +1278,7 @@ def run_send(message, session, prepare, apply, done, label="Full send"):
 
     ``prepare`` renvoie (résultat, avertissement pour le log) et ne doit pas utiliser l'API de Painter. ``check()`` arrête
     un long calcul devenu inutile."""
-    session_id = session["session_id"]
+    session_id = layers_id(session)
     _latest[session_id] = message
     start = time.perf_counter()
 
@@ -1302,7 +1312,7 @@ def run_send(message, session, prepare, apply, done, label="Full send"):
 def apply_or_defer(session, apply):
     """Exécute ``apply()``, tout de suite ou dès que Painter est libre. Renvoie le message pour Krita : celui que renvoie
     ``apply``, sinon une réussite."""
-    session_id = session["session_id"]
+    session_id = layers_id(session)
     if sp.project.is_busy():
         _pending[session_id] = apply
         deferred_sends.append(session_id)

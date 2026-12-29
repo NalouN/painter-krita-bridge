@@ -464,6 +464,59 @@ FRENCH = {
         "Créer le calque",
     "UDIMs are not supported by the normal generator yet.":
         "Le générateur de normal ne gère pas encore les UDIM.",
+    "Apply a mirror...":
+        "Appliquer un miroir...",
+    "Copies a 3D view paint-over, or a whole folder of them, to the other side of the model.\n"
+    "Choose it in the list. Click again after new strokes to update the other side.":
+        "Recopie un paint over de la vue 3D, ou tout un dossier, de l'autre côté du modèle.\n"
+        "Choisis-le dans la liste. Reclique après de nouveaux traits pour mettre l'autre côté à jour.",
+    "Which paint-over do you want on the other side?":
+        "Quel paint over veux-tu de l'autre côté ?",
+    "Only the {} most recent are listed.":
+        "Seuls les {} plus récents sont affichés.",
+    "Automatic":
+        "Automatique",
+    "Direction":
+        "Direction",
+    "Automatic finds the direction in which both sides of the model look the same.\n"
+    "Choose X, Y or Z if the paint lands on the wrong side.":
+        "Automatique cherche dans quelle direction les deux côtés du modèle se ressemblent.\n"
+        "Choisis X, Y ou Z si la peinture arrive du mauvais côté.",
+    "{} - update the mirror":
+        "{} – mettre à jour le miroir",
+    "Projecting onto the other side...":
+        "Projection de l'autre côté...",
+    "{} ({} paint-overs)":
+        "{} ({} paint over)",
+    "Projecting onto the other side... ({}/{})":
+        "Projection de l'autre côté... ({}/{})",
+    "Mirror applied to {} of {} paint-overs":
+        "Miroir appliqué à {} paint over sur {}",
+    "Mirror ready, waiting for Painter...":
+        "Miroir prêt, en attente de Painter...",
+    "The mirror is now empty":
+        "Le miroir est maintenant vide",
+    "There is no paint to add on the other side anymore.":
+        "Il n'y a plus de peinture à ajouter de l'autre côté.",
+    "Nothing is painted in this paint-over.":
+        "Rien n'est peint dans ce paint over.",
+    "Mirror applied (direction {})":
+        "Miroir appliqué (direction {})",
+    "Both sides of the model are not quite the same: check the result. If the paint landed in the wrong place, apply the "
+    "mirror again with another direction.":
+        "Les deux côtés du modèle ne sont pas tout à fait pareils : vérifie le résultat. Si la peinture est au mauvais "
+        "endroit, réapplique le miroir avec une autre direction.",
+    "There is no 3D view paint-over in this project yet. Click '3D view', paint in Krita and send it to Painter first.":
+        "Ce projet n'a pas encore de paint over de la vue 3D. Clique d'abord sur « Vue 3D », peins dans Krita et envoie vers "
+        "Painter.",
+    "The image of this paint-over was removed by the cleanup. Reopen it with '3D view', press Ctrl+S in Krita, then try "
+    "again.":
+        "L'image de ce paint over a été supprimée par le nettoyage. Rouvre-le avec « Vue 3D », fais Ctrl+S dans Krita, puis "
+        "réessaie.",
+    "There is nothing to add on the other side: the paint is already there (both sides share the same UVs), or the model "
+    "has no matching surface. Try another direction.":
+        "Il n'y a rien à ajouter de l'autre côté : la peinture y est déjà (les deux côtés ont les mêmes UV), ou le modèle n'a "
+        "pas de surface en face. Essaie une autre direction.",
     "The Painter project was closed or changed in the meantime.":
         "Le projet Painter a été fermé ou changé entre-temps.",
 }

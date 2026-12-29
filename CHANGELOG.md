@@ -4,6 +4,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-29
+
+### Added
+- *Apply a mirror*, in Painter: choose a 3D view paint-over by its date, and it is copied to the other side of the model, in its own folder.
+  Choose one of your own folders to mirror all the paint-overs inside it at once. The direction is found automatically. Both sides do not need the same UVs or polygons.
+
 ## 0.6.0 - 2026-12-28
 
 ### Changed

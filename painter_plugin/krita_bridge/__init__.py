@@ -4,6 +4,7 @@ Ajoute un panneau "Krita Bridge" (menu Window > Views) avec :
   - UV Paint Over : ouvre un canal (Base Color, Roughness, Normal) + les UV dans Krita, et le renvoie en fill layer.
   - Paintover material, Roughness from Base Color : calques calculés par Painter (sans Krita).
   - Normal from Base Color : calcule un relief à partir de la Base Color et des maps bakées (sans Krita).
+  - Apply a mirror : remet un paint over de la vue 3D de l'autre côté du modèle.
   - 3D View Paint Over : capture la vue 3D, et reprojette le paint over dans les UV.
 """
 import html
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoc
 
 import substance_painter as sp
 
-from . import (background, brush_cursor, cleanup, generators, icons, normal_from_color, panel_style, storage, uv_paintover,
+from . import (background, brush_cursor, cleanup, generators, icons, mirror, normal_from_color, panel_style, storage, uv_paintover,
                view_paintover)
 from .bridge_server import BridgeServer
 from .panel_style import COLOR_ICON, COLOR_MUTED, COLOR_OK, COLOR_WARNING, GENERATE_BUTTON, PAINT_BUTTON
@@ -35,6 +36,7 @@ KRITA_CANDIDATES = [
 UV_RESOLUTIONS = [("Texture set", 0), ("2K", 2048), ("4K", 4096), ("8K", 8192)]
 DEFAULT_UV_RESOLUTION = 8192
 VIEW_DOCUMENTS = 5  # documents vue 3D proposés à la réouverture
+MIRROR_DOCUMENTS, MIRROR_FOLDERS = 12, 8  # paint over et dossiers proposés par « Appliquer un miroir »
 
 # Messages qui modifient le projet : ils attendent la fin d'un enregistrement.
 PAINT_ACTIONS = ("apply_uv_paintover", "apply_view_paintover", "live_uv_paintover", "live_view_paintover")
@@ -241,6 +243,11 @@ class BridgeWidget(QWidget):
                                          "and its baked maps. Click again to change it. Krita is not needed."))
         self.normal_button.clicked.connect(self._on_normal)
 
+        self.mirror_button = self._button(tr("Apply a mirror..."), "mirror", GENERATE_BUTTON)
+        self.mirror_button.setToolTip(tr("Copies a 3D view paint-over, or a whole folder of them, to the other side of the model.\n"
+                                         "Choose it in the list. Click again after new strokes to update the other side."))
+        self.mirror_button.clicked.connect(self._on_mirror)
+
         paint_row = QHBoxLayout()
         paint_row.addWidget(self.uv_button, 1)
         paint_row.addWidget(self.view_button, 1)
@@ -249,7 +256,7 @@ class BridgeWidget(QWidget):
         paint_layout.addLayout(paint_row)
 
         generate_card, generate_layout = panel_style.card(tr("Generate in Painter"))
-        for button in (self.material_button, self.roughness_button, self.normal_button):
+        for button in (self.material_button, self.roughness_button, self.normal_button, self.mirror_button):
             generate_layout.addWidget(button)
 
         # Message long (erreur) : affiché en entier sous les boutons, caché le reste du temps.
@@ -671,6 +678,70 @@ class BridgeWidget(QWidget):
 
         try:
             normal_from_color.start(self, lambda text: self.set_status(text, COLOR_WARNING), done)
+        except Exception as exc:  # pylint: disable=broad-except
+            done(None, exc)
+
+    def _choose_mirror(self, found, folders):
+        """(paint over ou dossier choisi, ou False ; axe imposé ou None)."""
+        box = ChoiceDialog(self, tr("Which paint-over do you want on the other side?"))
+        detail = tr("The dates match the folder names in Painter's layer stack.")
+        if len(found) > MIRROR_DOCUMENTS:
+            detail += "\n" + tr("Only the {} most recent are listed.").format(MIRROR_DOCUMENTS)
+        box.detail.setText(detail)
+        axis = QComboBox()
+        for text, value in ((tr("Automatic"), None), ("X", 0), ("Y", 1), ("Z", 2)):
+            axis.addItem(text, value)
+        axis.setToolTip(tr("Automatic finds the direction in which both sides of the model look the same.\n"
+                           "Choose X, Y or Z if the paint lands on the wrong side."))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Direction")))
+        row.addWidget(axis, 1)
+        box.layout().addLayout(row)
+        box.layout().addSpacing(8)
+        for folder in folders[:MIRROR_FOLDERS]:
+            name = tr("{} ({} paint-overs)").format(folder["name"], len(folder["sessions"]))
+            button = box.add(tr("{} - update the mirror").format(name) if folder["mirrored"] else name, folder)
+            button.setIcon(icons.icon("folder", COLOR_ICON))
+        if folders:
+            box.layout().addSpacing(8)
+        for item in found[:MIRROR_DOCUMENTS]:
+            name = self._document_name(item)
+            channel_id = uv_paintover.session_channel(item["session"])
+            if channel_id != uv_paintover.DEFAULT_CHANNEL:
+                name += " - " + uv_paintover.CHANNELS[channel_id].label
+            box.add(tr("{} - update the mirror").format(name) if item["mirrored"] else name, item)
+        box.add(tr("Cancel"), False).setDefault(True)
+        box.exec()
+        return box.choice, axis.currentData()
+
+    def _on_mirror(self):
+        try:
+            found = mirror.paint_overs()
+            item, axis = self._choose_mirror(found, mirror.folders(found))
+        except Exception as exc:  # pylint: disable=broad-except
+            self._show_failure(exc)
+            return
+        if not item:
+            return
+        self.mirror_button.setEnabled(False)
+        self.set_status(tr("Projecting onto the other side..."), COLOR_WARNING)
+
+        def done(status, exc, finished=True):
+            try:
+                if exc is None:
+                    self.set_status(**status)
+                else:
+                    self._show_failure(exc)
+                self.mirror_button.setEnabled(finished)
+            except RuntimeError:  # panneau fermé entre-temps
+                pass
+
+        try:
+            if "sessions" in item:
+                mirror.start_folder(item, axis, done)
+            else:
+                # En attente de Painter : rendre le bouton, car Painter oublie la suite s'il ferme le projet.
+                mirror.start(item["session"], axis, lambda status, exc, _finished=True: done(status, exc))
         except Exception as exc:  # pylint: disable=broad-except
             done(None, exc)
 

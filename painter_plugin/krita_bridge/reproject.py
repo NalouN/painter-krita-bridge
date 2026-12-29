@@ -10,6 +10,7 @@ Principe :
   4. Le texel prend la couleur du paint over s'il est visible (z-buffer), face à la caméra
      (fondu sur les angles rasants) et dans le cadre.
 """
+import copy
 import math
 
 import numpy as np
@@ -24,6 +25,10 @@ MIN_COS = 0.05          # limite la tolérance de profondeur sur les faces rasan
 MAX_CANDIDATES = 1 << 16  # pixels testés à la fois : petit, pour que les tableaux restent dans le cache du processeur
 RENDER_PIXELS = 1 << 19  # pixels échantillonnés à la fois par render_textures
 COLOR_BLEED = 8         # texels de couleur sans alpha autour du paint over
+SYMMETRY_CELLS = 64     # précision du contrôle de symétrie : cases dans chaque dimension du modèle
+SYMMETRY_SAMPLES = 200000
+SYMMETRY_SEARCH = 40    # demi-cases essayées de chaque côté du centre du modèle
+SYMMETRY_MARGIN = 0.05  # deux plans aussi bons, à cet écart près
 
 
 # --------------------------------------------------------------------------- caméra
@@ -168,6 +173,111 @@ def scene_alignment(obj_positions, scene_center, scene_dimensions):
     # Contrôle : les proportions doivent correspondre, sinon les axes ne sont pas les mêmes.
     mismatch = float(np.abs(dims * scale - scene_dims).max() / max(float(scene_dims.max()), 1e-12))
     return scale, offset.tolist(), mismatch
+
+
+# --------------------------------------------------------------------------- miroir
+
+def mirrored(mesh, axis, offset):
+    """Copie du mesh retournée par le plan ``axis`` (0 : X, 1 : Y, 2 : Z) = ``offset``, avec les mêmes UV.
+
+    Projeter la peinture dessus la met de l'autre côté du modèle, sans que les deux moitiés aient les mêmes polygones."""
+    result = copy.copy(mesh)
+    result.positions = mesh.positions.copy()
+    result.positions[:, axis] = 2.0 * offset - result.positions[:, axis]
+    result.normals = mesh.normals.copy()
+    result.normals[:, axis] *= -1.0
+    # Un miroir retourne les faces : l'ordre des sommets est inversé pour qu'elles regardent toujours vers l'extérieur.
+    result.tri_pos, result.tri_uv, result.tri_nrm = (
+        tris[:, [0, 2, 1]] for tris in (mesh.tri_pos, mesh.tri_uv, mesh.tri_nrm))
+    result.tri_edges = mesh.tri_edges[:, [2, 1, 0]]
+    return result
+
+
+def _surface_points(mesh, count):
+    """Points répartis régulièrement sur la surface, toujours les mêmes pour un même mesh."""
+    a, b, c = (mesh.positions[mesh.tri_pos[:, k]] for k in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1).cumsum()
+    rng = np.random.default_rng(0)
+    tri = np.minimum(np.searchsorted(area, rng.random(count) * area[-1]), len(area) - 1)
+    u, v = rng.random((2, count, 1))
+    flip = u + v > 1
+    u, v = np.where(flip, 1 - u, u), np.where(flip, 1 - v, v)
+    return a[tri] + (b[tri] - a[tri]) * u + (c[tri] - a[tri]) * v
+
+
+def _vertex_plane(mesh, axis, offset, reach, size):
+    """Position exacte du plan, à ``reach`` près de ``offset`` : celle où le plus de sommets ont leur jumeau en face.
+    ``offset`` si trop peu de sommets en ont un (moitiés aux polygones différents). ``size`` : taille du modèle."""
+    points = mesh.positions[np.unique(mesh.tri_pos)]
+    others = [k for k in range(3) if k != axis]
+    keys = np.round(points[:, others] / (1e-4 * size)).astype(np.int64)
+    order = np.lexsort((points[:, axis], keys[:, 1], keys[:, 0]))
+    keys, values = keys[order], points[order, axis]
+    middles = []
+    for step in range(1, 17):  # sommets alignés dans la direction de l'axe, deux par deux
+        same = (keys[step:] == keys[:-step]).all(axis=1) & (values[step:] - values[:-step] > 1e-3 * size)
+        middles.append(((values[step:] + values[:-step]) * 0.5)[same])
+    middles = np.sort(np.concatenate(middles))
+    middles = middles[np.abs(middles - offset) <= reach]
+    if not middles.size:
+        return offset
+    width = 1e-4 * size
+    votes = np.searchsorted(middles, middles + width, side="right") - np.arange(middles.size)
+    start = int(votes.argmax())
+    if votes[start] < 0.05 * len(points):
+        return offset
+    return float(np.median(middles[start:start + votes[start]]))
+
+
+def symmetry_plane(mesh, view, axis=None):
+    """Plan de symétrie du modèle : (axe, position, part de la surface qui a son pareil de l'autre côté, de 0 à 1).
+
+    La position est cherchée autour du centre : une pièce qui dépasse d'un seul côté le décale. ``axis`` : axe imposé. Si
+    plusieurs axes conviennent, celui qui va le plus dans la direction ``view`` de la caméra : le côté peint passe derrière."""
+    points = _surface_points(mesh, SYMMETRY_SAMPLES)
+    low, high = points.min(axis=0), points.max(axis=0)
+    size = max(float((high - low).max()), 1e-12)
+    # Cases à la forme du modèle : sur un objet plat, un petit décalage dans l'épaisseur se voit aussi.
+    cell = np.maximum(high - low, 1e-6 * size) / SYMMETRY_CELLS
+    shape = np.floor((high - low) / cell).astype(np.int64) + 3  # une case vide autour
+    cells = np.floor((points - low) / cell).astype(np.int64) + 1
+    filled = np.zeros(shape, dtype=bool)
+    filled[tuple(cells.T)] = True
+    for k in range(3):  # une case de tolérance dans chaque direction
+        moved = np.moveaxis(filled, k, 0)
+        source = moved.copy()
+        moved[1:] |= source[:-1]
+        moved[:-1] |= source[1:]
+
+    def score(k, offset, step=1):
+        moved = 2.0 * offset - points[::step, k]
+        moved = np.floor((moved - low[k]) / cell[k]).astype(np.int64) + 1
+        inside = np.nonzero((moved >= 0) & (moved < shape[k]))[0]
+        other = [cells[::step, i][inside] for i in range(3)]
+        other[k] = moved[inside]
+        return float(np.count_nonzero(filled[tuple(other)])) / len(moved)
+
+    planes = []
+    for k in range(3) if axis is None else (axis,):
+        middle = float(low[k] + high[k]) * 0.5
+        offsets = middle + cell[k] * 0.5 * np.arange(-SYMMETRY_SEARCH, SYMMETRY_SEARCH + 1)
+        scores = np.array([score(k, offset, 8) for offset in offsets])
+        # Milieu des positions aussi bonnes : la tolérance d'une case en donne plusieurs de suite.
+        good = np.abs(offsets - offsets[scores.argmax()]) <= 2 * cell[k]
+        good &= scores >= scores.max() - 0.02
+        offset = _vertex_plane(mesh, k, float(offsets[good].mean()), 2 * cell[k], size)
+        planes.append((k, offset, score(k, offset)))
+    best = max(plane[2] for plane in planes)
+    return max((plane for plane in planes if plane[2] >= best - SYMMETRY_MARGIN), key=lambda plane: abs(view[plane[0]]))
+
+
+def without_painted(mirror, original):
+    """Retire de ``mirror`` ce que ``original`` peint déjà au même endroit (images (H, W, 4) uint8, ``mirror`` est modifiée).
+
+    Posée sous l'autre, elle n'épaissit alors ni les traits transparents, ni les UV communes aux deux moitiés."""
+    rows, cols = np.nonzero((mirror[..., 3] > 0) & (original[..., 3] > 0))
+    new, old = (image[rows, cols, 3].astype(np.float32) for image in (mirror, original))
+    mirror[rows, cols, 3] = np.rint(255.0 * np.maximum(new - old, 0.0) / np.maximum(255.0 - old, 1.0))
 
 
 # --------------------------------------------------------------------------- rastérisation

@@ -47,6 +47,13 @@ Logs : Painter `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter\log.txt`, Krita 
 | `Il manque un fichier du plugin` | L'installation est incomplète. Ferme Painter et Krita, puis relance `Install.bat`. |
 | `Ce filtre cache la Roughness que tu as peinte dans Krita` | *Roughness depuis la Base Color* a été créé au-dessus de ta Roughness peinte. Dans la pile de calques, glisse au-dessus le dossier Krita qui contient ta Roughness. |
 | La Roughness ne suit pas une partie de la Base Color | *Roughness depuis la Base Color* ne voit que les calques en dessous. Descends les autres sous lui dans la pile. |
+| `Ce projet n'a pas encore de paint over de la vue 3D` | *Appliquer un miroir* recopie une peinture faite avec *Vue 3D* et déjà envoyée vers Painter. Un paint over UV ne peut pas être mis en miroir. Si tu as supprimé son calque dans Painter, renvoie-le depuis Krita. |
+| `L'image de ce paint over a été supprimée par le nettoyage` | *Nettoyer* a supprimé la dernière image envoyée par Krita. Clique sur *Vue 3D*, rouvre ce document, fais Ctrl+S dans Krita, puis reclique sur *Appliquer un miroir...*. |
+| `Miroir appliqué à 2 paint over sur 3` | Le panneau explique sous les boutons pourquoi les autres ont échoué. Corrige-les, puis reclique sur le même dossier. |
+| `Rien n'est peint dans ce paint over` | La dernière image envoyée par Krita est vide. Peins, fais Ctrl+S dans Krita, puis applique le miroir. |
+| `Le miroir est maintenant vide` | Tu as effacé la peinture, ou la direction choisie n'a rien à peindre : l'ancien miroir a été retiré. Repeins ou essaie une autre *Direction*, puis reclique sur *Appliquer un miroir...*. |
+| `Il n'y a rien à ajouter de l'autre côté` | Les deux côtés ont les mêmes UV : la peinture y est donc déjà. Sinon, choisis une autre *Direction*. |
+| `Les deux côtés du modèle ne sont pas tout à fait pareils` | Le miroir est appliqué, mais des parties n'ont pas d'équivalent en face, par exemple sur un personnage en pose. Vérifie le résultat, ou essaie une autre *Direction*. |
 | `Le projet Painter a été fermé ou changé entre-temps` | La normal n'a pas été créée. Rouvre le projet, puis reclique sur *Normal depuis la Base Color...*. |
 | `L'aperçu n'a pas pu être calculé` / `L'aperçu sur le modèle s'est arrêté` | *Normal depuis la Base Color* : souvent un manque de mémoire, ou un calque que Painter n'a pas pu modifier. Tu peux quand même créer le calque. Pour le modèle, recoche *Aperçu en direct sur le modèle*. Si ça revient, ferme la fenêtre et reclique sur le bouton. |
 | Le relief paraît inversé (les bosses ressemblent à des creux) | *Normal depuis la Base Color* : coche *Les détails sombres ressortent*. Normal peinte : le vert est tourné vers le haut, choisis tes couleurs sur la sphère du panneau Krita. |

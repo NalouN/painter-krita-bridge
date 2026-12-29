@@ -78,6 +78,17 @@ Prérequis : Python 3.10+, numpy et Pillow (`python -m pip install numpy pillow`
 - [ ] Taper un nombre puis Entrée change le relief sans fermer la fenêtre. *Réinitialiser* et les préréglages changent tous les curseurs.
 - [ ] Un calque créé avec la 0.5.0 se rouvre avec le même relief (Arêtes et Creux à l'ancienne valeur, bruit et adoucir à 0).
 
+### Appliquer un miroir
+- [ ] Peindre un côté en vue 3D, Ctrl+S, *Appliquer un miroir...*, choisir la date : la peinture arrive de l'autre côté, au bon endroit, dans un
+      dossier *mirror* placé sous celui d'origine.
+- [ ] Repeindre, Ctrl+S : le miroir ne change pas. Recliquer (« mettre à jour le miroir ») met à jour le même dossier.
+- [ ] Vue de face avec des traits transparents près du milieu : ils ne deviennent pas plus opaques.
+- [ ] Trois paint over rangés dans un dossier, dont un masqué : choisir ce dossier crée « <nom> - mirror » juste en dessous, avec les deux
+      visibles dans le même ordre. Recommencer met à jour les mêmes calques.
+- [ ] Même dossier dans un sous-dossier, et avec un miroir déjà fait seul.
+- [ ] Forcer X, Y ou Z change le côté. Sans paint over de la vue 3D, le panneau l'explique.
+- [ ] Paint over en Roughness, et avec un calque Multiply : même rendu des deux côtés.
+
 ### Mode Live
 - [ ] Activer Live (bouton turquoise) masque le guide UV ; chaque trait apparaît dans Painter sans Ctrl+S, et le panneau affiche la durée.
 - [ ] Painter visible à côté de Krita se met à jour sans qu'on clique dedans.

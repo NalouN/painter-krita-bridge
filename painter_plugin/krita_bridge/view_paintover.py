@@ -20,7 +20,7 @@ from .texts import tr
 from .uv_paintover import (CAPTURE_NAME, CHANNELS, DEFAULT_CHANNEL, FIX_LIVE_SIZE, FIX_SIZE, BridgeError, MAX_LAYERS,
                            PAINT_GROUP_NAME, _empty_image, _export_channel, _export_mesh_obj, _png_bytes,
                            apply_or_defer, base_layer_name, check_ready, checked_image, color_fixes, delete_empty_group,
-                           fix_size, import_preview, layer_exists, layer_identity, load_numpy, message_layers,
+                           fix_size, import_preview, layer_exists, layer_identity, layers_id, load_numpy, message_layers,
                            new_session, open_in_krita, prepare_pixels, prepare_texture, qimage_to_rgba, reopen_document, run_send,
                            safe_name, save_png, sent_paint, session_channel, session_for_message, update_layers)
 
@@ -1033,7 +1033,7 @@ def _rgba_to_qimage(rgba):
 
 
 def _layer_key(session, target, index):
-    key = session["session_id"] + "/" + target["texture_set"]
+    key = layers_id(session) + "/" + target["texture_set"]
     return key + "#{}".format(index) if index else key
 
 
@@ -1102,6 +1102,16 @@ def _scene(session, width=None, height=None):
     return mesh, cam, zbuf, zcam, cam.to_camera(mesh.positions), align["radius"]
 
 
+def _mirror_scene(mirror, mesh, cam, zcam):
+    """(mesh, z-buffer, sommets vus par la caméra) du modèle retourné. ``mirror`` : voir ``mirror.start`` ; reçoit le plan
+    trouvé."""
+    from . import reproject  # pylint: disable=import-outside-toplevel
+    axis, offset, score = reproject.symmetry_plane(mesh, cam.rotation[:, 2], mirror["axis"])
+    mirror.update(found=axis, offset=offset, score=score)
+    mesh = reproject.mirrored(mesh, axis, offset)
+    return mesh, reproject.build_zbuffer(mesh, zcam)[0], cam.to_camera(mesh.positions)
+
+
 def _painter_modes(session, layers):
     """Ajoute à chaque calque ses modes Painter (``blend``) et Krita (``krita``). Renvoie les modes sans équivalent,
     remplacés par Normal."""
@@ -1115,23 +1125,24 @@ def _painter_modes(session, layers):
 def _project(session, layers, factor, limit, check):
     """Projette chaque calque de ``layers`` (voir ``_message_layers``) sur les texture sets, et écrit les
     images à importer. ``factor``, ``limit`` : voir ``projection_scale`` et ``projection_limit``. Renvoie ((images, tailles idéales, modes inconnus),
-    avertissement pour le log).
+    avertissement pour le log). Avec ``session["mirror"]``, projette de l'autre côté du modèle.
 
     Sans l'API de Painter : tourne dans un thread. ``check()`` l'interrompt si le résultat ne sert plus."""
     np = load_numpy()
     from . import reproject  # pylint: disable=import-outside-toplevel
     session_id, session_dir = session["session_id"], storage.session_dir(session["session_id"])
     mesh, cam, zbuf, zcam, pc, radius = _scene(session)
+    mirror = session.get("mirror")
+    if mirror:
+        original = mesh, zbuf, pc
+        mesh, zbuf, pc = _mirror_scene(mirror, mesh, cam, zcam)
     unknown = _painter_modes(session, layers)
 
     # Tout projeter avant de toucher au projet : une erreur ne laisse pas un résultat partiel.
     projected = {}  # numéro du texture set -> [(réglages, images à importer)]
     ideals, painted = {}, False
     for index, layer in enumerate(layers):
-        image = QImage(layer["image"])
-        if image.isNull():
-            raise BridgeError(tr("Unreadable image: {}").format(layer["image"]))
-        paint = qimage_to_rgba(np, image, cam.width, cam.height)
+        paint = qimage_to_rgba(np, _sent_image(layer, cam.width, cam.height), cam.width, cam.height)
         if not paint[..., 3].any():
             continue
         painted = True
@@ -1147,6 +1158,10 @@ def _project(session, layers, factor, limit, check):
             proj_h = min(int(target["height"] * scale), largest)
             out = reproject.reproject_to_uv(mesh, cam, zbuf, pc, paint, target["materials"],
                                             proj_w, proj_h, radius, zbuf_cam=zcam, check=check)
+            if mirror and out[..., 3].any():
+                reproject.without_painted(out, reproject.reproject_to_uv(
+                    original[0], cam, original[1], original[2], paint, target["materials"], proj_w, proj_h, radius,
+                    zbuf_cam=zcam, check=check))
             if not out[..., 3].any():
                 continue
             images = prepare_pixels(session_id, target["texture_set"], out, layer["blend"], "_{}".format(index),
@@ -1154,9 +1169,16 @@ def _project(session, layers, factor, limit, check):
             projected.setdefault(t_index, []).append((dict(layer, width=proj_w), images))
             ideals[t_index] = max(ideals.get(t_index, 0), min(
                 _pow2_at_least(target["width"] * needed), largest))
-    if painted and not projected:
+    if mirror and not projected and mirror["exists"]:
+        mirror["empty"] = True  # il ne correspond plus à la peinture : le vider
+    elif mirror and not painted:
+        raise BridgeError(tr("Nothing is painted in this paint-over."))
+    elif mirror and not projected:
+        raise BridgeError(tr("There is nothing to add on the other side: the paint is already there (both sides share the "
+                             "same UVs), or the model has no matching surface. Try another direction."))
+    if painted and not projected and not mirror:
         raise BridgeError(tr("The paint-over does not touch any visible surface of the mesh."))
-    if not painted:  # tout a été effacé ou masqué : garder les calques de Painter, vides
+    if not projected:  # tout a été effacé ou masqué : garder les calques de Painter, vides
         blank = os.path.join(session_dir, "projected_blank.png")
         _write_blank(blank)
         for t_index, target in enumerate(session["targets"]):

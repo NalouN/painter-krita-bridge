@@ -36,6 +36,7 @@ layer. No more exporting, reimporting and realigning textures by hand.
 | **Paintover material** | Adds a hand-painted base from your baked maps, with 28 presets, ready to paint over | ✅ New |
 | **Roughness from Base Color** | Turns your Base Color into Roughness, and follows your changes | ✅ New |
 | **Normal from Base Color** | Creates relief in the Normal channel from your Base Color and your baked maps, without Krita | ✅ New (no UDIM) |
+| **Apply a mirror** | Copies a 3D view paint-over to the other side of the model | ✅ New (no UDIM) |
 
 ## Install
 
@@ -179,6 +180,24 @@ Bake your mesh maps first: it also works without them, but only from the Base Co
 the Base Color: click the button again. To retouch the result by hand, choose *Normal* in **Channel** and click **UV**: your
 paint stays above the generated relief.
 
+### Apply a mirror
+
+Paint one side of the model in the 3D view, then get the same paint on the other side, even if it was hidden in your view.
+
+1. Send your 3D view paint-over to Painter as usual (Ctrl+S in Krita).
+2. In Painter, click **Apply a mirror...** and choose the paint-over by its date.
+
+If you grouped several paint-overs in a folder of your own, choose this folder at the top of the list: they are all mirrored at once, into
+a single folder placed right below yours, in the same order. Paint-overs you have hidden are left out.
+
+A single paint-over gets its own folder, such as *Krita 3D View - mirror (2026-12-23 13:47)*, placed below your original paint. Hide or delete it
+at any time. It does not follow your next strokes: click the button again to update it.
+
+- **Direction**: *Automatic* finds how the two sides face each other. Choose X, Y or Z if the paint lands on the wrong side.
+- Both sides need about the same shape, but not the same UVs or polygons. A part that exists on one side only can leave a gap.
+- If both sides share the same UVs, your paint is already on both: there is nothing to add.
+- Text and logos are reversed on the other side.
+
 ### Folders in Painter
 
 Each Krita document gets its own folder in Painter, such as *Krita 3D View (2026-12-23 13:47)*. Rename it, color it (right-click),
@@ -216,14 +235,15 @@ skips it.
 | 4 | **Paintover material** | Adds a hand-painted base from the baked maps, to paint over |
 | 5 | **Roughness from Base Color** | Adds a filter that turns the Base Color into Roughness |
 | 6 | **Normal from Base Color...** | Creates relief from the Base Color and the baked maps, in the Normal channel |
-| 7 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
-| 8 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
-| 9 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
-| 10 | **Projection (Ctrl+S)** | Largest size of the image projected onto the model. 4K or 2K is several times faster, with less detail if you raise the texture set resolution afterwards |
-| 11 | **Location** | Where `krita.exe` is. Usually found for you |
-| 12 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
-| 13 | **Status and version** | What the plugin is doing. Errors are explained in orange below the buttons. An orange **(!)** next to the version means an update is available: click it to download |
-| 14 | **Settings** (gear) | Shows or hides settings 7 to 12. The defaults work for most projects |
+| 7 | **Apply a mirror...** | Copies a 3D view paint-over to the other side of the model |
+| 8 | **Resolution** (UV) | Size of the Krita document. Choose 2K or 4K if Krita feels slow |
+| 9 | **Scale** (3D view) | Size of the Krita document compared to the viewport. 2x or more lets you paint finer than the screen |
+| 10 | **Texture (capture)** | Raises smaller texture sets to 4K during the capture, for a sharper image. *Current* leaves them as they are |
+| 11 | **Projection (Ctrl+S)** | Largest size of the image projected onto the model. 4K or 2K is several times faster, with less detail if you raise the texture set resolution afterwards |
+| 12 | **Location** | Where `krita.exe` is. Usually found for you |
+| 13 | **Documents** | Opens the folder with your Krita documents, and shows its size. **Clean up...** frees some space |
+| 14 | **Status and version** | What the plugin is doing. Errors are explained in orange below the buttons. An orange **(!)** next to the version means an update is available: click it to download |
+| 15 | **Settings** (gear) | Shows or hides settings 8 to 13. The defaults work for most projects |
 
 ### In Krita
 

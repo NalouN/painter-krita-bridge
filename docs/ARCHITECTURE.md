@@ -37,6 +37,7 @@ Substance 3D Painter (PySide6)                         Krita (PyQt5)
 | `painter_plugin/krita_bridge/icons.py` | Icônes du panneau, dessinées au trait | PySide6 |
 | `painter_plugin/krita_bridge/generators.py` | « Matériau Paintover » et « Roughness depuis la Base Color » : calques Substance calculés par Painter (`materials/*.sbsar`) | `substance_painter` |
 | `painter_plugin/krita_bridge/normal_from_color.py` | « Normal depuis la Base Color » : export des maps, fenêtre de réglages, fill layer | PySide6, `substance_painter` |
+| `painter_plugin/krita_bridge/mirror.py` | « Appliquer un miroir » : choix d'une session vue 3D et projection de l'autre côté | `substance_painter` |
 | `painter_plugin/krita_bridge/relief_view.py` | Aperçu de cette fenêtre : zoom, déplacement, direction de la lumière | PySide6 |
 | `painter_plugin/krita_bridge/panel_style.py` | Couleurs, boutons et blocs communs au panneau et à ses fenêtres | PySide6 |
 | `painter_plugin/krita_bridge/normal_map.py` | Calcul du relief et des normals | numpy |
@@ -200,6 +201,22 @@ Calcul (`normal_map.py`) : clarté de la Base Color, moins ce qu'une régression
 version floue (grandes formes), sans les écarts sous un seuil (« Ignorer le bruit »), adoucie, plus le relief de la Curvature et de l'AO. Les distances sont ramenées à une texture de 1024 pixels :
 le relief est le même à toutes les résolutions.
 
+## Appliquer un miroir
+
+`mirror.start()` reprend le dernier envoi d'une session vue 3D (`storage.last_view_sent`) et passe par `run_send()` et `_project()`, avec
+`session["mirror"]` (jamais écrit dans `session.json`) :
+1. `reproject.symmetry_plane()` cherche le plan : part de la surface qui retombe sur le modèle une fois retournée, puis position exacte
+   d'après les sommets qui ont un jumeau. Le centre du modèle ne suffit pas : une pièce d'un seul côté le décale (0,64 unité sur le fusil de test,
+   épais de 5,7). Si plusieurs axes conviennent, celui de la caméra ;
+2. `reproject.mirrored()` retourne le mesh en gardant ses UV, et la même peinture est projetée dessus avec la même caméra ;
+3. `reproject.without_painted()` retire ce que la peinture d'origine couvre déjà, pour ne pas épaissir les traits transparents.
+
+Les calques vont dans un dossier à part, sous celui de la session. Un envoi suivant de Krita ne les change pas.
+
+Dossier de l'utilisateur (`mirror.folders()`, `start_folder()`) : les paint over visibles qu'il contient sont traités l'un après l'autre.
+`_add_group()` crée leurs dossiers dans un seul dossier « <nom> - mirror », sous le dossier entier : un miroir ne cache ainsi aucune
+peinture d'origine. L'API ne sait pas déplacer un calque : un miroir fait seul auparavant reste où il est.
+
 ## Reprendre un document et fermer Krita
 
 - `existing_document()` (Painter) part des calques enregistrés dans les métadonnées du projet : la clé d'un calque UV est
@@ -293,12 +310,13 @@ question, sauf pour les calques déjà refusés. Le `.ora` reste, et `latest_doc
   calques retirés, redonnés s'ils reviennent.
 - Métadonnées du projet, contexte `krita_bridge`, clé `layers` (avec aussi `ids` et `name` du calque Krita) : `{clé: {layer: uid, mask_fill: uid, blend: mode,
   digest, images}}`. `digest` et `images` (absents après un aperçu Live) évitent de réimporter un envoi identique au précédent.
-  La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes).
+  La clé vaut `session_id` en mode UV, `session_id/texture_set` en vue 3D (`#1`, `#2`... pour les images suivantes), `session_id~mirror/texture_set` pour son miroir.
   Un nouvel envoi de la même session met donc à jour les mêmes calques. Un calque supprimé est recréé.
 - Même contexte, clé `groups` : `{clé: uid}`, dossier Painter de chaque session (clé : celle du calque, sans `#n`). Créé par
   `_group_position()` au premier envoi, en `Passthrough` (nom réel dans 12.2, la doc écrit `PassThrough`) : en Normal, le
   réglage par défaut, les modes de fusion n'agiraient pas sur les calques sous le dossier. Une session qui a déjà des
   calques hors dossier n'en reçoit pas. L'API ne permet pas de choisir la couleur d'un calque.
+- Même contexte, clé `mirror_folders` : `{uid du dossier de l'utilisateur: uid du dossier de ses miroirs}`.
 - Même contexte, clé `generated_normals` : `{uid: uid}` (la clé était `texture set/stack` dans les premières versions), calque « Normal from Base Color ».
 - Même contexte, clé `generated_roughness` : `{uid: uid}`, calque « Roughness from Base Color ».
 - Même contexte, clé `generated_normals_settings` : `{uid du calque: réglages}`, relus quand on reclique sur le bouton. Jusqu'à la 0.5.0, `baked` réglait à la fois `edges` et `cavities` : il est encore lu.

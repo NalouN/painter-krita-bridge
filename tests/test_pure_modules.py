@@ -652,6 +652,8 @@ class StorageTests(unittest.TestCase):
     def test_group_name(self):
         self.assertEqual(storage.group_name("20261223-134704-f1b255", True), "Krita 3D View (2026-12-23 13:47)")
         self.assertEqual(storage.group_name("ancien", False), "Krita UV")
+        self.assertEqual(storage.group_name("20261223-134704-f1b255", True, True),
+                         "Krita 3D View - mirror (2026-12-23 13:47)")
 
     @unittest.skipUnless(os.name == "nt", "verrouillage de fichiers Windows")
     def test_open_document_stays_usable(self):
@@ -894,6 +896,47 @@ class ReprojectTests(unittest.TestCase):
             self.assertTrue(direct[..., 3].any())
             np.testing.assert_allclose(prepared.project(paint).astype(int), direct, atol=1)
             self.assertFalse(prepared.project(np.zeros_like(paint)).any())
+
+    def test_mirror_paints_the_other_side(self):
+        """Peinte sur la face avant, au-dessus et à droite : le miroir la met derrière, à la même hauteur et du même côté."""
+        mesh = reproject.Mesh(_cube_mesh())
+        cam = reproject.CameraModel((0, 0, 6), (0, 0, 0), 40, 4, False, 128, 128)
+        paint = np.zeros((128, 128, 4), dtype=np.uint8)
+        paint[36:60, 70:92] = (200, 120, 40, 255)
+        axis, offset, score = reproject.symmetry_plane(mesh, cam.rotation[:, 2])
+        self.assertEqual(axis, 2)  # le cube est symétrique dans les trois directions : celle de la caméra
+        self.assertAlmostEqual(offset, 0, places=6)
+        self.assertGreater(score, 0.95)
+        images = []
+        for side in (mesh, reproject.mirrored(mesh, axis, offset)):
+            zbuf, pc = reproject.build_zbuffer(side, cam)
+            images.append(reproject.reproject_to_uv(side, cam, zbuf, pc, paint, {1}, 96, 64, scene_radius=1.7))
+        front, back = (image[..., 3] > 0 for image in images)
+        self.assertTrue(front.any() and back.any())
+        self.assertFalse((front & back).any())
+        behind = reproject.CameraModel((0, 0, -6), (0, 180, 0), 40, 4, False, 128, 128)
+        for view, image, columns in ((cam, images[0], slice(72, 90)), (behind, images[1], slice(38, 56))):
+            seen = reproject.render_textures(mesh, view, [({1}, image[..., :3])])
+            np.testing.assert_allclose(seen[40:56, columns, :3].reshape(-1, 3).mean(axis=0), (200, 120, 40), atol=8)
+
+    def test_symmetry_plane_ignores_a_part_on_one_side(self):
+        """Une petite pièce d'un seul côté décale le centre du modèle, mais pas le plan de symétrie."""
+        body, part = _cube_mesh(), _cube_mesh()
+        body["positions"] = [(x * 4 + 0.5, y * 2, z) for x, y, z in body["positions"]]
+        body["positions"] += [(x * 0.2 + 5, y * 0.2 + 1, z * 0.2) for x, y, z in part["positions"]]
+        body["tris"] = body["tris"] + [tuple(i + 8 for i in t[:3]) + t[3:] for t in part["tris"]]
+        body["tri_material"] = [1] * len(body["tris"])
+        axis, offset, score = reproject.symmetry_plane(reproject.Mesh(body), (0, 0, 1), axis=0)
+        self.assertEqual(axis, 0)
+        self.assertAlmostEqual(offset, 0.5, places=6)
+        self.assertGreater(score, 0.9)
+
+    def test_mirror_under_the_original_is_not_thicker(self):
+        mirror = np.array([[[9, 9, 9, a] for a in (128, 200, 50, 255, 100)]], dtype=np.uint8)
+        original = np.array([[[1, 1, 1, a] for a in (128, 100, 100, 255, 0)]], dtype=np.uint8)
+        reproject.without_painted(mirror, original)
+        over, under = original[..., 3] / 255, mirror[..., 3] / 255
+        np.testing.assert_allclose((over + (1 - over) * under) * 255, [[128, 200, 100, 255, 100]], atol=1)
 
     def test_projection_map_updates_only_what_changed(self):
         """Une suite de traits doit donner la même texture qu'une projection complète."""

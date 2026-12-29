@@ -40,6 +40,13 @@ answers, and shows the latest `[Krita Bridge]` log lines and session.
 | `A file of the plugin is missing` | The installation is incomplete. Close Painter and Krita, then run `Install.bat` again. |
 | `This filter hides the Roughness you painted in Krita` | *Roughness from Base Color* was created above your painted Roughness. In the layer stack, drag the Krita folder that holds your Roughness above it. |
 | The Roughness does not follow some of the Base Color | *Roughness from Base Color* only sees the layers below it. Move the others below it in the layer stack. |
+| `There is no 3D view paint-over in this project yet` | *Apply a mirror* copies paint made with *3D view* and already sent to Painter. UV paint-overs cannot be mirrored. If you deleted its layer in Painter, send it again from Krita. |
+| `The image of this paint-over was removed by the cleanup` | *Clean up* deleted the last image sent by Krita. Click *3D view*, reopen this document, press Ctrl+S in Krita, then click *Apply a mirror...* again. |
+| `Mirror applied to 2 of 3 paint-overs` | The panel explains below the buttons why the others failed. Fix them, then click the same folder again. |
+| `Nothing is painted in this paint-over` | The last image sent by Krita is empty. Paint, press Ctrl+S in Krita, then apply the mirror. |
+| `The mirror is now empty` | You erased the paint, or the chosen direction has nothing to paint: the old mirror was removed. Paint again or try another *Direction*, then click *Apply a mirror...* again. |
+| `There is nothing to add on the other side` | Both sides share the same UVs, so the paint is already on both. Otherwise, choose another *Direction*. |
+| `Both sides of the model are not quite the same` | The mirror was applied, but some parts have no equivalent on the other side, for example with a posed character. Check the result, or try another *Direction*. |
 | `The Painter project was closed or changed in the meantime` | The normal was not created. Open the project again, then click *Normal from Base Color...* again. |
 | `The preview could not be computed` / `The preview on the model stopped` | *Normal from Base Color*: often a lack of memory, or a layer that Painter could not change. You can still create the layer. For the model, tick *Live preview on the model* again. If it comes back, close the window and click the button again. |
 | The relief looks inverted (bumps look like holes) | *Normal from Base Color*: tick *Dark details are raised*. Painted Normal: green faces up, choose your colors on the sphere of the Krita panel. |

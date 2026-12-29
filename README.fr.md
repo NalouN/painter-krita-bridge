@@ -36,6 +36,7 @@ résultat sous forme de calque éditable. Plus besoin d'exporter, de réimporter
 | **Matériau Paintover** | Ajoute une base peinte à la main d'après tes maps bakées, avec 28 presets, prête à être repeinte | ✅ Nouveau |
 | **Roughness depuis la Base Color** | Transforme ta Base Color en Roughness, et suit tes changements | ✅ Nouveau |
 | **Normal depuis la Base Color** | Crée du relief dans le canal Normal à partir de ta Base Color et de tes maps bakées, sans Krita | ✅ Nouveau (sans UDIM) |
+| **Appliquer un miroir** | Recopie un paint over de la vue 3D de l'autre côté du modèle | ✅ Nouveau (sans UDIM) |
 
 ## Installation
 
@@ -186,6 +187,25 @@ Bake tes mesh maps d'abord : ça marche aussi sans, mais seulement à partir de 
 Base Color : reclique sur le bouton. Pour retoucher le résultat à la main, choisis *Normal* dans **Canal** et clique sur **UV** : ta
 peinture reste au-dessus du relief généré.
 
+### Appliquer un miroir
+
+Peins un côté du modèle dans la vue 3D, puis retrouve la même peinture de l'autre côté, même s'il était caché dans ta vue.
+
+1. Envoie ton paint over de la vue 3D vers Painter comme d'habitude (Ctrl+S dans Krita).
+2. Dans Painter, clique sur **Appliquer un miroir...** et choisis le paint over par sa date.
+
+Si tu as regroupé plusieurs paint over dans un dossier à toi, choisis ce dossier en haut de la liste : ils passent tous de l'autre côté en
+une fois, dans un seul dossier placé juste sous le tien, dans le même ordre. Les paint over que tu as masqués sont laissés de côté.
+
+Un paint over choisi seul a son propre dossier, par exemple *Krita 3D View - mirror (2026-12-23 13:47)*, placé sous ta peinture d'origine. Tu peux le masquer
+ou le supprimer à tout moment. Il ne suit pas tes traits suivants : reclique sur le bouton pour le mettre à jour.
+
+- **Direction** : *Automatique* trouve comment les deux côtés se font face. Choisis X, Y ou Z si la peinture arrive du mauvais côté.
+- Les deux côtés doivent avoir à peu près la même forme, mais pas les mêmes UV ni les mêmes polygones. Une pièce présente d'un seul côté
+  peut laisser un trou.
+- Si les deux côtés ont les mêmes UV, ta peinture est déjà des deux côtés : il n'y a rien à ajouter.
+- Les textes et les logos sont inversés de l'autre côté.
+
 ### Dossiers dans Painter
 
 Chaque document Krita a son dossier dans Painter, par exemple *Krita 3D View (2026-12-23 13:47)*. Tu peux le renommer, le colorer
@@ -224,14 +244,15 @@ l'ignore toujours.
 | 4 | **Matériau Paintover** | Ajoute une base peinte à la main d'après les maps bakées, à repeindre |
 | 5 | **Roughness depuis la Base Color** | Ajoute un filtre qui transforme la Base Color en Roughness |
 | 6 | **Normal depuis la Base Color...** | Crée du relief à partir de la Base Color et des maps bakées, dans le canal Normal |
-| 7 | **Résolution** (UV) | Taille du document Krita. Choisis 2K ou 4K si Krita rame |
-| 8 | **Échelle** (vue 3D) | Taille du document Krita par rapport au viewport. À 2x ou plus, tu peins plus fin que l'écran |
-| 9 | **Texture (capture)** | Passe les texture sets plus petits en 4K le temps de la capture, pour une image plus nette. *Actuelle* n'y touche pas |
-| 10 | **Projection (Ctrl+S)** | Taille maximale de l'image projetée sur le modèle. 4K ou 2K est plusieurs fois plus rapide, avec moins de détail si tu augmentes ensuite la résolution du texture set |
-| 11 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
-| 12 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille. **Nettoyer...** libère de la place |
-| 13 | **État et version** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons. Un **(!)** orange à côté de la version signale une mise à jour : clique dessus pour la télécharger |
-| 14 | **Réglages** (engrenage) | Affiche ou masque les réglages 7 à 12. Ceux par défaut conviennent à la plupart des projets |
+| 7 | **Appliquer un miroir...** | Recopie un paint over de la vue 3D de l'autre côté du modèle |
+| 8 | **Résolution** (UV) | Taille du document Krita. Choisis 2K ou 4K si Krita rame |
+| 9 | **Échelle** (vue 3D) | Taille du document Krita par rapport au viewport. À 2x ou plus, tu peins plus fin que l'écran |
+| 10 | **Texture (capture)** | Passe les texture sets plus petits en 4K le temps de la capture, pour une image plus nette. *Actuelle* n'y touche pas |
+| 11 | **Projection (Ctrl+S)** | Taille maximale de l'image projetée sur le modèle. 4K ou 2K est plusieurs fois plus rapide, avec moins de détail si tu augmentes ensuite la résolution du texture set |
+| 12 | **Emplacement** | Où se trouve `krita.exe`. Trouvé tout seul en général |
+| 13 | **Documents** | Ouvre le dossier de tes documents Krita, et affiche sa taille. **Nettoyer...** libère de la place |
+| 14 | **État et version** | Ce que fait le plugin. Les erreurs sont expliquées en orange sous les boutons. Un **(!)** orange à côté de la version signale une mise à jour : clique dessus pour la télécharger |
+| 15 | **Réglages** (engrenage) | Affiche ou masque les réglages 8 à 13. Ceux par défaut conviennent à la plupart des projets |
 
 ### Dans Krita
 

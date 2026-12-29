@@ -51,6 +51,15 @@ def _relief():
     return _lines([(1.5, 13), (6, 4), (9, 10), (11, 7), (14.5, 13), (1.5, 13)])
 
 
+def _mirror():
+    return _lines([(8, 1.5), (8, 4)], [(8, 6.75), (8, 9.25)], [(8, 12), (8, 14.5)],
+                  [(5.5, 3.5), (5.5, 12.5), (1.5, 12.5), (5.5, 3.5)], [(10.5, 3.5), (10.5, 12.5), (14.5, 12.5), (10.5, 3.5)])
+
+
+def _folder():
+    return _lines([(1.5, 13), (1.5, 3.5), (6, 3.5), (7.5, 5.5), (14.5, 5.5), (14.5, 13), (1.5, 13)])
+
+
 def _gear():
     points = []
     for tooth in range(8):
@@ -62,7 +71,7 @@ def _gear():
     return path
 
 
-SHAPES = {"uv": _uv, "cube": _cube, "brush": _brush, "drop": _drop, "relief": _relief, "gear": _gear}
+SHAPES = {"uv": _uv, "cube": _cube, "brush": _brush, "drop": _drop, "relief": _relief, "mirror": _mirror, "folder": _folder, "gear": _gear}
 
 
 def icon(name, color, color_on=None):

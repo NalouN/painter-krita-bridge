@@ -87,11 +87,11 @@ def last_used(folder):
                default=os.path.getmtime(folder))
 
 
-def group_name(session_id, view):
+def group_name(session_id, view, mirror=False):
     """Nom du dossier d'une session dans Painter, avec sa date : « Krita 3D View (2026-12-23 13:47) »."""
     match = re.match(r"(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)", session_id)
     date = " ({}-{}-{} {}:{})".format(*match.groups()) if match else ""
-    return ("Krita 3D View" if view else "Krita UV") + date
+    return ("Krita 3D View" if view else "Krita UV") + (" - mirror" if mirror else "") + date
 
 
 def last_sent(folder):

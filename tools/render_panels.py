@@ -56,7 +56,7 @@ def painter_panels():
     panel.set_status(plugin.tr("Ready"))
     panel.setStyleSheet(PAINTER_STYLE)
     return [(panel, 330, [panel.channel, panel.uv_button, panel.view_button,
-                          panel.material_button, panel.roughness_button, panel.normal_button,
+                          panel.material_button, panel.roughness_button, panel.normal_button, panel.mirror_button,
                           panel.uv_res, panel.view_scale, panel.capture_res, panel.projection, panel.krita_edit,
                           panel.documents, panel.status, panel.settings_toggle])]
 
